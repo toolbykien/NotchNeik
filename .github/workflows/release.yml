@@ -1,7 +1,6 @@
-# La release de NotchNeik para Rusty Files (D150): al subir una etiqueta vX.Y.Z,
-# el CI público compila desde esa etiqueta para x64 y arm64, arma los zips con
-# notchneik.exe en la raíz y los publica en la release con sus SHA-256 y la
-# entrada para addons.json. Ningún zip se sube a mano.
+# Release của NotchNeik (D150): khi đẩy tag vX.Y.Z, CI sẽ biên dịch từ tag đó
+# cho x64 và arm64, đóng gói zip chứa notchneik.exe ở thư mục gốc và phát hành
+# lên GitHub Releases kèm SHA-256 và addons-entry.json.
 
 name: release
 
@@ -70,5 +69,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ github.ref_name }}".TrimStart('v')
-          gh release create "${{ github.ref_name }}" --title "NotchNeik $v" --notes "Compilado por este CI desde ${{ github.ref_name }} (${{ github.sha }})." `
+          gh release create "${{ github.ref_name }}" --title "NotchNeik $v" --notes "Built by CI from ${{ github.ref_name }} (${{ github.sha }})." `
             "dist/notchneik-$v-x64.zip" "dist/notchneik-$v-arm64.zip" dist/notchneik-256.png dist/addons-entry.json dist/SHA256SUMS.txt
