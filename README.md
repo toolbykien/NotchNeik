@@ -2,226 +2,140 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/notchneik-wordmark-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/brand/notchneik-wordmark-light.svg">
-    <img src="app/res/notchneik.svg" width="380" alt="NotchNeik">
+    <img src="app/res/notchneik.svg" width="360" alt="NotchNeik">
   </picture>
 </p>
 
-# NotchNeik
+<p align="center">
+  <strong>Notch thông minh, gọn nhẹ và hiện đại dành cho Windows 10/11</strong>
+</p>
 
-*[Español más abajo](#español)*
-
-NotchNeik puts a small "live notch" at the top of your screen. Closed, it shows the time and your battery. Move the pointer onto it and it opens with your music, a Pomodoro timer, water tracking, your to-dos, a shelf for files, your devices' batteries and what you copied lately. When something happens, like plugging in the charger or turning the volume up, it shows it for a moment and goes back.
-
-It is light, it stays out of the way, and it speaks English, Spanish and Vietnamese.
-
-## Install
-
-Open **Rusty Files → Add-ons → NotchNeik → Install**, then **Open**. Rusty Files keeps it up to date; NotchNeik never updates itself.
-
-The first time, the notch asks **"Start with Windows?"**. Choose Yes or No; you can change it later in Settings.
-
-To open Settings: click the gear on the open notch, open NotchNeik again from Rusty Files, or right-click its icon in the taskbar tray.
-
-## What it does
-
-**The closed notch**
-The time, a battery ring and, while music plays, a little equalizer. A video shows its thumbnail instead of the battery. If you leave the PC for a while, **Bolitas** appears: two eyes that blink, look around and fall asleep, and say hello when you come back.
-
-**Music and video**
-Works with Spotify, the Media Player, YouTube in your browser and any player that shows up in Windows' media controls. Cover, title, artist, a progress bar you can click, previous / pause / next and volume. With a video you also get its whole thumbnail, 10 seconds back and forward, and a button that brings its window to the front. Open **Lyrics** to see the words of the song in time with the music; click a line to jump there.
-
-**Pomodoro**
-Focus and break periods with a ring and a countdown. When a period ends, you hear a sound and the notch opens for a moment.
-
-**Water**
-Tap **Drink** each time you have a glass. See today's total against your goal and an hourly chart, with optional reminders.
-
-**Tasks and planner**
-Type a task and press Enter. Open the planner to see the month, move tasks to another day, give them a time, a note, a colour list or a repeat. At a task's time the notch tells you, with **Snooze** and **Done**.
-
-**Shelf**
-Drag files or folders onto the notch to keep them at hand. Click to open them, or drag them out again to any folder or app. Removing them from the shelf never deletes the file.
-
-**Clipboard**
-The last texts you copied. Click one to copy it again, pin the ones you use often. Passwords from password managers are never saved.
-
-**Devices**
-The battery of your Bluetooth headphones and mice, Xbox controllers and some wireless mice and keyboards, with a warning when one runs low.
-
-**Notices and quick displays**
-Charger plugged in or out, headphones connected, Internet lost and back; volume, brightness, Caps Lock and keyboard language. During full-screen games, videos and presentations the notch hides and waits.
-
-## Settings
-
-Everything changes at once, and the window follows your light or dark theme.
-
-**General**
-- Start with Windows.
-- Open the notch: when the pointer reaches it (fast, normal or slow) or only with a click.
-- Lift on hover: the closed notch grows a little under the pointer.
-- Right-click on the notch: switch to minimal, or move it to the next display.
-- Language: English, Spanish, Vietnamese, or the same as Rusty Files and Windows.
-
-**Display**
-- Which display shows the notch, or follow the main one.
-- Notch size, from 80 % to 160 %.
-
-**Appearance**
-- Style: Rusty Files, Classic, Smoked, Frosted, Liquid or Light. "Rusty Files" follows its backdrop, its light or dark theme and its accent colour. Frosted and Liquid are see-through glass; you can set their blur, transparency, edge lens, edge highlight, edge rainbow, colour and shadow.
-- Minimal: the closed notch shrinks to a thin line.
-- Full date next to the time, the date format and the time format (or like Windows).
-- Hide the notch in screenshots and screen sharing, and in full screen.
-
-**Pages**
-- Turn each page on or off (Music & video, Pomodoro, Water, Shelf, Tasks, Devices, Clipboard) and change their order. At least one stays on.
-- Clipboard: keep the history after closing NotchNeik, or clear it.
-
-**Notices and HUD**
-- Notices for the charger, headphones and Internet.
-- Quick displays for volume, brightness, Caps Lock and keyboard language. With the last two off, NotchNeik stops watching the keyboard.
-
-**Devices**
-- Read the battery of wireless devices, show it in the bar and on the Devices page.
-- Low battery alert and its threshold. See the devices found so far.
-
-**Mascot**
-- Show Bolitas when you are away, and after how long. It never appears while music plays, in full screen or in minimal mode.
-
-**Music & video**
-- Synced lyrics on the Music page.
-- Equalizer on the closed notch.
-- Video thumbnail on the closed notch.
-
-**Pomodoro**
-- A preset, or your own lengths for focus, breaks and long breaks, and how often the long break comes.
-- Names for each period.
-- Breaks start on their own, focus starts on its own, start when NotchNeik opens.
-- Open the notch when a period ends, and the sound.
-
-**Water**
-- Daily goal and sip size.
-- Reminders: from, until and how often.
-
-**Tasks**
-- "It's time" alerts, and how long Snooze waits.
-
-**About**
-- The version, the data and logs folders, and the licence.
-
-## Your privacy
-
-Nothing leaves your PC, except when you open the lyrics: then NotchNeik asks [LRCLIB](https://lrclib.net) for that song's lyrics. It never asks for administrator rights and never records what you type.
-
-## Licence
-
-MIT.
+<p align="center">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?style=flat-square&logo=windows">
+  <img alt="Language" src="https://img.shields.io/badge/built%20with-Rust-CE422B?style=flat-square&logo=rust">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.0-22D3EE?style=flat-square">
+  <img alt="i18n" src="https://img.shields.io/badge/i18n-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%C2%B7%20English%20%C2%B7%20Espa%C3%B1ol-818CF8?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square">
+</p>
 
 ---
 
-## Español
+## Tổng quan
 
-NotchNeik pone un pequeño "notch vivo" arriba de la pantalla. Cerrado, enseña la hora y la batería. Al llevar el puntero encima se abre con la música, un Pomodoro, el agua, las tareas, un estante para archivos, la batería de los dispositivos y lo último que se copió. Cuando pasa algo, como enchufar el cargador o subir el volumen, lo enseña un momento y vuelve a su sitio.
+**NotchNeik** mang đến một **thanh Notch sống động** ngay cạnh trên màn hình Windows. Được xây dựng thuần bằng **Rust** trên nền tảng **Direct2D / DirectComposition**, ứng dụng hoạt động mượt mà, tiêu thụ cực ít tài nguyên và hỗ trợ đầy đủ 3 ngôn ngữ (**Tiếng Việt**, **English**, **Español**).
 
-Es ligero, no estorba y está en español, en inglés y en vietnamita.
+- **Khi thu gọn:** hiển thị gọn gàng giờ, vòng pin, sóng nhạc (equalizer) hoặc ảnh thu nhỏ video đang phát.
+- **Khi mở rộng:** bung ra bảng điều khiển đa năng theo phong cách **Obsidian-Aurora** cùng hiệu ứng kính mờ / kính lỏng thời gian thực.
+- **Khi có sự kiện hệ thống:** hiển thị nhanh thông báo sạc, tai nghe, Internet, âm lượng, độ sáng, Caps Lock và ngôn ngữ bàn phím rồi tự thu gọn.
 
-## Instalar
+---
 
-Abra **Rusty Files → Complementos → NotchNeik → Instalar**, y luego **Abrir**. Rusty Files lo mantiene al día; NotchNeik nunca se actualiza solo.
+## Tính năng nổi bật
 
-La primera vez, el notch pregunta **"¿Iniciar con Windows?"**. Elija Sí o No; se cambia después en Configuración.
+| Tính năng | Mô tả ngắn |
+| :--- | :--- |
+| **Thanh tab nổi thông minh** | Mặc định ẩn cho gọn màn hình; rê chuột vào cạnh dưới Notch để mở thanh dock tách rời bên dưới, kèm **tooltip mô tả tên chức năng** khi rê chuột vào từng biểu tượng. |
+| **Nhạc & Video** | Tương thích Spotify, Media Player, YouTube trên trình duyệt và mọi trình phát hỗ trợ Windows SMTC. Hỗ trợ ảnh bìa, thanh tua, chuyển bài, âm lượng, tua nhanh `±10s` với video, nút mở nhanh cửa sổ đang phát và **lời bài hát đồng bộ** qua LRCLIB (nhấn vào từng dòng để nhảy tới đoạn tương ứng). |
+| **Pomodoro** | Quản lý chu kỳ tập trung / nghỉ ngắn / nghỉ dài với vòng tiến độ trực quan. Tích hợp nút **`−` / `+`** chỉnh nhanh thời gian (±1 phút) cả khi dừng lẫn đang chạy, hỗ trợ cấu hình mẫu, đặt tên từng phiên và tự động chuyển pha. |
+| **Uống nước** | Ghi nhận nhanh lượng nước với nút **Uống** và nút **`−`** để giảm/hoàn tác nếu lỡ bấm nhầm. Hiển thị tiến độ mục tiêu ngày, biểu đồ theo giờ và nhắc nhở định kỳ. |
+| **Công việc & Lịch biểu** | Thêm nhanh công việc bằng một dòng; mở giao diện **Lịch** phong cách hiện đại với chế độ **Tháng** và **7 ngày tới**, hỗ trợ kéo-thả đổi ngày, danh sách nhãn màu, lặp lại, ghi chú và thông báo *"Đến giờ"* kèm **Báo lại / Xong**. |
+| **Kệ tệp (Shelf)** | Kéo thả tệp hoặc thư mục vào Notch để giữ tạm ở tầm tay. Nhấn để mở nhanh hoặc kéo ngược ra ứng dụng/thư mục khác. Gỡ khỏi kệ **không bao giờ xóa tệp gốc**. |
+| **Bộ nhớ tạm (Clipboard)** | Lưu lại các đoạn văn bản vừa sao chép để dán lại chỉ bằng một cú nhấn và ghim các mục hay dùng. **Tự động bỏ qua** nội dung riêng tư từ trình quản lý mật khẩu. |
+| **Thiết bị không dây** | Theo dõi mức pin tai nghe/chuột Bluetooth, tay cầm Xbox và các thiết bị HID không dây tương thích, kèm cảnh báo khi pin yếu. |
+| **Linh vật & Trạng thái hệ thống** | Khi tạm rời máy, linh vật **Bolitas** xuất hiện với hoạt ảnh chớp mắt, ngủ và chào đón khi quay lại. Notch tự ẩn hoàn toàn khi chơi game, xem video hoặc trình chiếu toàn màn hình. |
 
-Para abrir Configuración: el engranaje del notch abierto, abrir NotchNeik otra vez desde Rusty Files, o clic derecho en su icono de la bandeja.
+---
 
-## Qué hace
+## Cửa sổ Cài đặt
 
-**El notch cerrado**
-La hora, un anillo con la batería y, si suena música, un pequeño ecualizador. Con un vídeo, su miniatura en vez de la batería. Si deja el PC un rato sale **Bolitas**: dos ojos que parpadean, miran alrededor, se duermen y saludan al volver.
+Cửa sổ Cài đặt được thiết kế gọn gàng với **thanh điều hướng trái phân nhóm rõ ràng**, áp dụng thay đổi tức thì và tự động thích ứng theo chế độ Sáng / Tối của Windows:
 
-**Música y vídeo**
-Funciona con Spotify, el Reproductor multimedia, YouTube en el navegador y cualquier reproductor que salga en los controles multimedia de Windows. Carátula, título, artista, barra de progreso que se puede pulsar, anterior / pausa / siguiente y volumen. Con un vídeo salen además la miniatura entera, 10 segundos atrás y adelante, y un botón que trae su ventana al frente. Abra **Letras** para ver la letra al ritmo de la canción; un clic en una línea salta allí.
+- **Hệ thống**
+  - **Chung:** khởi động cùng Windows, ngôn ngữ (Tiếng Việt / English / Español / theo hệ thống), tốc độ mở khi rê chuột, hiệu ứng nổi lên và hành động nhấp chuột phải.
+  - **Màn hình:** chọn màn hình hiển thị trực quan (hoặc tự theo màn hình chính) và tỷ lệ kích thước Notch từ `80%` đến `160%`.
+  - **Giao diện:** 6 phong cách (**Rusty Files**, **Cổ điển**, **Khói**, **Kính mờ**, **Kính lỏng**, **Sáng**). Với *Kính mờ* / *Kính lỏng* có thể tinh chỉnh trực tiếp độ mờ, độ trong suốt, khúc xạ/tán sắc/ánh sáng viền, màu sắc, đổ bóng và hiệu năng. Hỗ trợ chế độ tối giản, định dạng ngày/giờ, ẩn khi chụp/chia sẻ màn hình và khi toàn màn hình.
+- **Notch**
+  - **Trang:** bật/tắt và sắp xếp lại thứ tự 7 trang chức năng (luôn giữ lại tối thiểu 1 trang), cùng tùy chọn lưu hoặc xóa lịch sử bộ nhớ tạm khi đóng ứng dụng.
+  - **Thông báo và HUD:** tùy chỉnh thông báo bộ sạc, tai nghe, Internet; HUD âm lượng, độ sáng, Caps Lock và ngôn ngữ bàn phím *(tắt 2 mục bàn phím để NotchNeik ngừng theo dõi bàn phím)*.
+  - **Thiết bị:** bật đọc pin không dây, hiển thị trên thanh trạng thái, ngưỡng cảnh báo pin yếu và ẩn/hiện từng thiết bị đã phát hiện.
+  - **Linh vật:** bật/tắt linh vật Bolitas và thời gian chờ trước khi xuất hiện.
+- **Tiện ích**
+  - **Nhạc & video:** bật lời bài hát trực tuyến, equalizer và ảnh thu nhỏ video khi thu gọn.
+  - **Pomodoro:** chọn cấu hình mẫu hoặc tùy chỉnh thời lượng, tên từng pha, chu kỳ nghỉ dài, tự động chạy và âm báo.
+  - **Uống nước:** đặt mục tiêu hằng ngày, dung tích mỗi lần uống và khung giờ/tần suất nhắc nhở.
+  - **Công việc:** bật thông báo *"Đến giờ"* và chỉnh thời gian báo lại.
+- **Giới thiệu:** xem phiên bản, mở nhanh thư mục dữ liệu, thư mục nhật ký và giấy phép sử dụng.
 
-**Pomodoro**
-Ratos de concentración y de descanso con un anillo y una cuenta atrás. Al acabar cada uno suena un aviso y el notch se abre un momento.
+---
 
-**Agua**
-Pulse **Beber** con cada vaso. Vea el total de hoy frente a su objetivo y un gráfico por horas, con recordatorios si quiere.
+## Cài đặt & Sử dụng
 
-**Tareas y planificador**
-Escriba una tarea y pulse Enter. El planificador enseña el mes; las tareas se pasan a otro día y llevan hora, nota, lista de color o repetición. A la hora de una tarea el notch avisa, con **Posponer** y **Hecho**.
+### Qua Rusty Files *(khuyến nghị)*
+1. Mở **Rusty Files → Tiện ích mở rộng (Add-ons) → NotchNeik → Cài đặt (Install)**.
+2. Nhấn **Mở (Open)**. Rusty Files sẽ tự quản lý cập nhật; NotchNeik không tự cập nhật ngầm.
+3. Trong lần mở đầu tiên, chọn có khởi động cùng Windows hay không *(có thể thay đổi bất cứ lúc nào trong Cài đặt)*.
 
-**Estante**
-Arrastre archivos o carpetas al notch para tenerlos a mano. Un clic los abre, y se pueden volver a arrastrar a cualquier carpeta o programa. Quitarlos del estante nunca borra el archivo.
+**Mở cửa sổ Cài đặt bằng một trong các cách sau:**
+- Rê chuột vào cạnh dưới Notch đang mở và nhấn biểu tượng **bánh răng**.
+- Nhấp chuột phải vào biểu tượng **NotchNeik** ở khay hệ thống (system tray).
+- Mở lại **NotchNeik** từ Rusty Files.
 
-**Portapapeles**
-Los últimos textos que copió. Un clic lo vuelve a copiar; fije los que use a menudo. Las contraseñas de los gestores de contraseñas nunca se guardan.
+### Biên dịch từ mã nguồn
 
-**Dispositivos**
-La batería de auriculares y ratones Bluetooth, mandos de Xbox y algunos ratones y teclados inalámbricos, con aviso cuando a alguno le queda poca.
+**Yêu cầu:**
+- Hệ điều hành Windows 10/11 (x64).
+- Toolchain [Rust](https://rustup.rs) (edition `2021`).
 
-**Avisos y HUD**
-Cargador enchufado o quitado, auriculares conectados, Internet perdido y recuperado; volumen, brillo, Bloq Mayús e idioma del teclado. Con un juego, un vídeo o una presentación a pantalla completa, el notch se esconde y espera.
+```powershell
+# Kiểm tra định dạng & lint
+cargo fmt --check
+cargo clippy --workspace -- -D warnings
 
-## Configuración
+# Chạy toàn bộ unit test
+cargo test --workspace --locked
 
-Todo se aplica al momento, y la ventana sigue su tema claro u oscuro.
+# Biên dịch bản phát hành (release)
+cargo build -p notchneik --release --locked
+```
 
-**General**
-- Iniciar con Windows.
-- Abrir el notch: al llegar el puntero (rápido, normal o lento) o solo con un clic.
-- Elevar al pasar: el notch cerrado crece un poco bajo el puntero.
-- Clic derecho en el notch: minimalista, o llevarlo a la pantalla siguiente.
-- Idioma: español, inglés, vietnamita, o el de Rusty Files y Windows.
+Tệp thực thi sau khi build nằm tại: `target\release\notchneik.exe`.
 
-**Pantalla**
-- En qué pantalla sale el notch, o seguir a la principal.
-- Tamaño del notch, del 80 % al 160 %.
+---
 
-**Apariencia**
-- Estilo: Rusty Files, Clásico, Ahumado, Esmerilado, Líquido o Claro. "Rusty Files" sigue su fondo, su tema claro u oscuro y su color de énfasis. El Esmerilado y el Líquido son cristal; se ajustan su desenfoque, transparencia, lupa del borde, brillo del borde, arcoíris del borde, color y sombra.
-- Minimalista: el notch cerrado se queda en una raya.
-- Fecha completa junto a la hora, el formato de fecha y el de hora (o como Windows).
-- Ocultar el notch en capturas y al compartir pantalla, y en pantalla completa.
+## Cấu trúc mã nguồn
 
-**Páginas**
-- Encender o apagar cada página (Música y vídeo, Pomodoro, Agua, Estante, Tareas, Dispositivos, Portapapeles) y cambiar su orden. Siempre queda al menos una.
-- Portapapeles: guardar el historial al cerrar NotchNeik, o borrarlo.
+```text
+NotchNeik/
+├── core/                  # Thư viện lõi độc lập OS (notchneik-core)
+│   └── src/
+│       ├── devices/       # Mô hình thiết bị & pin
+│       ├── media/         # Trạng thái phát nhạc, timeline, lời bài hát
+│       ├── productivity/  # Pomodoro, Uống nước, Công việc, Kệ tệp, Bộ nhớ tạm
+│       ├── system/        # Cài đặt, lưu trữ JSON, i18n (vi/en/es)
+│       └── ui/            # Hình học, spring, màu sắc, theme & layout thuần
+├── app/                   # Ứng dụng Windows native (notchneik)
+│   ├── res/               # Biểu tượng (.svg, .ico) và manifest
+│   └── src/
+│       ├── app/           # Điều phối vòng đời, thông điệp Win32, frame & lệnh
+│       ├── gfx/           # Renderer Direct2D / DirectComposition & shader kính
+│       ├── pages/         # Các trang trên Notch & trình Lịch biểu
+│       ├── platform/      # Tích hợp hệ thống Windows (đường dẫn, log, lưu tệp)
+│       ├── services/      # SMTC, LRCLIB, pin thiết bị, clipboard, fullscreen
+│       └── settings_window/ # Cửa sổ Cài đặt & các phân mục
+└── assets/brand/          # Bộ nhận diện thương hiệu (wordmark, icon, preview)
+```
 
-**Avisos y HUD**
-- Avisos del cargador, los auriculares e Internet.
-- HUD de volumen, brillo, Bloq Mayús e idioma del teclado. Con los dos últimos apagados, NotchNeik deja de mirar el teclado.
+---
 
-**Dispositivos**
-- Leer la batería de los dispositivos inalámbricos, enseñarla en la barra y en la página Dispositivos.
-- Aviso de batería baja y su umbral. Ver los dispositivos encontrados.
+## Quyền riêng tư
 
-**Mascota**
-- Que salga Bolitas cuando no usa el PC, y al cabo de cuánto. Nunca sale con música sonando, en pantalla completa ni en minimalista.
+- **Hoạt động cục bộ mặc định:** toàn bộ dữ liệu công việc, nước uống, kệ tệp và cài đặt chỉ lưu trên máy tính cá nhân của bạn (`%APPDATA%\NotchNeik`).
+- **Kết nối mạng duy nhất:** khi bạn bật và mở **Lời bài hát**, NotchNeik gửi tên bài hát, nghệ sĩ, album và thời lượng tới [LRCLIB](https://lrclib.net) để tải lời đồng bộ.
+- **Không yêu cầu quyền quản trị (Administrator)** và **không ghi lại nội dung bạn gõ**.
+- **Bảo vệ mật khẩu:** các mục được trình quản lý mật khẩu đánh dấu riêng tư sẽ không bao giờ lưu vào lịch sử bộ nhớ tạm.
 
-**Música y vídeo**
-- Letras sincronizadas en la página Música.
-- Ecualizador en el notch cerrado.
-- Miniatura del vídeo en el notch cerrado.
+---
 
-**Pomodoro**
-- Un preajuste, o sus propias duraciones de concentración, descanso y descanso largo, y cada cuánto llega el largo.
-- Nombre de cada rato.
-- Los descansos empiezan solos, la concentración empieza sola, empezar al iniciar NotchNeik.
-- Abrir el notch al acabar cada rato, y el sonido.
+## Giấy phép
 
-**Agua**
-- Objetivo diario y tamaño del trago.
-- Recordatorios: desde, hasta y cada cuánto.
-
-**Tareas**
-- Avisos de «Es la hora», y cuánto espera Posponer.
-
-**Acerca de**
-- La versión, las carpetas de datos y de registros, y la licencia.
-
-## Su privacidad
-
-Nada sale de su PC, salvo cuando abre las letras: entonces NotchNeik le pide a [LRCLIB](https://lrclib.net) la letra de esa canción. Nunca pide permisos de administrador ni guarda lo que escribe.
-
-## Licencia
-
-MIT.
+Phát hành theo giấy phép [MIT License](LICENSE).
