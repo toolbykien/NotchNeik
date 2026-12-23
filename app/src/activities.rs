@@ -386,10 +386,59 @@ pub fn draw_autostart_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
 }
 
-/// El notch cerrado (sección 5.6): anillo de batería a x=20, hora en
-/// negrita centrada en x=75 y, a la derecha (x=131), el ecualizador mientras
-/// hay una sesión de música. Con un vídeo, su miniatura va en el sitio de la
-/// batería (D158). En modo minimal (6 dp) no cabe nada.
+/// Radio del disco giratorio (dp) y vueltas por segundo mientras suena.
+const DISC_R: f32 = 9.0;
+const DISC_TURNS_PER_S: f64 = 1.0 / 8.0;
+
+/// Dibuja un disco de vinilo negro giratorio centrado en `c` con radio `r`.
+pub fn draw_vinyl_disc(ui: &mut Ui, c: Point, r: f32, playing: bool, now: f64) {
+    let turn = if playing {
+        (now * DISC_TURNS_PER_S).rem_euclid(1.0) as f32
+    } else {
+        0.0
+    };
+    if playing {
+        ui.request_live_fps(24.0);
+    }
+    ui.c.fill_circle(c, r, Color::hex(0x0E1118));
+    ui.c.stroke_circle(c, r - 0.4, Color::white(0.24), 0.8);
+    ui.c.stroke_circle(c, r * 0.76, Color::white(0.11), 0.6);
+    ui.c.stroke_circle(c, r * 0.56, Color::white(0.11), 0.6);
+    ui.c.arc(c, r * 0.68, turn, 0.14, Color::white(0.36), 1.2);
+    ui.c.arc(c, r * 0.68, (turn + 0.5).rem_euclid(1.0), 0.14, Color::white(0.36), 1.2);
+    ui.c.fill_circle(c, r * 0.34, palette::AURORA_INDIGO);
+    ui.c.fill_circle(c, (r * 0.12).max(1.0), Color::hex(0x05070B));
+}
+
+/// Dibuja la carátula circular girando o un disco de vinilo si no hay carátula.
+fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: f64) {
+    let playing = m.is_playing();
+    let turn = if playing {
+        (now * DISC_TURNS_PER_S).rem_euclid(1.0) as f32
+    } else {
+        0.0
+    };
+    let angle = turn * std::f32::consts::TAU;
+    if playing {
+        ui.request_live_fps(24.0);
+    }
+    match &m.art {
+        Some(img) => {
+            if playing {
+                let glow = m.art_color.unwrap_or(palette::AURORA_CYAN).with_alpha(0.24);
+                ui.c.fill_circle_glow(c, DISC_R + 3.0, glow);
+            }
+            ui.c.image_circle_rotated(img, c, DISC_R, angle);
+            ui.c.stroke_circle(c, DISC_R - 0.5, Color::white(0.22), 1.0);
+            ui.c.fill_circle(c, 1.6, Color::hex(0x090C12));
+            ui.c.stroke_circle(c, 1.6, Color::white(0.35), 0.6);
+        }
+        None => draw_vinyl_disc(ui, c, DISC_R, playing, now),
+    }
+}
+
+/// El notch cerrado (sección 5.6): anillo de batería a x=20 (o disco giratorio
+/// cuando hay música / miniatura con vídeo), hora centrada y ecualizador a la derecha.
 pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
     if body.h < 16.0 {
         return;
@@ -403,7 +452,10 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
                 None => ui.c.fill_rrect(r, 5.0, palette::SURFACE),
             }
         }
-        None => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
+        None => match st.media.as_ref() {
+            Some(m) => draw_closed_disc(ui, m, Point::new(body.x + 20.0, cy), st.now),
+            None => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
+        },
     }
     // La hora (o la fecha y la hora, D126) entre la pila y el ecualizador.
     let text = closed_label(st);

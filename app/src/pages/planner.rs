@@ -47,7 +47,8 @@ const HINT: Text = Text::new(
     "Nhấn một ngày trên lịch để dời",
 );
 const DELETE: Text = Text::new("Eliminar", "Delete", "Xóa");
-const DONE: Text = Text::new("Hecha", "Done", "Xong");
+const SAVE: Text = Text::new("Guardar", "Save", "Lưu");
+const COMPLETE: Text = Text::new("Completar", "Complete", "Hoàn thành");
 // El botón que cierra el editor de una lista (no marca nada como hecho).
 const LIST_DONE: Text = Text::new("Listo", "Done", "Xong");
 const REOPEN: Text = Text::new("Reabrir", "Reopen", "Mở lại");
@@ -214,8 +215,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // A la derecha, el editor si hay una tarea abierta (y existe); si no, las listas.
     match st.ui.planner.editing.filter(|id| st.store.todo.task(*id).is_some()) {
         Some(id) => {
-            editor(ui, st, &l, body, today, id, &mut cmds);
-            overlays(ui, st, &l, body, id, &mut cmds);
+            let er = editor_rects(&l, body.h);
+            editor(ui, st, &er, body, today, id, &mut cmds);
+            overlays(ui, st, &er, &l, body, id, &mut cmds);
         }
         None => {
             st.ui.planner.close_editor();
@@ -320,12 +322,140 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
     }
 }
 
-/// El editor de la tarea `id` (spec 6.2): título, día, hora y nota, que se
-/// aplican al momento (el guardado lleva el debounce de 500 ms), y Delete y
-/// Done; "‹ Back" vuelve a las listas (D65).
-fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, id: u64, cmds: &mut Vec<Command>) {
+/// Rectángulos agrupados del editor de tareas en la columna derecha.
+struct EditorRects {
+    back: Rect,
+    title_card: Rect,
+    title: Rect,
+    sched_card: Rect,
+    day_label: Rect,
+    day_value: Rect,
+    no_date: Rect,
+    hint: Rect,
+    sched_div_y: f32,
+    time_label: Rect,
+    minus: Rect,
+    time_value: Rect,
+    plus: Rect,
+    clear: Rect,
+    org_card: Rect,
+    list_label: Rect,
+    list_value: Rect,
+    org_div_y: f32,
+    repeat_label: Rect,
+    repeat_value: Rect,
+    note_card: Rect,
+    note_label: Rect,
+    note: Rect,
+    delete: Rect,
+    toggle_done: Rect,
+    save: Rect,
+}
+
+fn editor_rects(l: &PlannerLayout, body_h: f32) -> EditorRects {
+    let x = l.day_rows.x;
+    let w = l.day_rows.w;
+    let right = x + w;
+    let pad = 12.0;
+    let label_w = 82.0;
+    let val_x = x + pad + label_w;
+    let val_w = (right - pad - val_x).max(60.0);
+    let compact = body_h < 420.0;
+    let gap = if compact { 6.0 } else { 10.0 };
+    let r = |rx: f32, ry: f32, rw: f32, rh: f32| Rect::new(rx, ry, rw, rh);
+
+    let back_h = if compact { 22.0 } else { 24.0 };
+    let back = r(x, 46.0, 78.0, back_h);
+
+    let title_card_y = back.bottom() + gap;
+    let title_card_h = if compact { 36.0 } else { 44.0 };
+    let title_h = if compact { 28.0 } else { 30.0 };
+    let title_card = r(x, title_card_y, w, title_card_h);
+    let title = r(
+        x + 18.0,
+        title_card_y + (title_card_h - title_h) * 0.5,
+        (w - 28.0).max(40.0),
+        title_h,
+    );
+
+    let sched_y = title_card.bottom() + gap;
+    let row_h = if compact { 22.0 } else { 24.0 };
+    let day_y = sched_y + if compact { 6.0 } else { 10.0 };
+    let no_date_w = 94.0;
+    let no_date = r(right - pad - no_date_w, day_y, no_date_w, row_h);
+    let day_value = r(val_x, day_y, (no_date.x - 6.0 - val_x).max(60.0), row_h);
+    let hint_h = if compact { 11.0 } else { 12.0 };
+    let hint = r(x + pad, day_y + row_h + 2.0, (w - pad * 2.0).max(40.0), hint_h);
+    let sched_div_y = hint.bottom() + if compact { 3.0 } else { 4.0 };
+    let time_y = sched_div_y + if compact { 5.0 } else { 8.0 };
+    let step_w = 112.0;
+    let step_x = right - pad - step_w;
+    let minus = r(step_x, time_y, 26.0, row_h);
+    let plus = r(step_x + step_w - 26.0, time_y, 26.0, row_h);
+    let time_value = r(minus.right(), time_y, step_w - 52.0, row_h);
+    let clear = r(step_x - 28.0, time_y, 22.0, row_h);
+    let sched_card = r(x, sched_y, w, (time_y + row_h + if compact { 6.0 } else { 10.0 }) - sched_y);
+
+    let org_y = sched_card.bottom() + gap;
+    let org_row_h = if compact { 22.0 } else { 26.0 };
+    let list_y = org_y + if compact { 6.0 } else { 8.0 };
+    let org_div_y = list_y + org_row_h + if compact { 3.0 } else { 4.0 };
+    let repeat_y = org_div_y + if compact { 3.0 } else { 4.0 };
+    let org_card = r(x, org_y, w, (repeat_y + org_row_h + if compact { 6.0 } else { 8.0 }) - org_y);
+
+    let note_y = org_card.bottom() + gap;
+    let note_lbl_y = note_y + if compact { 4.0 } else { 8.0 };
+    let note_lbl_h = if compact { 12.0 } else { 14.0 };
+    let note_field_y = note_lbl_y + note_lbl_h + if compact { 1.0 } else { 4.0 };
+    let note_field_h = if compact { 24.0 } else { 28.0 };
+    let note_card = r(
+        x,
+        note_y,
+        w,
+        (note_field_y + note_field_h + if compact { 4.0 } else { 8.0 }) - note_y,
+    );
+
+    let foot_h = if compact { 26.0 } else { 30.0 };
+    let foot_y = if compact { body_h - 46.0 } else { body_h - 52.0 };
+    let foot_gap = 8.0;
+    let del_w = (w * 0.25).clamp(68.0, 86.0);
+    let save_w = (w * 0.28).clamp(72.0, 96.0);
+    let mid_x = x + del_w + foot_gap;
+    let mid_w = (right - save_w - foot_gap - mid_x).max(80.0);
+
+    EditorRects {
+        back,
+        title_card,
+        title,
+        sched_card,
+        day_label: r(x + pad, day_y, label_w - 6.0, row_h),
+        day_value,
+        no_date,
+        hint,
+        sched_div_y,
+        time_label: r(x + pad, time_y, label_w - 6.0, row_h),
+        minus,
+        time_value,
+        plus,
+        clear,
+        org_card,
+        list_label: r(x + pad, list_y, label_w - 6.0, org_row_h),
+        list_value: r(val_x, list_y, val_w, org_row_h),
+        org_div_y,
+        repeat_label: r(x + pad, repeat_y, label_w - 6.0, org_row_h),
+        repeat_value: r(val_x, repeat_y, val_w, org_row_h),
+        note_card,
+        note_label: r(x + pad, note_lbl_y, (w - pad * 2.0).max(40.0), note_lbl_h),
+        note: r(x + pad, note_field_y, (w - pad * 2.0).max(40.0), note_field_h),
+        delete: r(x, foot_y, del_w, foot_h),
+        toggle_done: r(mid_x, foot_y, mid_w, foot_h),
+        save: r(right - save_w, foot_y, save_w, foot_h),
+    }
+}
+
+/// El editor de la tarea `id` organizado en tarjetas limpias de cristal.
+fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Date, id: u64, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
-    let e = &l.editor;
     let p = &mut st.ui.planner;
     let Some(task) = st.store.todo.task(id) else {
         return;
@@ -341,6 +471,12 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
     let edit = |c: TodoCmd| Command::Todo(c);
     let label = TextStyle::new(LABEL_SIZE).color(palette::TEXT_DIM);
     let value = TextStyle::new(VALUE_SIZE);
+    let color = st.store.todo.list(task.list).color.color();
+    let task_done = task.done;
+    let draw_card = |ui: &mut Ui, r: Rect, fill_a: f32, border_a: f32| {
+        ui.c.fill_rrect(r, 12.0, Color::white(fill_a));
+        ui.c.stroke_rrect(r.inset(0.5, 0.5), 11.5, Color::white(border_a), 1.0);
+    };
 
     if ui
         .pill(
@@ -356,16 +492,10 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
         return;
     }
 
-    // Panel de cristal sutil que agrupa el formulario de edición.
-    let form_panel = Rect::new(
-        body.x + e.title.x - 10.0,
-        body.y + e.title.y - 8.0,
-        e.title.w + 20.0,
-        e.note.bottom() - e.title.y + 18.0,
-    );
-    ui.c.fill_rrect(form_panel, 12.0, Color::white(0.035));
-    ui.c.stroke_rrect(form_panel.inset(0.5, 0.5), 11.5, Color::white(0.08), 1.0);
-
+    // 1. Tarjeta de título con barra de acento del color de la lista.
+    let tc = at(e.title_card);
+    draw_card(ui, tc, 0.045, 0.10);
+    ui.c.fill_rrect(Rect::new(tc.x + 8.0, tc.center().y - 9.0, 3.0, 18.0), 1.5, color);
     let title = ui.text_field(
         wid("planner.edit.title"),
         at(e.title),
@@ -377,12 +507,14 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
         cmds.push(edit(TodoCmd::SetTitle(id, p.title_buf.clone())));
     }
 
-    // El día: el que tiene o "No date"; un clic en el calendario lo cambia.
+    // 2. Tarjeta de horario (Día y Hora).
+    let sc = at(e.sched_card);
+    draw_card(ui, sc, 0.035, 0.08);
     ui.c.text(&DAY, at(e.day_label), &label);
     let day = task.date.map_or_else(|| NO_DATE.to_string(), |d| fmt_day(d, today));
     let dv = at(e.day_value);
     ui.c.fill_rrect(dv, 7.0, Color::white(0.07));
-    ui.c.stroke_rrect(dv.inset(0.5, 0.5), 6.5, Color::white(0.09), 1.0);
+    ui.c.stroke_rrect(dv.inset(0.5, 0.5), 6.5, Color::white(0.10), 1.0);
     ui.c.text(&day, Rect::new(dv.x + 8.0, dv.y, (dv.w - 12.0).max(0.0), dv.h), &value);
     if task.date.is_some()
         && ui
@@ -391,9 +523,13 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
     {
         cmds.push(edit(TodoCmd::SetDate(id, None)));
     }
-    ui.c.text(&HINT, at(e.hint), &TextStyle::new(HINT_SIZE).color(palette::TEXT_DIM));
-
-    // La hora: cápsula unificada − | hora | +, × la quita.
+    ui.c.text(&HINT, at(e.hint), &TextStyle::new(HINT_SIZE).color(palette::TEXT_FAINT));
+    ui.c.line(
+        Point::new(sc.x + 12.0, body.y + e.sched_div_y),
+        Point::new(sc.right() - 12.0, body.y + e.sched_div_y),
+        Color::white(0.07),
+        1.0,
+    );
     ui.c.text(&TIME, at(e.time_label), &label);
     let time_cap = Rect::new(body.x + e.minus.x, body.y + e.minus.y, e.plus.right() - e.minus.x, e.minus.h);
     ui.c.fill_rrect(time_cap, 8.0, Color::white(0.06));
@@ -407,7 +543,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
         cmds.push(edit(TodoCmd::SetTime(id, Some(step_time(task.time, -1, start)))));
     }
     let time = task.time.map_or_else(|| NO_TIME.to_string(), fmt_time);
-    ui.c.text(&time, at(e.time_value), &value.center());
+    ui.c.text(&time, at(e.time_value), &value.tabular().center());
     if ui
         .icon_button(wid("planner.edit.plus"), at(e.plus), Icon::Plus, dim, ARROW_ICON)
         .clicked
@@ -416,50 +552,87 @@ fn editor(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: 
     }
     if task.time.is_some()
         && ui
-            .icon_button(wid("planner.edit.clear"), at(e.clear), Icon::Close, dim, ARROW_ICON)
+            .icon_button(wid("planner.edit.clear"), at(e.clear), Icon::Close, dim, 12.0)
             .clicked
     {
         cmds.push(edit(TodoCmd::SetTime(id, None)));
     }
 
-    // La lista y la repetición, con sus menús (D72).
+    // 3. Tarjeta de organización (Lista y Repetir, selectores a todo el ancho).
+    let oc = at(e.org_card);
+    draw_card(ui, oc, 0.035, 0.08);
     ui.c.text(&LIST, at(e.list_label), &label);
     let list = st.store.todo.list(task.list);
     if chip(ui, wid("planner.edit.list"), at(e.list_value), Some(list.color.color()), &list.name) {
         p.menu = Some(Menu::List);
         p.list_edit = None;
     }
+    ui.c.line(
+        Point::new(oc.x + 12.0, body.y + e.org_div_y),
+        Point::new(oc.right() - 12.0, body.y + e.org_div_y),
+        Color::white(0.07),
+        1.0,
+    );
     ui.c.text(&REPEAT, at(e.repeat_label), &label);
     if chip(ui, wid("planner.edit.repeat"), at(e.repeat_value), None, task.repeat.label()) {
         p.menu = Some(Menu::Repeat);
         p.list_edit = None;
     }
 
-    ui.c.text(&NOTE, at(e.note_label), &label);
+    // 4. Tarjeta de nota a todo el ancho.
+    draw_card(ui, at(e.note_card), 0.035, 0.08);
+    ui.c.text(
+        &NOTE,
+        at(e.note_label),
+        &TextStyle::new(10.5).weight(Weight::Semibold).color(palette::TEXT_DIM),
+    );
     let note = ui.text_field(wid("planner.edit.note"), at(e.note), &mut p.note_buf, &NOTE_PLACEHOLDER, MAX_NOTE);
     if note.changed {
         cmds.push(edit(TodoCmd::SetNote(id, p.note_buf.clone())));
     }
 
+    // 5. Pie de acciones: Eliminar | Completar (verde) / Reabrir | Guardar.
     let delete = PillStyle::UtilityAccent(palette::RED);
     if ui.pill(wid("planner.edit.delete"), at(e.delete), &DELETE, None, delete).clicked {
         cmds.push(edit(TodoCmd::Delete(id)));
         p.close_editor();
         return;
     }
-    let color = st.store.todo.list(task.list).color.color();
-    let label = if task.done { REOPEN } else { DONE };
+    let (toggle_label, toggle_icon, toggle_style) = if task_done {
+        (REOPEN, Icon::Reset, PillStyle::Utility)
+    } else {
+        (COMPLETE, Icon::CheckCircle, PillStyle::Primary(palette::GREEN))
+    };
     if ui
-        .pill(wid("planner.edit.done"), at(e.done), &label, None, PillStyle::Primary(color))
+        .pill(
+            wid("planner.edit.toggle_done"),
+            at(e.toggle_done),
+            &toggle_label,
+            Some(toggle_icon),
+            toggle_style,
+        )
         .clicked
     {
-        // Una hecha se reabre; una abierta (o la siguiente de una repetida) se marca.
-        let c = if task.done {
+        let c = if task_done {
             TodoCmd::Uncheck(id, today)
         } else {
             TodoCmd::Check(id)
         };
         cmds.push(edit(c));
+        p.close_editor();
+        return;
+    }
+    if ui
+        .pill(
+            wid("planner.edit.save"),
+            at(e.save),
+            &SAVE,
+            None,
+            PillStyle::Primary(palette::AURORA_CYAN),
+        )
+        .clicked
+    {
+        cmds.push(Command::SaveStore);
         p.close_editor();
     }
 }
@@ -485,15 +658,20 @@ fn chip(ui: &mut Ui, id: WidgetId, r: Rect, dot: Option<Color>, text: &str) -> b
         ui.c.fill_circle(Point::new(x + 4.0, r.center().y), 4.0, c);
         x += 14.0;
     }
-    let tr = Rect::new(x, r.y, (r.right() - x - 8.0).max(0.0), r.h);
+    let tr = Rect::new(x, r.y, (r.right() - x - 22.0).max(0.0), r.h);
     ui.c.text(text, tr, &TextStyle::new(CHIP_SIZE));
+    ui.c.icon(
+        Icon::ChevronDown,
+        Rect::from_center(Point::new(r.right() - 12.0, r.center().y), 11.0, 11.0),
+        palette::TEXT_DIM,
+    );
     resp.clicked
 }
 
 /// Lo que va encima de todo con el editor abierto (D72): el menú de lista o
 /// de repetición, o el editor de lista. Se dibuja al final para quedar
 /// encima y registra antes un fondo que se traga los clics de debajo.
-fn overlays(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, id: u64, cmds: &mut Vec<Command>) {
+fn overlays(ui: &mut Ui, st: &mut AppState, e: &EditorRects, l: &PlannerLayout, body: Rect, id: u64, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let todo = &st.store.todo;
     let p = &mut st.ui.planner;
@@ -516,9 +694,9 @@ fn overlays(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, id: u
                 items.push((&NEW_LIST_ITEM, None, todo.lists.len() < MAX_LISTS));
                 items.push((&RENAME, None, true));
                 items.push((&DELETE, None, todo.can_delete_list(task.list)));
-                (l.editor.list_value, items)
+                (e.list_value, items)
             }
-            Menu::Repeat => (l.editor.repeat_value, Repeat::ALL.iter().map(|r| (r.label(), None, true)).collect()),
+            Menu::Repeat => (e.repeat_value, Repeat::ALL.iter().map(|r| (r.label(), None, true)).collect()),
         };
         let m = menu_rect(anchor, items.len(), body.h);
         let panel = at(m);
@@ -581,7 +759,7 @@ fn overlays(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, id: u
         p.list_edit = None;
         return;
     };
-    let le = list_editor(l.editor.list_value, l.w - 24.0, body.h);
+    let le = list_editor(e.list_value, l.w - 24.0, body.h);
     let panel = at(le.panel);
     // El panel se traga los clics para que no lleguen a la nota de debajo.
     ui.interact(wid("planner.listedit.panel"), panel, CursorKind::Arrow);

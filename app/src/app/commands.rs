@@ -581,6 +581,14 @@ impl App {
                         self.request_lyrics();
                     }
                 }
+                Command::TogglePin => {
+                    self.st.pinned = !self.st.pinned;
+                    pinfo!("notch: {}", if self.st.pinned { "pinned" } else { "unpinned" });
+                    if !self.st.pinned && !self.hovering {
+                        self.let_go();
+                    }
+                    self.request_frame();
+                }
                 Command::Quit => self.quit(0),
             }
         }

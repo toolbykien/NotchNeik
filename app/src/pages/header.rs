@@ -3,7 +3,7 @@
 //! por defecto que aparece separada bajo el notch al pasar el ratón por el
 //! borde inferior.
 
-use crate::activities::draw_battery_ring;
+use crate::activities::{draw_battery_ring, draw_vinyl_disc};
 use crate::commands::Command;
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
@@ -22,6 +22,7 @@ const DOTS_X: f32 = 210.0;
 const DOCK_GAP: f32 = 7.0;
 const DOCK_H: f32 = 28.0;
 const DOCK_PAD_X: f32 = 5.0;
+const PIN_GAP: f32 = 6.0;
 const TAB_H: f32 = 20.0;
 const TAB_BAR_Y: f32 = crate::pages::PAGE_H + DOCK_GAP + DOCK_H / 2.0;
 const TRIGGER_H: f32 = 12.0;
@@ -147,25 +148,26 @@ fn trigger_zone(body: Rect) -> Rect {
     Rect::new(body.x + 28.0, body.bottom() - TRIGGER_H, body.w - 56.0, TRIGGER_H + 2.0)
 }
 
-/// Zona continua desde el borde inferior del notch, cruzando el hueco, hasta cubrir el dock.
-fn dock_hover_zone(body: Rect, dock: Rect) -> Rect {
+/// Zona continua desde el borde inferior del notch, cruzando el hueco, hasta cubrir el dock y el botón pin.
+fn dock_hover_zone(body: Rect, dock: Rect, pin: Rect) -> Rect {
     let x = dock.x.min(body.x + 28.0) - 8.0;
-    let right = dock.right().max(body.right() - 28.0) + 8.0;
+    let right = dock.right().max(pin.right()).max(body.right() - 28.0) + 8.0;
     let y = body.bottom() - TRIGGER_H;
-    let bottom = dock.bottom() + 5.0;
+    let bottom = dock.bottom().max(pin.bottom()) + 5.0;
     Rect::new(x, y, right - x, bottom - y)
 }
 
-/// Rectángulos de la barra de pestañas inferior (dock, píldoras, separador y engranaje).
+/// Rectángulos de la barra de pestañas inferior (dock, píldoras, separador, engranaje y pin).
 pub struct TabBarLayout {
     pub dock: Rect,
     pub tabs: Vec<Rect>,
     pub divider_x: f32,
     pub gear: Rect,
+    pub pin: Rect,
 }
 
 /// Calcula la geometría centrada en `(cx, cy)` para las pestañas con anchos `widths`,
-/// seguidas de un separador vertical y el botón de Configuración.
+/// seguidas de un separador vertical, el botón de Configuración y un botón pin circular separado.
 pub fn tab_bar_layout(cx: f32, cy: f32, widths: &[f32]) -> TabBarLayout {
     let tabs_w: f32 = widths.iter().sum::<f32>() + TAB_GAP * widths.len().saturating_sub(1) as f32;
     let inner_w = tabs_w + DIVIDER_W + TAB_ICON_W;
@@ -183,11 +185,13 @@ pub fn tab_bar_layout(cx: f32, cy: f32, widths: &[f32]) -> TabBarLayout {
     }
     let divider_x = x + DIVIDER_W / 2.0;
     let gear = Rect::new(x + DIVIDER_W, tab_y, TAB_ICON_W, TAB_H);
+    let pin = Rect::new(dock.right() + PIN_GAP, dock.y, DOCK_H, DOCK_H);
     TabBarLayout {
         dock,
         tabs,
         divider_x,
         gear,
+        pin,
     }
 }
 
@@ -255,15 +259,22 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // --- barra de estado
     let cy = body.y + TOP_Y;
     let lyrics = body.w > BASE_W;
+    let has_left_ring = page == PageKind::Music || has_pc_ring(st);
     // En el modo Letras no hay sitio a la izquierda (la carátula).
-    let bar = if lyrics { None } else { device_bar(st) };
+    let bar = if lyrics { None } else { device_bar(st, has_left_ring) };
     let video = page == PageKind::Music && st.media.as_ref().is_some_and(|m| m.is_video());
     let shift = if video && !lyrics {
-        video_shift(status_left(has_pc_ring(st), bar.as_ref()))
+        video_shift(status_left(has_left_ring, bar.as_ref()))
     } else {
         status_shift(body.w)
     };
-    draw_battery_ring(ui, &st.power, Point::new(body.x + shift + BATTERY_X, cy));
+    let status_c = Point::new(body.x + shift + BATTERY_X, cy);
+    if page == PageKind::Music {
+        let playing = st.media.as_ref().is_some_and(|m| m.is_playing());
+        draw_vinyl_disc(ui, status_c, crate::activities::RING_D / 2.0 + 1.0, playing, st.now);
+    } else {
+        draw_battery_ring(ui, &st.power, status_c);
+    }
     if let Some(bar) = bar {
         draw_device_rings(ui, st, &bar, Point::new(body.x + shift, body.y));
     }
@@ -311,7 +322,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let base_layout = tab_bar_layout(cx, body.y + TAB_BAR_Y, &widths);
 
     let want_open = if h.reveal.value > 0.05 {
-        ui.hovered(dock_hover_zone(body, base_layout.dock))
+        ui.hovered(dock_hover_zone(body, base_layout.dock, base_layout.pin))
     } else {
         ui.hovered(trigger_zone(body))
     };
@@ -334,6 +345,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let tabs: Vec<Rect> = base_layout.tabs.iter().map(|r| r.offset(0.0, slide_y)).collect();
         let divider_x = base_layout.divider_x;
         let gear = base_layout.gear.offset(0.0, slide_y);
+        let pin = base_layout.pin.offset(0.0, slide_y);
         let interactive = k > 0.25;
 
         // Sombra suave y cuerpo flotante acorde al tema activo.
@@ -415,6 +427,60 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         if gear_resp.clicked {
             st.cmd(Command::OpenSettings);
         }
+
+        // Botón pin circular separado a la derecha de la barra.
+        ui.c.fill_circle(pin.offset(0.0, 3.0).center(), pin.w / 2.0, Color::black(0.28 * k));
+        ui.c.fill_circle(pin.center(), pin.w / 2.0, palette::ISLAND.with_alpha(0.94 * k));
+        let pin_resp = if interactive {
+            ui.interact(wid("hdr.pin"), pin, CursorKind::Hand)
+        } else {
+            Default::default()
+        };
+        if st.pinned {
+            ui.c.fill_rrect_gradient(
+                pin,
+                pin.w / 2.0,
+                palette::AURORA_CYAN.with_alpha(0.24 * k),
+                palette::AURORA_VIOLET.with_alpha(0.24 * k),
+                true,
+            );
+            ui.c.stroke_rrect_gradient(
+                pin.inset(0.5, 0.5),
+                (pin.w - 1.0) / 2.0,
+                palette::AURORA_CYAN.with_alpha(0.75 * k),
+                palette::AURORA_VIOLET.with_alpha(0.75 * k),
+                1.0,
+            );
+            ui.c.icon(
+                Icon::PinFill,
+                Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
+                palette::AURORA_CYAN.mul_alpha(k),
+            );
+        } else {
+            ui.c.stroke_rrect(pin.inset(0.5, 0.5), (pin.w - 1.0) / 2.0, border, 1.0);
+            if pin_resp.hovered {
+                ui.c.fill_circle(pin.center(), (pin.w - 2.0) / 2.0, Color::white(0.10 * k));
+            }
+            let pin_col = if pin_resp.hovered { palette::TEXT } else { palette::TEXT_FAINT };
+            ui.c.icon(
+                Icon::Pin,
+                Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
+                pin_col.mul_alpha(k),
+            );
+        }
+        if pin_resp.hovered {
+            hovered_tip = Some((
+                pin.center().x,
+                if st.pinned {
+                    notchneik_core::t!("Soltar notch", "Unpin notch", "Bỏ ghim")
+                } else {
+                    notchneik_core::t!("Fijar notch", "Pin notch", "Ghim notch")
+                },
+            ));
+        }
+        if pin_resp.clicked {
+            st.cmd(Command::TogglePin);
+        }
         if let (Some((tx, tip_text)), true) = (hovered_tip, k > 0.4) {
             let tip_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).color(palette::TEXT);
             let tw = ui.c.measure(tip_text, &tip_st, 220.0).0;
@@ -445,13 +511,13 @@ fn has_pc_ring(st: &AppState) -> bool {
 }
 
 /// Los anillos de dispositivo que tocan en la barra de estado, si hay.
-fn device_bar(st: &AppState) -> Option<DeviceBar> {
+fn device_bar(st: &AppState, has_left_ring: bool) -> Option<DeviceBar> {
     let s = &st.settings.devices;
     if !(s.enabled && s.in_bar) {
         return None;
     }
     let (shown, rest) = st.devices.bar(&s.hidden, BAR_DEVICES);
-    (!shown.is_empty()).then(|| device_ring_rects(device_rings_right(has_pc_ring(st)), TOP_Y, shown.len(), rest))
+    (!shown.is_empty()).then(|| device_ring_rects(device_rings_right(has_left_ring), TOP_Y, shown.len(), rest))
 }
 
 /// Los anillos de los dispositivos (spec de dispositivos, 6.1) de `bar`, con
@@ -616,9 +682,13 @@ mod tests {
             "fits within PAGE_W: {:?}",
             bar.dock
         );
-        let bridge = dock_hover_zone(body, bar.dock);
+        let bridge = dock_hover_zone(body, bar.dock, bar.pin);
         assert!(bridge.y < PAGE_H && bridge.bottom() >= bar.dock.bottom());
         assert!(bridge.x <= bar.dock.x && bridge.right() >= bar.dock.right());
+        assert!(bar.pin.x >= bar.dock.right() + PIN_GAP - 1e-3);
+        assert!((bar.pin.w - bar.pin.h).abs() < 1e-3);
+        assert!(bar.pin.right() <= PAGE_W - 10.0, "pin fits within PAGE_W: {:?}", bar.pin);
+        assert!(bridge.right() >= bar.pin.right());
         assert!(bar.divider_x > bar.tabs.last().unwrap().right());
         assert!(bar.gear.x > bar.divider_x);
         assert!(bar.gear.right() <= bar.dock.right() - DOCK_PAD_X + 1e-3);

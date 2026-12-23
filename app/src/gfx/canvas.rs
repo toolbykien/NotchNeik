@@ -561,6 +561,45 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Draw an image cover-fitted inside a circle centered at `c`, rotated by `angle_rad`.
+    pub fn image_circle_rotated(&mut self, img: &Image, c: Point, radius: f32, angle_rad: f32) {
+        if img.width == 0 || img.height == 0 || radius <= 0.0 {
+            return;
+        }
+        let Ok(bmp) = self.g.bitmap_for(img) else { return };
+        unsafe {
+            let props = D2D1_BITMAP_BRUSH_PROPERTIES {
+                extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            };
+            let Ok(brush) = self.g.rt.CreateBitmapBrush(&bmp, Some(&props), None) else {
+                return;
+            };
+            let (iw, ih) = (img.width as f32, img.height as f32);
+            let d = radius * 2.0;
+            let s = (d / iw).max(d / ih);
+            let (sin, cos) = angle_rad.sin_cos();
+            let (m11, m12, m21, m22) = (s * cos, s * sin, -s * sin, s * cos);
+            let (cx_img, cy_img) = (iw * 0.5, ih * 0.5);
+            brush.SetTransform(&Matrix3x2 {
+                M11: m11,
+                M12: m12,
+                M21: m21,
+                M22: m22,
+                M31: c.x - (cx_img * m11 + cy_img * m21),
+                M32: c.y - (cx_img * m12 + cy_img * m22),
+            });
+            brush.SetOpacity(self.alpha);
+            let e = D2D1_ELLIPSE {
+                point: pt(c.x, c.y),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.g.rt.FillEllipse(&e, &brush);
+        }
+    }
+
     /// Draw a vector icon (24×24 design grid) scaled into `r`.
     pub fn icon(&mut self, icon: Icon, r: Rect, color: Color) {
         if self.g.icon_geometry(icon).is_empty() {

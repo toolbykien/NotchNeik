@@ -113,6 +113,8 @@ pub enum Command {
     OpenSettings,
     /// Cierra el planificador y vuelve a la página To-do.
     ClosePlanner,
+    /// Fija o suelta el notch para mantenerlo siempre abierto.
+    TogglePin,
     Quit,
 }
 

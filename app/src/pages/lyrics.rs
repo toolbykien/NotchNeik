@@ -36,6 +36,10 @@ const PLAIN_GAP: f32 = 2.0;
 const LINE_SPACING: f32 = 1.2;
 /// Píxeles de desplazamiento por tic de rueda en la letra plana.
 const WHEEL_STEP: f32 = 36.0;
+/// Compensación de latencia (GSMTC suele ir ~500 ms por delante del audio oído).
+const SYNC_LAG_S: f64 = 0.65;
+/// Ancho del desvanecimiento superior e inferior de la columna (dp).
+const EDGE_FADE: f32 = 14.0;
 
 /// Estado de la columna, dentro de `PageUiState`.
 #[derive(Clone, Debug, Default)]
@@ -48,6 +52,20 @@ pub struct LyricsUi {
     /// El alto medido de cada línea, y de qué letra, estilo y ancho es.
     heights: Vec<f32>,
     heights_key: u64,
+}
+
+fn sync_time(t: f64) -> f64 {
+    (t - SYNC_LAG_S).max(0.0)
+}
+
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn edge_fade(y: f32, viewport_h: f32) -> f32 {
+    let dist = y.min(viewport_h - y);
+    smoothstep(dist / EDGE_FADE)
 }
 
 /// Una huella de la letra, el estilo y el ancho: si cambia, se vuelve a medir.
@@ -120,17 +138,19 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     ui.c.clip(area);
     if synced {
         let pos = m.timeline.position_at(now);
-        let t = lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate);
+        let t = sync_time(lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate));
         let current = lyrics.line_index_at(t);
         let progress = current.map_or(0.0, |i| lyrics.line_progress(i, t));
+        let prev_snap = ui.c.set_text_snap(false);
         for row in rows(&lu.heights, current, progress, area.h, SYNCED_GAP) {
             let line = &lyrics.lines[row.index];
             let cy = area.y + row.y;
             let r = Rect::new(area.x, cy - row.h / 2.0, area.w, row.h);
-            if !line.text.trim().is_empty() {
+            let alpha = row.alpha * edge_fade(row.y, area.h);
+            if !line.text.trim().is_empty() && alpha > 0.01 {
                 let saved = ui.c.save_transform();
                 ui.c.scale_about(Point::new(area.x, cy), row.scale);
-                ui.c.text(&line.text, r, &style.color(palette::TEXT.with_alpha(row.alpha)));
+                ui.c.text(&line.text, r, &style.color(palette::TEXT.with_alpha(alpha)));
                 ui.c.restore_transform(saved);
             }
             let (y0, y1) = (r.y.max(area.y), r.bottom().min(area.bottom()));
@@ -139,10 +159,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
                 cmds.push(Command::Media(MediaCmd::Seek(line.time_s)));
             }
         }
+        ui.c.set_text_snap(prev_snap);
         if m.is_playing() {
-            // Avance continuo a 30 fps, no a la frecuencia del monitor (O8):
-            // `LyricClock` ya admite huecos de medio segundo.
-            ui.request_live_fps(30.0);
+            ui.request_live_fps(60.0);
         }
     } else {
         let max_scroll = (content_height(&lu.heights, PLAIN_GAP) - area.h).max(0.0);
@@ -165,4 +184,29 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     }
     ui.c.unclip();
     st.cmds.extend(cmds);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_time_compensates_audio_lag_and_clamps_to_zero() {
+        assert_eq!(sync_time(0.0), 0.0);
+        assert_eq!(sync_time(SYNC_LAG_S * 0.5), 0.0);
+        assert!((sync_time(1.0) - (1.0 - SYNC_LAG_S)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn edge_fade_is_zero_outside_and_one_in_center() {
+        let h = 108.0;
+        assert_eq!(edge_fade(-5.0, h), 0.0);
+        assert_eq!(edge_fade(0.0, h), 0.0);
+        assert_eq!(edge_fade(h, h), 0.0);
+        assert_eq!(edge_fade(h + 5.0, h), 0.0);
+        assert_eq!(edge_fade(h * 0.5, h), 1.0);
+        let mid_fade = edge_fade(EDGE_FADE * 0.5, h);
+        assert!(mid_fade > 0.0 && mid_fade < 1.0);
+        assert!((mid_fade - edge_fade(h - EDGE_FADE * 0.5, h)).abs() < 1e-6);
+    }
 }

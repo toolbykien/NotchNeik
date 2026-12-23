@@ -293,6 +293,8 @@ pub struct AppState {
     /// El historial del portapapeles (D142): en memoria; en `clipboard.json`
     /// solo con `keep_clipboard`.
     pub clips: notchneik_core::cliphist::ClipHistory,
+    /// Mantiene el notch abierto aunque el ratón se aparte, hasta volver a pulsar el pin.
+    pub pinned: bool,
 }
 
 impl AppState {
@@ -335,6 +337,7 @@ impl AppState {
             devices_round_s: None,
             shelf_thumbs: std::collections::HashMap::new(),
             clips: Default::default(),
+            pinned: false,
         }
     }
 

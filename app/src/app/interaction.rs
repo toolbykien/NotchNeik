@@ -70,6 +70,7 @@ impl App {
     }
 
     pub(super) fn collapse(&mut self) {
+        self.st.pinned = false;
         if self.expanded {
             self.expanded = false;
             if self.planner_open {
@@ -90,9 +91,9 @@ impl App {
 
     /// Nada retiene el notch abierto: ni un campo de texto, ni una pulsación,
     /// ni el planificador (que no se cierra al apartar el ratón), ni un
-    /// arrastre de archivos encima (D83).
+    /// arrastre de archivos encima (D83), ni el botón de fijar (pin).
     pub(super) fn free_to_collapse(&self) -> bool {
-        !self.text_focus && self.input.pressed_id.is_none() && !self.planner_open && self.st.drop_zone.is_none()
+        !self.text_focus && self.input.pressed_id.is_none() && !self.planner_open && self.st.drop_zone.is_none() && !self.st.pinned
     }
 
     // ------------------------------------------------------------ shelf
