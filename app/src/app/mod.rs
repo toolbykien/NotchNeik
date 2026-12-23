@@ -97,6 +97,9 @@ const TIMER_SAVE_SETTINGS: usize = 19;
 const TIMER_SERVICES: usize = 20;
 /// Vence la espera de un cambio de lado del cristal (D133): un frame.
 const TIMER_GLASS_FLIP: usize = 21;
+/// Fin de la vista previa de mascota al elegir una en Ajustes.
+const TIMER_MASCOT_PREVIEW: usize = 22;
+const MASCOT_PREVIEW_MS: u32 = 4_000;
 const SERVICES_DELAY_MS: u32 = 300;
 /// `data.json` a partir del cual el log sugiere sacar el historial aparte (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -539,6 +542,8 @@ pub struct App {
     sleep_after: f64,
     /// Ya se anotó `rest: asleep` en este reposo.
     asleep_logged: bool,
+    /// Vista previa temporal en el notch al elegir una mascota en Ajustes.
+    mascot_preview: bool,
 }
 
 impl App {
@@ -659,6 +664,7 @@ impl App {
             rest_env: false,
             sleep_after: SLEEP_AFTER_S,
             asleep_logged: false,
+            mascot_preview: false,
         })
     }
 

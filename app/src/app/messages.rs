@@ -429,8 +429,13 @@ impl App {
             WM_INPUT => {
                 // Raw Input solo está apuntado en reposo: el primer ratón o
                 // tecla despierta a la mascota. Los datos no se leen (D101).
-                if self.st.mascot.is_some() {
-                    self.leave_rest(RestExit::Input);
+                if let Some(m) = self.st.mascot.as_ref() {
+                    if !self.mascot_preview {
+                        let now = clock::mono();
+                        if !self.st.settings.mascot_always || m.pose(now).asleep > 0.05 {
+                            self.leave_rest(RestExit::Input);
+                        }
+                    }
                 }
                 None
             }
@@ -517,8 +522,26 @@ impl App {
                 // Red de seguridad del reposo: hubo entrada que Raw Input no
                 // trajo (una ventana elevada delante, UIPI; D101).
                 let now = clock::mono();
-                if let Some(m) = self.st.mascot.as_ref() {
-                    if m.pose(now).smile < 0.5 && missed_input(idle_seconds(), now - m.entered()) {
+                if self.st.settings.mascot_always && !self.mascot_preview {
+                    let idle = idle_seconds();
+                    let wake = self.st.mascot.as_ref().is_some_and(|m| m.pose(now).asleep > 0.05 && idle < 5.0);
+                    if wake {
+                        self.leave_rest(RestExit::Input);
+                    } else if idle + 1.0 < notchneik_core::mascot::ALWAYS_SLEEP_AFTER_S {
+                        let need_extend = self
+                            .st
+                            .mascot
+                            .as_ref()
+                            .is_some_and(|m| m.pose(now).asleep <= 0.05 && m.sleep_at() - now < 65.0);
+                        if need_extend {
+                            if let Some(m) = self.st.mascot.as_mut() {
+                                m.keep_awake(now, notchneik_core::mascot::ALWAYS_SLEEP_AFTER_S - idle);
+                            }
+                            self.arm_mascot();
+                        }
+                    }
+                } else if let Some(m) = self.st.mascot.as_ref() {
+                    if !self.mascot_preview && m.pose(now).smile < 0.5 && missed_input(idle_seconds(), now - m.entered()) {
                         self.leave_rest(RestExit::Input);
                     }
                 }
@@ -579,7 +602,30 @@ impl App {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_MASCOT);
                 }
-                if self.st.mascot.as_ref().is_some_and(|m| m.greeting_done(clock::mono())) {
+                let now = clock::mono();
+                if self.st.settings.mascot_always && !self.mascot_preview {
+                    if self.st.mascot.as_ref().is_some_and(|m| m.greeting_done(now)) {
+                        self.enter_always_mascot();
+                    } else if self
+                        .st
+                        .mascot
+                        .as_ref()
+                        .is_some_and(|m| now + 0.05 >= m.sleep_at() && m.pose(now).asleep < 0.05)
+                    {
+                        let idle = idle_seconds();
+                        if idle + 1.0 < notchneik_core::mascot::ALWAYS_SLEEP_AFTER_S {
+                            if let Some(m) = self.st.mascot.as_mut() {
+                                m.keep_awake(now, notchneik_core::mascot::ALWAYS_SLEEP_AFTER_S - idle);
+                            }
+                            self.arm_mascot();
+                        } else {
+                            raw_input_sink(self.helper, true);
+                            self.arm_mascot();
+                        }
+                    } else {
+                        self.arm_mascot();
+                    }
+                } else if self.st.mascot.as_ref().is_some_and(|m| m.greeting_done(now)) {
                     // Terminó el saludo: vuelve el cerrado (con fundido).
                     self.st.mascot = None;
                     self.schedule_rest();
@@ -587,6 +633,7 @@ impl App {
                     self.arm_mascot();
                 }
             }
+            TIMER_MASCOT_PREVIEW => self.stop_mascot_preview(),
             TIMER_FULLSCREEN_RECHECK => {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_FULLSCREEN_RECHECK);

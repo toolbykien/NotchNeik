@@ -312,7 +312,8 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
 }
 
 pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::Plain]);
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
+    let prev_mascot = s.mascot;
     switch_row(
         ui,
         ctl,
@@ -327,9 +328,30 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         )),
         &mut s.mascot,
     );
+    if prev_mascot && !s.mascot {
+        s.mascot_always = false;
+    }
+    let prev_always = s.mascot_always;
+    switch_row(
+        ui,
+        ctl,
+        rows[1],
+        "set.mascot.always",
+        None,
+        t!("Mostrar siempre la mascota", "Always show mascot", "Luôn hiển thị linh vật"),
+        Some(t!(
+            "Reemplaza el notch cerrado; duerme tras 3 min sin actividad",
+            "Replaces the closed notch; sleeps after 3 min idle",
+            "Hiển thị thay cho notch mặc định; chỉ ngủ khi không hoạt động quá 3 phút"
+        )),
+        &mut s.mascot_always,
+    );
+    if !prev_always && s.mascot_always {
+        s.mascot = true;
+    }
     let slot = row(
         ui,
-        rows[1],
+        rows[2],
         None,
         t!("Sale tras", "Appears after", "Xuất hiện sau"),
         None,
@@ -351,6 +373,56 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         at,
     ) {
         s.mascot_after_s = MASCOT_AFTER_OPTIONS[i];
+    }
+    p.header(ui, ctl, t!("Elige tu mascota", "Choose your mascot", "Chọn linh vật"));
+    let area = p.free_card(ui, ctl, 98.0);
+    let c = ctl.c();
+    let kinds = notchneik_core::mascot::MascotKind::ALL;
+    let n = kinds.len();
+    let gap = 10.0;
+    let avail = (area.w - 28.0 - gap * (n - 1) as f32).max(0.0);
+    let w = (avail / n as f32).min(104.0);
+    let h = (w * 0.60).clamp(50.0_f32.min(area.h), 62.0);
+    let x0 = area.x + (area.w - (w * n as f32 + gap * (n - 1) as f32)) / 2.0;
+    for (i, kind) in kinds.iter().enumerate() {
+        let r = Rect::new(x0 + i as f32 * (w + gap), area.y + 13.0, w, h);
+        let chosen = s.mascot_kind == *kind;
+        let hovered = ui.hovered(r);
+        if choice_tile(ui, ctl, wid_n("set.mascot.kind", i as u64), r, chosen) {
+            s.mascot_kind = *kind;
+        }
+        // Fondo oscuro tipo notch para ver con claridad cada mascota.
+        let pill = Rect::from_center(r.center(), (r.w - 10.0).clamp(0.0, 78.0), 30.0);
+        ui.c.clip(r);
+        ui.c.fill_rrect(pill, 12.0, Color::hex(0x090C12));
+        ui.c.stroke_rrect(pill.inset(0.5, 0.5), 11.5, Color::white(0.10), 1.0);
+        let pose = if hovered && !chosen {
+            notchneik_core::mascot::Pose {
+                look: 0.45,
+                tilt: 0.55,
+                curious: 0.7,
+                cheeks: 0.85,
+                ..Default::default()
+            }
+        } else {
+            notchneik_core::mascot::Pose {
+                cheeks: 0.8,
+                ..Default::default()
+            }
+        };
+        crate::mascot::draw_mascot(ui, pill, *kind, pose);
+        ui.c.unclip();
+        if chosen {
+            let dot = Point::new(r.right() - 8.0, r.bottom() - 8.0);
+            ui.c.fill_circle_glow(dot, 6.0, palette::AURORA_CYAN.with_alpha(0.55));
+            ui.c.fill_circle(dot, 4.5, palette::AURORA_CYAN);
+            ui.c.stroke_circle(dot, 4.5, Color::hex(0x0B1120), 1.2);
+        }
+        let weight = if chosen { Weight::Bold } else { Weight::Medium };
+        let col = if chosen { c.text } else { c.text2 };
+        let st = TextStyle::new(11.0).weight(weight).color(col).center();
+        let name = kind.name();
+        ui.c.text(&name, Rect::new(r.x - 4.0, r.bottom() + 6.0, r.w + 8.0, 16.0), &st);
     }
     p.note(
         ui,

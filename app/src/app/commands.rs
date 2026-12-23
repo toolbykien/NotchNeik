@@ -104,10 +104,18 @@ impl App {
         if e.scale_changed {
             self.set_dpi(self.monitor.dpi);
         }
+        let mascot_changed = old.mascot_kind != new.mascot_kind;
         if old.autostart != new.autostart {
             self.st.cmd(Command::SetAutostart(new.autostart));
         }
-        self.check_rest();
+        if old.mascot_always && !new.mascot_always && !self.mascot_preview {
+            self.leave_rest(RestExit::Setting);
+        }
+        if mascot_changed {
+            self.start_mascot_preview();
+        } else {
+            self.check_rest();
+        }
         self.st.cmd(Command::SaveSettings);
         self.request_frame();
         self.refresh_settings_window();
@@ -139,6 +147,15 @@ impl App {
         if self.st.mascot.is_some() {
             return;
         }
+        if self.st.settings.mascot && self.st.settings.mascot_always {
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_REST);
+            }
+            if !self.expanded && !self.fullscreen && !self.st.settings.minimal {
+                self.enter_always_mascot();
+            }
+            return;
+        }
         unsafe {
             if can_rest(&self.rest_blockers()) {
                 let wait = rest_wait(idle_seconds(), self.rest_after);
@@ -147,6 +164,23 @@ impl App {
                 let _ = KillTimer(self.hwnd, TIMER_REST);
             }
         }
+    }
+
+    /// Activa la mascota en modo siempre visible: duerme tras 3 min sin actividad,
+    /// y se oculta mientras suena música para mostrar la barra de música por defecto.
+    pub(super) fn enter_always_mascot(&mut self) {
+        let playing = self.st.media.as_ref().is_some_and(|m| m.is_playing());
+        if self.expanded || self.fullscreen || self.st.settings.minimal || playing {
+            return;
+        }
+        raw_input_sink(self.helper, false);
+        let now = clock::mono();
+        let seed = (clock::wall() * 1000.0) as u64 as u32;
+        let rem = (notchneik_core::mascot::ALWAYS_SLEEP_AFTER_S - idle_seconds()).max(1.0);
+        self.st.mascot = Some(Mascot::new(now, seed, rem));
+        self.asleep_logged = false;
+        self.arm_mascot();
+        self.request_frame();
     }
 
     /// Entra en reposo: la mascota y Raw Input para enterarse del primer
@@ -165,9 +199,48 @@ impl App {
         self.request_frame();
     }
 
+    /// Muestra temporalmente la mascota elegida en Ajustes sobre el notch cerrado.
+    pub(super) fn start_mascot_preview(&mut self) {
+        if self.expanded || self.fullscreen || self.st.settings.minimal {
+            return;
+        }
+        raw_input_sink(self.helper, false);
+        self.mascot_preview = true;
+        let now = clock::mono();
+        let seed = (clock::wall() * 1000.0) as u64 as u32;
+        self.st.mascot = Some(Mascot::new(now, seed, self.sleep_after));
+        self.asleep_logged = false;
+        self.arm_mascot();
+        unsafe {
+            SetTimer(self.hwnd, TIMER_MASCOT_PREVIEW, MASCOT_PREVIEW_MS, None);
+        }
+        self.request_frame();
+    }
+
+    /// Termina la vista previa de mascota y vuelve al notch cerrado normal.
+    pub(super) fn stop_mascot_preview(&mut self) {
+        if !self.mascot_preview {
+            return;
+        }
+        self.mascot_preview = false;
+        unsafe {
+            let _ = KillTimer(self.hwnd, TIMER_MASCOT_PREVIEW);
+            let _ = KillTimer(self.hwnd, TIMER_MASCOT);
+        }
+        self.st.mascot = None;
+        self.schedule_rest();
+        self.request_frame();
+    }
+
     /// Sale del reposo. Con `Input` saluda (la mascota se quita al acabar);
     /// con lo demás se quita ya, sin saludo (D101).
     pub(super) fn leave_rest(&mut self, why: RestExit) {
+        if why != RestExit::Input && self.mascot_preview {
+            self.mascot_preview = false;
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_MASCOT_PREVIEW);
+            }
+        }
         let Some(m) = self.st.mascot.as_mut() else { return };
         let now = clock::mono();
         if why == RestExit::Input && !m.greeting_done(now) {
@@ -193,8 +266,33 @@ impl App {
     /// Sale del reposo si algo lo pide: música, el notch abierto, la
     /// pantalla completa o la bandeja (D101).
     pub(super) fn check_rest(&mut self) {
-        let setting_off = !self.st.settings.mascot || self.st.settings.minimal;
+        if self.mascot_preview {
+            if self.expanded || self.fullscreen || self.st.settings.minimal {
+                self.stop_mascot_preview();
+            }
+            return;
+        }
         let playing = self.st.media.as_ref().is_some_and(|m| m.is_playing());
+        if self.st.settings.mascot && self.st.settings.mascot_always {
+            if self.expanded || self.fullscreen || self.st.settings.minimal || playing {
+                if self.st.mascot.is_some() {
+                    let why = if self.fullscreen {
+                        RestExit::Fullscreen
+                    } else if self.expanded {
+                        RestExit::Open
+                    } else if playing {
+                        RestExit::Music
+                    } else {
+                        RestExit::Setting
+                    };
+                    self.leave_rest(why);
+                }
+            } else if self.st.mascot.is_none() {
+                self.enter_always_mascot();
+            }
+            return;
+        }
+        let setting_off = !self.st.settings.mascot || self.st.settings.minimal;
         match rest_exit_for(playing, self.expanded, self.fullscreen, setting_off) {
             Some(why) => self.leave_rest(why),
             None => self.schedule_rest(),
@@ -210,6 +308,9 @@ impl App {
                 SetTimer(self.hwnd, TIMER_MASCOT, (((t - now) * 1000.0).ceil() as u32).max(1), None);
             },
             None => {
+                if self.st.settings.mascot_always && !self.mascot_preview {
+                    raw_input_sink(self.helper, true);
+                }
                 if !self.asleep_logged {
                     self.asleep_logged = true;
                     pinfo!("rest: asleep");

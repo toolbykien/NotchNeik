@@ -1,14 +1,50 @@
-//! La mascota "Bolitas" del notch en reposo y cuándo se entra en reposo
+//! La mascota del notch en reposo y cuándo se entra en reposo
 //! (spec de avisos y HUDs, 5.3 y 6.5; D100).
 //!
 //! La mascota no tiene estado que avance: sus parpadeos y miradas salen de
 //! una semilla, así que `pose(now)` y `next_change(now)` son funciones puras
 //! y la app solo despierta en los instantes en que algo cambia.
 
+use crate::i18n::Text;
+use serde::{Deserialize, Serialize};
+
+/// Tipo de mascota que aparece en el notch en reposo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MascotKind {
+    #[default]
+    Bolitas,
+    Neko,
+    Pixel,
+    Kitsune,
+    Mochi,
+}
+
+impl MascotKind {
+    pub const ALL: [MascotKind; 5] = [
+        MascotKind::Bolitas,
+        MascotKind::Neko,
+        MascotKind::Pixel,
+        MascotKind::Kitsune,
+        MascotKind::Mochi,
+    ];
+
+    pub fn name(self) -> Text {
+        match self {
+            MascotKind::Bolitas => Text::new("Bolitas", "Bolitas", "Bolitas"),
+            MascotKind::Neko => Text::new("Neko", "Neko", "Mèo Neko"),
+            MascotKind::Pixel => Text::new("Pixel", "Pixel", "Robot Pixel"),
+            MascotKind::Kitsune => Text::new("Kitsune", "Kitsune", "Cáo Kitsune"),
+            MascotKind::Mochi => Text::new("Mochi", "Mochi", "Bé Mochi"),
+        }
+    }
+}
+
 /// Reposo tras este tiempo sin tocar el ratón ni el teclado.
 pub const REST_AFTER_S: f64 = 90.0;
 /// La mascota se duerme a este tiempo de reposo.
 pub const SLEEP_AFTER_S: f64 = 60.0;
+/// En modo "siempre visible", la mascota duerme tras 3 minutos sin actividad.
+pub const ALWAYS_SLEEP_AFTER_S: f64 = 180.0;
 /// Un parpadeo, de abierto a abierto.
 pub const BLINK_S: f64 = 0.15;
 /// Una mirada a un lado, entera.
@@ -50,12 +86,269 @@ pub struct Pose {
     pub open: f32,
     /// Hacia dónde miran las pupilas: -1 izquierda, 1 derecha.
     pub look: f32,
+    /// Mirada vertical: -1 arriba, 1 abajo (asomarse a la pantalla).
+    pub look_y: f32,
+    /// Inclinación curiosa de la cabeza: -1 izquierda, 1 derecha.
+    pub tilt: f32,
+    /// Curiosidad / atención (0..1): ojos un poco más abiertos y orejas atentas.
+    pub curious: f32,
+    /// Guiño: -1 ojo izquierdo, 1 ojo derecho.
+    pub wink: f32,
+    /// Salto suave: positivo sube, negativo se agacha un poco.
+    pub bounce: f32,
     /// 0 despierta, 1 dormida (ojos en arco).
     pub asleep: f32,
     /// 1 mientras saluda (ojos sonrientes).
     pub smile: f32,
     /// Opacidad de los mofletes.
     pub cheeks: f32,
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Self {
+            open: 1.0,
+            look: 0.0,
+            look_y: 0.0,
+            tilt: 0.0,
+            curious: 0.0,
+            wink: 0.0,
+            bounce: 0.0,
+            asleep: 0.0,
+            smile: 0.0,
+            cheeks: 0.75,
+        }
+    }
+}
+
+/// Resultado de evaluar un gesto en su instante local `g`.
+#[derive(Clone, Copy, Debug)]
+struct GestureEval {
+    open: f32,
+    look: f32,
+    look_y: f32,
+    tilt: f32,
+    curious: f32,
+    smile: f32,
+    wink: f32,
+    bounce: f32,
+    cheeks_boost: f32,
+}
+
+impl Default for GestureEval {
+    fn default() -> Self {
+        Self {
+            open: 1.0,
+            look: 0.0,
+            look_y: 0.0,
+            tilt: 0.0,
+            curious: 0.0,
+            smile: 0.0,
+            wink: 0.0,
+            bounce: 0.0,
+            cheeks_boost: 0.0,
+        }
+    }
+}
+
+/// Tiempo de transición suave para los gestos de curiosidad.
+const GESTURE_RAMP_S: f64 = 0.16;
+
+#[derive(Clone, Copy, Debug)]
+enum GestureKind {
+    /// Ngó nghiêng trái-phải.
+    LookAround(f32),
+    /// Liếc xuống nhìn màn hình.
+    PeekDown(f32),
+    /// Nghiêng đầu tò mò ngước nhìn.
+    CuriousTilt(f32),
+    /// Liếc chéo tò mò.
+    CuriousScan(f32),
+    /// Nháy mắt tinh nghịch.
+    Wink(f32),
+    /// Nhảy vui vẻ hai nhịp kèm mắt cười.
+    HappyHop,
+    /// Lắc đầu nghịch ngợm.
+    Wiggle(f32),
+    /// Chớp mắt đúp nhanh rồi mở to tò mò.
+    DoubleBlink,
+    /// Ngước nhìn mơ màng.
+    LookUpDreamy(f32),
+    /// Ngượng ngùng cúi nhìn và đỏ má.
+    ShyBlush(f32),
+}
+
+impl GestureKind {
+    fn duration(self) -> f64 {
+        match self {
+            GestureKind::LookAround(_) => 1.85,
+            GestureKind::PeekDown(_) => 1.50,
+            GestureKind::CuriousTilt(_) => 1.60,
+            GestureKind::CuriousScan(_) => 1.45,
+            GestureKind::Wink(_) => 1.05,
+            GestureKind::HappyHop => 1.15,
+            GestureKind::Wiggle(_) => 1.35,
+            GestureKind::DoubleBlink => 0.62,
+            GestureKind::LookUpDreamy(_) => 1.85,
+            GestureKind::ShyBlush(_) => 1.60,
+        }
+    }
+
+    fn eval(self, g: f64) -> GestureEval {
+        let mut e = GestureEval::default();
+        match self {
+            GestureKind::LookAround(dir) => {
+                if g < GESTURE_RAMP_S {
+                    let k = smoothstep((g / GESTURE_RAMP_S) as f32);
+                    e.look = dir * k;
+                    e.tilt = dir * 0.45 * k;
+                    e.curious = 0.35 * k;
+                } else if g < 0.65 {
+                    e.look = dir;
+                    e.tilt = dir * 0.45;
+                    e.curious = 0.35;
+                } else if g < 0.95 {
+                    let k = smoothstep(((g - 0.65) / 0.30) as f32);
+                    e.look = dir + (-dir - dir) * k;
+                    e.tilt = dir * 0.45 + (-dir * 0.55 - dir * 0.45) * k;
+                    e.curious = 0.35 + (0.45 - 0.35) * k;
+                } else if g < 1.65 {
+                    e.look = -dir;
+                    e.tilt = -dir * 0.55;
+                    e.curious = 0.45;
+                } else {
+                    let k = smoothstep(((1.85 - g) / 0.20) as f32);
+                    e.look = -dir * k;
+                    e.tilt = -dir * 0.55 * k;
+                    e.curious = 0.45 * k;
+                }
+            }
+            GestureKind::PeekDown(dir) => {
+                let ramp = (g / GESTURE_RAMP_S).min((1.50 - g) / GESTURE_RAMP_S).min(1.0);
+                let k = smoothstep(ramp as f32);
+                e.look = dir * 0.35 * k;
+                e.look_y = k;
+                e.tilt = dir * 0.25 * k;
+                e.curious = 0.85 * k;
+            }
+            GestureKind::CuriousTilt(dir) => {
+                let ramp = (g / 0.18).min((1.60 - g) / 0.18).min(1.0);
+                let k = smoothstep(ramp as f32);
+                e.look = dir * 0.75 * k;
+                e.look_y = -0.55 * k;
+                e.tilt = dir * k;
+                e.curious = k;
+            }
+            GestureKind::CuriousScan(dir) => {
+                let ramp = (g / GESTURE_RAMP_S).min((1.45 - g) / GESTURE_RAMP_S).min(1.0);
+                let k = smoothstep(ramp as f32);
+                e.look = dir * 0.9 * k;
+                e.look_y = 0.55 * k;
+                e.tilt = dir * 0.65 * k;
+                e.curious = 0.75 * k;
+            }
+            GestureKind::Wink(dir) => {
+                let ramp = (g / GESTURE_RAMP_S).min((1.05 - g) / GESTURE_RAMP_S).min(1.0);
+                let k = smoothstep(ramp as f32);
+                e.wink = dir * k;
+                e.tilt = dir * 0.45 * k;
+                e.curious = 0.4 * k;
+                e.cheeks_boost = 0.15 * k;
+            }
+            GestureKind::HappyHop => {
+                let phase = (g / 1.15).clamp(0.0, 1.0) as f32;
+                e.bounce = (phase * std::f32::consts::TAU).sin().abs();
+                e.smile = if (0.08..1.05).contains(&g) { 1.0 } else { 0.0 };
+                e.cheeks_boost = 0.22;
+            }
+            GestureKind::Wiggle(dir) => {
+                let env = smoothstep(((g / 0.2).min((1.35 - g) / 0.2).min(1.0)) as f32);
+                let t = g as f32;
+                e.tilt = dir * (t * 3.0 * std::f32::consts::PI).sin() * env;
+                e.curious = 0.65 * env;
+                e.bounce = 0.35 * (t * 6.0 * std::f32::consts::PI).sin().abs() * env;
+            }
+            GestureKind::DoubleBlink => {
+                if g < 0.14 {
+                    e.open = (((g / 0.14) - 0.5).abs() * 2.0) as f32;
+                } else if (0.24..0.38).contains(&g) {
+                    e.open = ((((g - 0.24) / 0.14) - 0.5).abs() * 2.0) as f32;
+                } else if g >= 0.38 {
+                    let k = smoothstep(((0.62 - g) / 0.24).clamp(0.0, 1.0) as f32);
+                    e.curious = 0.55 * k;
+                }
+            }
+            GestureKind::LookUpDreamy(dir) => {
+                let env = smoothstep(((g / 0.24).min((1.85 - g) / 0.24).min(1.0)) as f32);
+                let drift = ((g / 1.85).clamp(0.0, 1.0) as f32 * 2.0 - 1.0) * 0.35 * dir;
+                e.look = drift * env;
+                e.look_y = -0.95 * env;
+                e.tilt = 0.3 * dir * env;
+                e.open = 1.0 - 0.14 * env;
+            }
+            GestureKind::ShyBlush(dir) => {
+                let ramp = (g / 0.18).min((1.60 - g) / 0.18).min(1.0);
+                let k = smoothstep(ramp as f32);
+                e.look = dir * 0.65 * k;
+                e.look_y = 0.65 * k;
+                e.bounce = -0.55 * k;
+                e.tilt = -dir * 0.4 * k;
+                e.cheeks_boost = 0.25 * k;
+            }
+        }
+        e
+    }
+
+    fn change_points(self, start: f64, out: &mut Vec<f64>) {
+        match self {
+            GestureKind::LookAround(_) => {
+                out.extend([
+                    start,
+                    start + GESTURE_RAMP_S,
+                    start + 0.65,
+                    start + 0.95,
+                    start + 1.65,
+                    start + 1.85,
+                ]);
+            }
+            GestureKind::PeekDown(_) => {
+                out.extend([start, start + GESTURE_RAMP_S, start + 1.34, start + 1.50]);
+            }
+            GestureKind::CuriousTilt(_) | GestureKind::ShyBlush(_) => {
+                out.extend([start, start + 0.18, start + 1.42, start + 1.60]);
+            }
+            GestureKind::CuriousScan(_) => {
+                out.extend([start, start + GESTURE_RAMP_S, start + 1.29, start + 1.45]);
+            }
+            GestureKind::Wink(_) => {
+                out.extend([start, start + GESTURE_RAMP_S, start + 0.89, start + 1.05]);
+            }
+            GestureKind::HappyHop => out.extend([start, start + 1.15]),
+            GestureKind::Wiggle(_) => out.extend([start, start + 1.35]),
+            GestureKind::DoubleBlink => out.extend([start, start + 0.62]),
+            GestureKind::LookUpDreamy(_) => out.extend([start, start + 1.85]),
+        }
+    }
+
+    fn is_animating(self, g: f64) -> bool {
+        match self {
+            GestureKind::LookAround(_) => (0.0..GESTURE_RAMP_S).contains(&g) || (0.65..0.95).contains(&g) || (1.65..1.85).contains(&g),
+            GestureKind::PeekDown(_) => (0.0..GESTURE_RAMP_S).contains(&g) || (1.34..1.50).contains(&g),
+            GestureKind::CuriousTilt(_) | GestureKind::ShyBlush(_) => (0.0..0.18).contains(&g) || (1.42..1.60).contains(&g),
+            GestureKind::CuriousScan(_) => (0.0..GESTURE_RAMP_S).contains(&g) || (1.29..1.45).contains(&g),
+            GestureKind::Wink(_) => (0.0..GESTURE_RAMP_S).contains(&g) || (0.89..1.05).contains(&g),
+            GestureKind::HappyHop => (0.0..1.15).contains(&g),
+            GestureKind::Wiggle(_) => (0.0..1.35).contains(&g),
+            GestureKind::DoubleBlink => (0.0..0.62).contains(&g),
+            GestureKind::LookUpDreamy(_) => (0.0..1.85).contains(&g),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Gesture {
+    start: f64,
+    kind: GestureKind,
 }
 
 /// La mascota desde que entró en reposo.
@@ -82,8 +375,21 @@ impl Mascot {
         self.entered
     }
 
-    fn sleep_at(&self) -> f64 {
+    pub fn sleep_at(&self) -> f64 {
         self.entered + self.sleep_after
+    }
+
+    /// Aplaza el momento de dormir para mantener a la mascota despierta
+    /// mientras el usuario sigue activo.
+    pub fn keep_awake(&mut self, now: f64, sleep_after: f64) {
+        if now - self.entered > ALWAYS_SLEEP_AFTER_S && !self.animating(now) {
+            let mut rng = self.seed | 1;
+            self.seed = xorshift(&mut rng);
+            self.entered = now;
+            self.sleep_after = sleep_after;
+        } else {
+            self.sleep_after = (now - self.entered).max(0.0) + sleep_after;
+        }
     }
 
     /// Los parpadeos hasta dormirse: cuándo empiezan y, si tras él mira a un
@@ -100,20 +406,64 @@ impl Mascot {
         })
     }
 
+    /// Gestos espontáneos (ngó nghiêng, liếc xuống, nghiêng đầu tò mò)
+    /// que no se solapan con los parpadeos ni sus miradas.
+    fn gestures(&self) -> Vec<Gesture> {
+        let mut rng = (self.seed ^ 0x9E37_79B9) | 1;
+        let end = self.sleep_at() - 2.0;
+        let blink_windows: Vec<(f64, f64)> = self
+            .blinks()
+            .map(|(b, glance)| {
+                let tail = if glance.is_some() { GLANCE_S } else { 0.0 };
+                (b - 0.15, b + BLINK_S + tail + 0.15)
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut last_idx = u32::MAX;
+        let mut t = self.entered + 0.85 + (xorshift(&mut rng) % 600) as f64 / 1000.0;
+        while t < end {
+            let r = xorshift(&mut rng);
+            let mut idx = r % 10;
+            if idx == last_idx {
+                idx = (idx + 1) % 10;
+            }
+            last_idx = idx;
+            let dir = if r & 16 == 0 { -1.0 } else { 1.0 };
+            let kind = match idx {
+                0 => GestureKind::LookAround(dir),
+                1 => GestureKind::PeekDown(dir),
+                2 => GestureKind::CuriousTilt(dir),
+                3 => GestureKind::CuriousScan(dir),
+                4 => GestureKind::Wink(dir),
+                5 => GestureKind::HappyHop,
+                6 => GestureKind::Wiggle(dir),
+                7 => GestureKind::DoubleBlink,
+                8 => GestureKind::LookUpDreamy(dir),
+                _ => GestureKind::ShyBlush(dir),
+            };
+            let dur = kind.duration();
+            let overlaps = blink_windows.iter().any(|(bs, be)| t < *be && t + dur > *bs);
+            if !overlaps && t + dur <= end {
+                out.push(Gesture { start: t, kind });
+            }
+            t += 2.4 + (xorshift(&mut rng) % 2101) as f64 / 1000.0;
+        }
+        out
+    }
+
     /// La pose en `now`.
     pub fn pose(&self, now: f64) -> Pose {
         if self.greet_at.is_some_and(|g| now >= g) {
             return Pose {
-                open: 1.0,
-                look: 0.0,
-                asleep: 0.0,
                 smile: 1.0,
                 cheeks: 0.9,
+                ..Default::default()
             };
         }
         let asleep = smoothstep(((now - self.sleep_at()) / DOZE_S) as f32);
         let mut open = 1.0;
-        let mut look = 0.0;
+        let mut blink_look = 0.0;
+        let mut blink_glance_active = false;
         for (b, glance) in self.blinks() {
             if b > now {
                 break;
@@ -127,16 +477,35 @@ impl Mascot {
                 let g = now - (b + BLINK_S);
                 if (0.0..GLANCE_S).contains(&g) {
                     let ramp = (g / GLANCE_RAMP_S).min((GLANCE_S - g) / GLANCE_RAMP_S).min(1.0);
-                    look = dir * smoothstep(ramp as f32);
+                    blink_look = dir * smoothstep(ramp as f32);
+                    blink_glance_active = true;
                 }
             }
         }
+        let mut ge = GestureEval::default();
+        for ges in self.gestures() {
+            let g = now - ges.start;
+            if g < 0.0 {
+                break;
+            }
+            if g < ges.kind.duration() {
+                ge = ges.kind.eval(g);
+                break;
+            }
+        }
+        let awake = 1.0 - asleep;
+        let look = if blink_glance_active { blink_look } else { ge.look };
         Pose {
-            open: open.min(1.0 - asleep),
-            look: look * (1.0 - asleep),
+            open: open.min(ge.open).min(awake),
+            look: look * awake,
+            look_y: ge.look_y * awake,
+            tilt: ge.tilt * awake,
+            curious: ge.curious * awake,
+            wink: ge.wink * awake,
+            bounce: ge.bounce * awake,
             asleep,
-            smile: 0.0,
-            cheeks: 0.75 + (0.5 - 0.75) * asleep,
+            smile: ge.smile * awake,
+            cheeks: (0.75 + (0.12 * ge.curious + ge.cheeks_boost).min(0.25) * awake) + (0.5 - 0.75) * asleep,
         }
     }
 
@@ -153,6 +522,9 @@ impl Mascot {
                 v.extend([g + GLANCE_RAMP_S, g + GLANCE_S - GLANCE_RAMP_S, g + GLANCE_S]);
             }
         }
+        for ges in self.gestures() {
+            ges.kind.change_points(ges.start, &mut v);
+        }
         v.extend([self.sleep_at(), self.sleep_at() + DOZE_S]);
         v
     }
@@ -164,7 +536,7 @@ impl Mascot {
     }
 
     /// Si en `now` la pose se está moviendo (hay que pedir frames): un
-    /// parpadeo, las pupilas yendo o volviendo, los ojos cerrándose.
+    /// parpadeo, las pupilas yendo o volviendo, un gesto o los ojos cerrándose.
     pub fn animating(&self, now: f64) -> bool {
         if self.greet_at.is_some() {
             return false;
@@ -176,6 +548,10 @@ impl Mascot {
                 now < g
                     || glance.is_some()
                         && ((g..g + GLANCE_RAMP_S).contains(&now) || (g + GLANCE_S - GLANCE_RAMP_S..g + GLANCE_S).contains(&now))
+            })
+            || self.gestures().into_iter().any(|ges| {
+                let g = now - ges.start;
+                g >= 0.0 && g < ges.kind.duration() && ges.kind.is_animating(g)
             })
     }
 
@@ -236,6 +612,38 @@ mod tests {
         let (t, dir) = all.iter().find_map(|(t, d)| d.map(|d| (*t, d))).unwrap();
         let held = m.pose(t + BLINK_S + GLANCE_S / 2.0);
         assert!(held.look.abs() > 0.9 && held.look.signum() == dir.signum());
+    }
+
+    #[test]
+    fn keep_awake_postpones_sleep() {
+        let mut m = Mascot::new(0.0, 9, SLEEP_AFTER_S);
+        let first_sleep = m.sleep_at();
+        m.keep_awake(40.0, ALWAYS_SLEEP_AFTER_S);
+        assert!(m.sleep_at() > first_sleep);
+        assert_eq!(m.pose(65.0).asleep, 0.0);
+        assert!((m.sleep_at() - (40.0 + ALWAYS_SLEEP_AFTER_S)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn random_gestures_cover_variety_and_stop_when_asleep() {
+        let m = Mascot::new(0.0, 42, 240.0);
+        let gestures = m.gestures();
+        assert!(gestures.len() >= 15, "should schedule many gestures: {}", gestures.len());
+        let (mut saw_look_y, mut saw_tilt, mut saw_curious, mut saw_wink, mut saw_bounce) = (false, false, false, false, false);
+        for ges in &gestures {
+            let mid = ges.start + 0.35;
+            let p = m.pose(mid);
+            saw_look_y |= p.look_y.abs() > 0.2;
+            saw_tilt |= p.tilt.abs() > 0.2;
+            saw_curious |= p.curious > 0.2;
+            saw_wink |= p.wink.abs() > 0.5;
+            saw_bounce |= p.bounce.abs() > 0.2;
+            assert!(m.animating(ges.start + 0.05), "ramp-in should animate");
+        }
+        assert!(saw_look_y && saw_tilt && saw_curious && saw_wink && saw_bounce);
+        let asleep = m.pose(240.0 + DOZE_S);
+        assert_eq!((asleep.wink, asleep.bounce, asleep.asleep), (0.0, 0.0, 1.0));
+        assert_eq!(m.next_change(240.0 + DOZE_S), None);
     }
 
     #[test]

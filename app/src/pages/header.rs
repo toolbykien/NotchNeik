@@ -3,7 +3,7 @@
 //! por defecto que aparece separada bajo el notch al pasar el ratón por el
 //! borde inferior.
 
-use crate::activities::{draw_battery_ring, draw_vinyl_disc};
+use crate::activities::draw_battery_ring;
 use crate::commands::Command;
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
@@ -259,22 +259,15 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // --- barra de estado
     let cy = body.y + TOP_Y;
     let lyrics = body.w > BASE_W;
-    let has_left_ring = page == PageKind::Music || has_pc_ring(st);
     // En el modo Letras no hay sitio a la izquierda (la carátula).
-    let bar = if lyrics { None } else { device_bar(st, has_left_ring) };
+    let bar = if lyrics { None } else { device_bar(st) };
     let video = page == PageKind::Music && st.media.as_ref().is_some_and(|m| m.is_video());
     let shift = if video && !lyrics {
-        video_shift(status_left(has_left_ring, bar.as_ref()))
+        video_shift(status_left(has_pc_ring(st), bar.as_ref()))
     } else {
         status_shift(body.w)
     };
-    let status_c = Point::new(body.x + shift + BATTERY_X, cy);
-    if page == PageKind::Music {
-        let playing = st.media.as_ref().is_some_and(|m| m.is_playing());
-        draw_vinyl_disc(ui, status_c, crate::activities::RING_D / 2.0 + 1.0, playing, st.now);
-    } else {
-        draw_battery_ring(ui, &st.power, status_c);
-    }
+    draw_battery_ring(ui, &st.power, Point::new(body.x + shift + BATTERY_X, cy));
     if let Some(bar) = bar {
         draw_device_rings(ui, st, &bar, Point::new(body.x + shift, body.y));
     }
@@ -511,13 +504,13 @@ fn has_pc_ring(st: &AppState) -> bool {
 }
 
 /// Los anillos de dispositivo que tocan en la barra de estado, si hay.
-fn device_bar(st: &AppState, has_left_ring: bool) -> Option<DeviceBar> {
+fn device_bar(st: &AppState) -> Option<DeviceBar> {
     let s = &st.settings.devices;
     if !(s.enabled && s.in_bar) {
         return None;
     }
     let (shown, rest) = st.devices.bar(&s.hidden, BAR_DEVICES);
-    (!shown.is_empty()).then(|| device_ring_rects(device_rings_right(has_left_ring), TOP_Y, shown.len(), rest))
+    (!shown.is_empty()).then(|| device_ring_rects(device_rings_right(has_pc_ring(st)), TOP_Y, shown.len(), rest))
 }
 
 /// Los anillos de los dispositivos (spec de dispositivos, 6.1) de `bar`, con

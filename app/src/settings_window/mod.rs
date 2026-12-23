@@ -558,6 +558,9 @@ impl SettingsWindow {
             let _ = GetClientRect(self.hwnd, &mut rc);
         }
         let (pw, ph) = (rc.right - rc.left, rc.bottom - rc.top);
+        if pw <= 0 || ph <= 0 {
+            return None;
+        }
         let mut out = None;
         let mut anim = false;
         let mut again = false;
@@ -612,9 +615,9 @@ impl SettingsWindow {
                     &self.devices,
                 );
                 ui.c.unclip();
-                if content_h > view_h + 1.0 && view_h > 0.0 {
+                if content_h > view_h + 1.0 && view_h > 8.0 {
                     let track_h = view_h - 8.0;
-                    let thumb_h = ((view_h / content_h) * track_h).clamp(24.0, track_h);
+                    let thumb_h = ((view_h / content_h) * track_h).clamp(24.0_f32.min(track_h), track_h);
                     let max_scroll = (content_h - view_h).max(1.0);
                     let frac = (self.scroll / max_scroll).clamp(0.0, 1.0);
                     let thumb_y = TOP_BAR_H + 4.0 + frac * (track_h - thumb_h);

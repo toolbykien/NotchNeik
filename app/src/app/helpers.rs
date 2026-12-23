@@ -41,7 +41,7 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Rest => {
             if let Some(m) = &st.mascot {
                 let now = clock::mono();
-                crate::mascot::draw_mascot(ui, body, m.pose(now));
+                crate::mascot::draw_mascot(ui, body, st.settings.mascot_kind, m.pose(now));
                 if m.animating(now) {
                     ui.request_live();
                 }

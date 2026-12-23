@@ -419,13 +419,14 @@ pub fn dropdown(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &[
     let c = ctl.c();
     let st = TextStyle::new(12.0).weight(Weight::Medium).color(c.text);
     let label = labels.get(selected).copied().unwrap_or("");
-    let widest = labels.iter().map(|l| ui.c.measure(l, &st, slot.w).0).fold(0.0, f32::max);
-    let w = (widest + 36.0).clamp(96.0, slot.w);
+    let max_w = slot.w.max(0.0);
+    let widest = labels.iter().map(|l| ui.c.measure(l, &st, max_w).0).fold(0.0, f32::max);
+    let w = (widest + 36.0).clamp(96.0_f32.min(max_w), max_w);
     let r = Rect::new(slot.right() - w, slot.center().y - BTN_H / 2.0, w, BTN_H);
     let resp = ui.interact(id, r, CursorKind::Hand);
     let (_, key) = ctl.focus(r, BTN_R);
     button_face(ui, r, resp.hovered || ctl.open == Some(id), resp.pressed, c);
-    ui.c.text(label, Rect::new(r.x + 10.0, r.y, w - 30.0, r.h), &st);
+    ui.c.text(label, Rect::new(r.x + 10.0, r.y, (w - 30.0).max(0.0), r.h), &st);
     ui.c.icon(
         Icon::ChevronDown,
         Rect::from_center(Point::new(r.right() - 13.0, r.center().y), 11.0, 11.0),

@@ -410,6 +410,19 @@ pub fn draw_vinyl_disc(ui: &mut Ui, c: Point, r: f32, playing: bool, now: f64) {
     ui.c.fill_circle(c, (r * 0.12).max(1.0), Color::hex(0x05070B));
 }
 
+/// Si la sesión trae una carátula real de canción. Cuando una web en el
+/// navegador no publica metadatos (sin artista ni álbum, o sin título),
+/// Chromium suele enviar el icono del propio navegador como miniatura.
+fn has_track_art(m: &crate::state::MediaSession) -> bool {
+    if m.art.is_none() || m.untitled {
+        return false;
+    }
+    if notchneik_core::nowplaying::is_browser(&m.app_id) && m.artist.trim().is_empty() && m.album.trim().is_empty() {
+        return false;
+    }
+    true
+}
+
 /// Dibuja la carátula circular girando o un disco de vinilo si no hay carátula.
 fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: f64) {
     let playing = m.is_playing();
@@ -422,7 +435,7 @@ fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: 
     if playing {
         ui.request_live_fps(24.0);
     }
-    match &m.art {
+    match m.art.as_ref().filter(|_| has_track_art(m)) {
         Some(img) => {
             if playing {
                 let glow = m.art_color.unwrap_or(palette::AURORA_CYAN).with_alpha(0.24);
@@ -529,6 +542,33 @@ fn hud_value_layout(value_w: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_without_metadata_uses_vinyl_instead_of_app_icon() {
+        let img = crate::gfx::ImageData::new(4, 4, vec![0; 4 * 4 * 4]);
+        let make = |app_id: &str, artist: &str, album: &str, untitled: bool| crate::state::MediaSession {
+            app_id: app_id.to_string(),
+            app_name: app_id.to_string(),
+            title: "NhacCuaTui".to_string(),
+            artist: artist.to_string(),
+            album: album.to_string(),
+            art: Some(img.clone()),
+            art_color: None,
+            timeline: Default::default(),
+            can_prev: true,
+            can_next: true,
+            can_play_pause: true,
+            can_seek: true,
+            reported_video: false,
+            untitled,
+            video_pending: false,
+            track_key: "k".to_string(),
+        };
+        assert!(!has_track_art(&make("Chrome", "", "", false)));
+        assert!(has_track_art(&make("Chrome", "Artist", "", false)));
+        assert!(!has_track_art(&make("Chrome", "Artist", "", true)));
+        assert!(has_track_art(&make("Spotify.exe", "", "", false)));
+    }
 
     #[test]
     fn the_closed_notch_makes_room_for_the_thumbnail() {

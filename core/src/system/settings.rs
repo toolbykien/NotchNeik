@@ -69,6 +69,8 @@ pub enum MonitorChoice {
 
 /// El idioma de la interfaz (D147); vive en `i18n`.
 pub use crate::i18n::Lang as Language;
+/// Tipo de mascota en reposo.
+pub use crate::mascot::MascotKind;
 
 /// Cuándo se abre el notch al pasar el puntero (spec de ajustes, 5.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,6 +505,12 @@ pub struct Settings {
     /// Segundos sin entrada hasta la mascota (`MASCOT_AFTER_OPTIONS`).
     #[serde(deserialize_with = "or_u32::<_, 90>")]
     pub mascot_after_s: u32,
+    /// Qué mascota se muestra en reposo.
+    #[serde(deserialize_with = "lenient")]
+    pub mascot_kind: MascotKind,
+    /// Mostrar siempre la mascota en el notch cerrado en lugar del reloj.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub mascot_always: bool,
     /// Pedir letras a LRCLIB (la única conexión de la app).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lyrics_online: bool,
@@ -564,6 +572,8 @@ impl Default for Settings {
             lift_on_hover: true,
             right_click: RightClick::Minimal,
             mascot_after_s: 90,
+            mascot_kind: MascotKind::Bolitas,
+            mascot_always: false,
             lyrics_online: true,
             equalizer: true,
             video_thumb: true,
@@ -741,6 +751,9 @@ impl Settings {
             .iter()
             .min_by_key(|o| o.abs_diff(self.mascot_after_s))
             .unwrap_or(&90);
+        if !self.mascot {
+            self.mascot_always = false;
+        }
         let pg = &self.pages;
         if !(pg.music || pg.pomodoro || pg.water || pg.shelf || pg.todo || pg.devices || pg.clipboard) {
             self.pages.music = true;
@@ -752,6 +765,30 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mascot_kind_defaults_round_trips_and_falls_back() {
+        assert_eq!(Settings::default().mascot_kind, MascotKind::Bolitas);
+        for kind in MascotKind::ALL {
+            let mut s = Settings::default();
+            s.mascot_kind = kind;
+            let json = serde_json::to_string(&s).unwrap();
+            let back: Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.mascot_kind, kind);
+        }
+        let missing: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(missing.mascot_kind, MascotKind::Bolitas);
+        let unknown: Settings = serde_json::from_str(r#"{"mascot_kind":"Unknown"}"#).unwrap();
+        assert_eq!(unknown.mascot_kind, MascotKind::Bolitas);
+        assert!(!Settings::default().mascot_always);
+        let mut s = Settings {
+            mascot: false,
+            mascot_always: true,
+            ..Settings::default()
+        };
+        s = s.sanitized();
+        assert!(!s.mascot_always);
+    }
 
     #[test]
     fn defaults_match_spec() {
