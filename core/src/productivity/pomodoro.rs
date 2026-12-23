@@ -209,6 +209,33 @@ impl Pomodoro {
         }
     }
 
+    /// Ajusta la duración de la fase actual en `delta_s` segundos.
+    /// En `Idle` cambia los minutos configurados; en marcha o en pausa ajusta el tiempo restante.
+    pub fn adjust(&mut self, delta_s: f64, now: f64) {
+        match self.run {
+            RunState::Idle => {
+                let dmin = (delta_s / 60.0).round() as i32;
+                let (field, max) = match self.phase {
+                    Phase::Focus => (&mut self.cfg.focus_min, 120i32),
+                    Phase::ShortBreak => (&mut self.cfg.short_min, 60i32),
+                    Phase::LongBreak => (&mut self.cfg.long_min, 60i32),
+                };
+                *field = (*field as i32 + dmin).clamp(1, max) as u32;
+            }
+            RunState::Running { ends_at } => {
+                let rem = (ends_at - now).max(0.0);
+                let min_s = if rem > 60.0 { 60.0 } else { 1.0 };
+                let new_rem = (rem + delta_s).clamp(min_s, 120.0 * 60.0);
+                self.run = RunState::Running { ends_at: now + new_rem };
+            }
+            RunState::Paused { remaining } => {
+                let min_s = if remaining > 60.0 { 60.0 } else { 1.0 };
+                let new_rem = (remaining + delta_s).clamp(min_s, 120.0 * 60.0);
+                self.run = RunState::Paused { remaining: new_rem };
+            }
+        }
+    }
+
     /// El nombre de una fase con estos ajustes.
     pub fn name(&self, phase: Phase) -> &str {
         phase_name(&self.cfg, phase)
@@ -523,5 +550,41 @@ mod tests {
         let mut c = PomodoroSettings::default();
         Preset::ScreenBreak.apply(&mut c);
         assert_eq!((c.focus_name.as_str(), c.short_name.as_str()), ("Work", "Rest your eyes"));
+    }
+
+    #[test]
+    fn adjust_updates_idle_running_and_paused_with_bounds() {
+        let mut p = Pomodoro::new(PomodoroSettings::default());
+        assert_eq!(p.cfg.focus_min, 25);
+        p.adjust(60.0, 0.0);
+        assert_eq!(p.cfg.focus_min, 26);
+        p.adjust(-60.0 * 100.0, 0.0);
+        assert_eq!(p.cfg.focus_min, 1);
+        p.adjust(60.0 * 200.0, 0.0);
+        assert_eq!(p.cfg.focus_min, 120);
+
+        p.set_phase(Phase::ShortBreak);
+        p.adjust(60.0 * 100.0, 0.0);
+        assert_eq!(p.cfg.short_min, 60);
+        p.adjust(-60.0 * 100.0, 0.0);
+        assert_eq!(p.cfg.short_min, 1);
+
+        // Running: adjusts remaining directly and clamps cleanly.
+        p.set_phase(Phase::Focus);
+        p.cfg.focus_min = 5;
+        p.start(100.0);
+        p.adjust(60.0, 100.0);
+        assert_eq!(p.remaining(100.0), 360.0);
+        p.adjust(-60.0 * 10.0, 100.0);
+        assert_eq!(p.remaining(100.0), 60.0);
+        p.adjust(-60.0, 100.0);
+        assert_eq!(p.remaining(100.0), 1.0);
+
+        // Paused: adjusts paused remaining directly.
+        p.pause(100.0);
+        p.adjust(60.0, 100.0);
+        assert_eq!(p.remaining(100.0), 61.0);
+        p.adjust(60.0 * 200.0, 100.0);
+        assert_eq!(p.remaining(100.0), 120.0 * 60.0);
     }
 }

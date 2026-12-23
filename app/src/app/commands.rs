@@ -522,6 +522,7 @@ impl App {
                         PomodoroCmd::Toggle => p.toggle(wall),
                         PomodoroCmd::Reset => p.reset(),
                         PomodoroCmd::SetPhase(phase) => p.set_phase(phase),
+                        PomodoroCmd::Adjust(min) => p.adjust(min as f64 * 60.0, wall),
                     }
                 }
                 Command::Media(cmd) => {

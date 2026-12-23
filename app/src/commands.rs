@@ -24,6 +24,8 @@ pub enum PomodoroCmd {
     Reset,
     /// Cambiar a esta fase, parada.
     SetPhase(Phase),
+    /// Ajustar la duración de la fase actual o el tiempo restante (en minutos).
+    Adjust(i32),
 }
 
 /// Órdenes sobre las tareas (`data.json`, `store.todo`).

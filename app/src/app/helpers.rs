@@ -237,6 +237,8 @@ pub(super) fn press_clicks(double: bool, id: crate::ui::WidgetId) -> bool {
         wid("music.forward"),
         wid("water.drink"),
         wid("water.undrink"),
+        wid("pomodoro.minus"),
+        wid("pomodoro.plus"),
         wid("planner.prev"),
         wid("planner.next"),
         wid("planner.edit.minus"),

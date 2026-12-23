@@ -8,7 +8,7 @@ use crate::commands::{Command, PomodoroCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::AppState;
-use crate::ui::{wid, PillStyle, Ui};
+use crate::ui::{wid, CursorKind, PillStyle, Ui};
 use notchneik_core::datetime::fmt_countdown;
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
@@ -24,12 +24,14 @@ const RING_R: f32 = 26.0;
 const RING_W: f32 = 5.0;
 const PHASE_ICON: f32 = 18.0;
 /// Cuenta atrás y fase debajo.
-const COUNT: (f32, f32, f32, f32) = (136.0, 46.0, 190.0, 28.0);
+const COUNT: (f32, f32, f32, f32) = (136.0, 46.0, 130.0, 28.0);
 const COUNT_SIZE: f32 = 26.0;
-const LABEL: (f32, f32, f32, f32) = (136.0, 79.0, 190.0, 14.0);
+const LABEL: (f32, f32, f32, f32) = (136.0, 79.0, 130.0, 14.0);
 const LABEL_SIZE: f32 = 11.5;
-/// Botón reiniciar y su icono.
-const RESET: (f32, f32, f32, f32) = (334.0, 54.0, 28.0, 28.0);
+/// Botones − / + para ajustar el tiempo y botón reiniciar.
+const MINUS_BTN: (f32, f32, f32, f32) = (272.0, 56.0, 24.0, 24.0);
+const PLUS_BTN: (f32, f32, f32, f32) = (300.0, 56.0, 24.0, 24.0);
+const RESET: (f32, f32, f32, f32) = (332.0, 56.0, 24.0, 24.0);
 const RESET_ICON: f32 = 15.0;
 /// Píldoras.
 /// Anchas para un nombre propio ("Descansa la vista"); uno más largo se
@@ -73,6 +75,22 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     ui.c.text(&label, at(LABEL), &TextStyle::new(LABEL_SIZE).color(palette::TEXT_DIM));
 
     let mut cmds = Vec::new();
+    for (key, rect, icon, delta) in [
+        ("pomodoro.minus", MINUS_BTN, Icon::Minus, -1),
+        ("pomodoro.plus", PLUS_BTN, Icon::Plus, 1),
+    ] {
+        let br = at(rect);
+        let resp = ui.interact(wid(key), br, CursorKind::Hand);
+        ui.c.fill_circle(br.center(), br.h / 2.0, Color::white(if resp.hovered { 0.16 } else { 0.08 }));
+        ui.c.icon(
+            icon,
+            Rect::from_center(br.center(), 12.0, 12.0),
+            if resp.hovered { palette::TEXT } else { palette::TEXT_DIM },
+        );
+        if resp.clicked {
+            cmds.push(PomodoroCmd::Adjust(delta));
+        }
+    }
     if ui
         .icon_button(wid("pomodoro.reset"), at(RESET), Icon::Reset, palette::TEXT_DIM, RESET_ICON)
         .clicked
