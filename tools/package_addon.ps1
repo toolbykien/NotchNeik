@@ -1,4 +1,4 @@
-﻿# Đóng gói NotchNeik thành tiện ích bổ sung cho Rusty Files (D141, D150).
+# Đóng gói NotchNeik thành tiện ích bổ sung cho Rusty Files (D141, D150).
 #
 # Được workflow phát hành (.github/workflows/release.yml) dùng trên CI công
 # khai, chạy một lần cho mỗi kiến trúc, và có thể chạy cục bộ để thử nghiệm
@@ -6,8 +6,7 @@
 #     powershell -NoProfile -File tools/package_addon.ps1 -Repo <người-dùng>/<kho-lưu-trữ> [-Target aarch64-pc-windows-msvc] [-NoBuild]
 #
 # Xuất ra trong dist\:
-#   - notchneik-<phiên-bản>-<x64|arm64>.zip: notchneik.exe ở thư mục gốc (Rusty
-#     Files tìm "<id>.exe") và LICENSE.txt.
+#   - notchneik-<phiên-bản>-<x64|arm64>.zip: NotchNeik-<phiên-bản>.exe ở thư mục gốc và LICENSE.txt.
 #   - notchneik-256.png: biểu tượng của mục (được tải lên release).
 #   - addons-entry.json: mục nhập cho addons.json của gelenmedya/rustyfiles,
 #     gồm một tệp cho mỗi file zip của phiên bản này có trong dist\ (URL của
@@ -52,7 +51,7 @@ if (-not (Test-Path $exe)) { throw "Không tìm thấy $exe" }
 $stage = Join-Path $dist "stage-$version-$arch"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item $exe $stage
+Copy-Item $exe (Join-Path $stage "NotchNeik-$version.exe")
 Copy-Item 'LICENSE' (Join-Path $stage 'LICENSE.txt')
 
 $zipName = "notchneik-$version-$arch.zip"
