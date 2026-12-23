@@ -1,4 +1,4 @@
-//! NotchNeik: un notch vivo para Windows 10/11.
+//! NotchNeik: Thanh notch sống động cho Windows 10/11.
 //!
 //! Arquitectura (docs/superpowers/specs/2026-10-27-notch-app-design.md):
 //! - Un hilo de UI posee una ventana por capas siempre encima, el renderer
