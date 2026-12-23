@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>NotchNeik Mark</title>
+  <defs>
+    <linearGradient id="pill" x1="128" y1="68" x2="384" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.5" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="pillarL" x1="112" y1="168" x2="184" y2="444" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.55" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="pillarR" x1="328" y1="168" x2="400" y2="444" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#818CF8"/>
+      <stop offset="0.5" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="diag" x1="128" y1="184" x2="384" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="0.48" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Floating Notch pill -->
+  <rect x="136" y="68" width="240" height="56" rx="28" fill="none" stroke="url(#pill)" stroke-width="14"/>
+  <circle cx="180" cy="96" r="12" fill="#22D3EE"/>
+  <rect x="292" y="90" width="9" height="12" rx="4.5" fill="#67E8F9"/>
+  <rect x="311" y="81" width="9" height="30" rx="4.5" fill="#818CF8"/>
+  <rect x="330" y="86" width="9" height="20" rx="4.5" fill="#C084FC"/>
+
+  <!-- Architectural N ribbon monogram -->
+  <rect x="116" y="168" width="68" height="272" rx="34" fill="url(#pillarL)"/>
+  <rect x="328" y="168" width="68" height="272" rx="34" fill="url(#pillarR)"/>
+  <path d="M150 202 L362 406" stroke="url(#diag)" stroke-width="68" stroke-linecap="round"/>
+  <path d="M158 194 L354 382" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round"/>
+</svg>
+

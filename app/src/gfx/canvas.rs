@@ -1,0 +1,726 @@
+//! Immediate-mode drawing API (`Canvas`) used by pages, activities, and settings.
+
+use super::*;
+
+// ---------------------------------------------------------------- Canvas
+
+/// Drawing API used by pages and activities. Coordinates are DIPs.
+pub struct Canvas<'a> {
+    pub(super) g: &'a mut Gfx,
+    /// Global opacity multiplier applied to everything drawn.
+    pub(super) alpha: f32,
+    /// Text lands on whole pixels vertically (crisp at rest). Off while text
+    /// moves, so it glides instead of ticking a pixel at a time.
+    pub(super) snap_text: bool,
+}
+
+impl<'a> Canvas<'a> {
+    /// This frame draws on the GPU (the window's bitmap is then the hit mask).
+    pub fn on_gpu(&self) -> bool {
+        self.g.gpu.is_some()
+    }
+
+    pub fn alpha(&self) -> f32 {
+        self.alpha
+    }
+
+    pub fn set_alpha(&mut self, a: f32) {
+        self.alpha = a.clamp(0.0, 1.0);
+    }
+
+    /// Run `f` with opacity multiplied by `a`.
+    pub fn with_alpha<R>(&mut self, a: f32, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
+        let prev = self.alpha;
+        self.alpha = (prev * a).clamp(0.0, 1.0);
+        let r = f(self);
+        self.alpha = prev;
+        r
+    }
+
+    /// Snap text to whole pixels vertically (`true`, the default: crisp) or
+    /// not (`false`: for text that is moving, which Direct2D would otherwise
+    /// move a whole pixel at a time). Returns the previous setting.
+    pub fn set_text_snap(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.snap_text, on)
+    }
+
+    fn set_brush(&self, c: Color) {
+        let c = self.g.paint(c);
+        unsafe { self.g.brush.SetColor(&d2d_color(c.mul_alpha(self.alpha))) };
+    }
+
+    fn set_text_brush(&self, c: Color) {
+        let c = self.g.paint_text(c);
+        unsafe { self.g.brush.SetColor(&d2d_color(c.mul_alpha(self.alpha))) };
+    }
+
+    /// The theme's look (how the canvas paints the colours it is given).
+    pub fn look(&self) -> &'static Look {
+        self.g.look
+    }
+
+    /// Run `f` painting colours exactly as given, outside the theme (Oyen's
+    /// own face).
+    pub fn unthemed<R>(&mut self, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
+        let prev = self.g.look;
+        let accent = self.g.accent.take();
+        self.g.look = &look::CLASSIC;
+        let r = f(self);
+        self.g.look = prev;
+        self.g.accent = accent;
+        r
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.g.scale()
+    }
+
+    pub fn fill_rect(&mut self, r: Rect, c: Color) {
+        self.set_brush(c);
+        unsafe { self.g.rt.FillRectangle(&rectf(r), &self.g.brush) };
+    }
+
+    pub fn fill_rrect(&mut self, r: Rect, radius: f32, c: Color) {
+        self.set_brush(c);
+        let rr = D2D1_ROUNDED_RECT {
+            rect: rectf(r),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        unsafe { self.g.rt.FillRoundedRectangle(&rr, &self.g.brush) };
+    }
+
+    /// Fill a rounded rectangle with a two-stop linear gradient (`a` → `b`).
+    pub fn fill_rrect_gradient(&mut self, r: Rect, radius: f32, a: Color, b: Color, horizontal: bool) {
+        let a = self.g.paint(a);
+        let b = self.g.paint(b);
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: d2d_color(a),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: d2d_color(b),
+            },
+        ];
+        unsafe {
+            let Ok(coll) = self
+                .g
+                .rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            else {
+                return;
+            };
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: pt(r.x, r.y),
+                endPoint: if horizontal { pt(r.right(), r.y) } else { pt(r.x, r.bottom()) },
+            };
+            let Ok(brush) = self.g.rt.CreateLinearGradientBrush(&props, None, &coll) else {
+                return;
+            };
+            brush.SetOpacity(self.alpha);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: rectf(r),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.g.rt.FillRoundedRectangle(&rr, &brush);
+        }
+    }
+
+    pub fn stroke_rrect(&mut self, r: Rect, radius: f32, c: Color, width: f32) {
+        self.set_brush(c);
+        let rr = D2D1_ROUNDED_RECT {
+            rect: rectf(r.inset(width / 2.0, width / 2.0)),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        unsafe { self.g.rt.DrawRoundedRectangle(&rr, &self.g.brush, width, &self.g.round_stroke) };
+    }
+
+    /// Stroke a rounded rectangle with a subtle diagonal linear gradient rim.
+    pub fn stroke_rrect_gradient(&mut self, r: Rect, radius: f32, a: Color, b: Color, width: f32) {
+        let a = self.g.paint(a);
+        let b = self.g.paint(b);
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: d2d_color(a),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: d2d_color(b),
+            },
+        ];
+        unsafe {
+            let Ok(coll) = self
+                .g
+                .rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            else {
+                return;
+            };
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: pt(r.x, r.y),
+                endPoint: pt(r.right(), r.bottom()),
+            };
+            let Ok(brush) = self.g.rt.CreateLinearGradientBrush(&props, None, &coll) else {
+                return;
+            };
+            brush.SetOpacity(self.alpha);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: rectf(r.inset(width / 2.0, width / 2.0)),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.g.rt.DrawRoundedRectangle(&rr, &brush, width, &self.g.round_stroke);
+        }
+    }
+
+    pub fn fill_circle(&mut self, c: Point, radius: f32, color: Color) {
+        self.set_brush(color);
+        let e = D2D1_ELLIPSE {
+            point: pt(c.x, c.y),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        unsafe { self.g.rt.FillEllipse(&e, &self.g.brush) };
+    }
+
+    /// Soft radial glow centered at `c`, fading cleanly to transparent at `radius`.
+    pub fn fill_circle_glow(&mut self, c: Point, radius: f32, color: Color) {
+        if radius <= 0.5 || color.a <= 0.001 {
+            return;
+        }
+        let color = self.g.paint(color);
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: d2d_color(color),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 0.55,
+                color: d2d_color(color.mul_alpha(0.32)),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: d2d_color(color.with_alpha(0.0)),
+            },
+        ];
+        unsafe {
+            let Ok(coll) = self
+                .g
+                .rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            else {
+                return;
+            };
+            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                center: pt(c.x, c.y),
+                gradientOriginOffset: pt(0.0, 0.0),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            let Ok(brush) = self.g.rt.CreateRadialGradientBrush(&props, None, &coll) else {
+                return;
+            };
+            brush.SetOpacity(self.alpha);
+            let e = D2D1_ELLIPSE {
+                point: pt(c.x, c.y),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.g.rt.FillEllipse(&e, &brush);
+        }
+    }
+
+    pub fn stroke_circle(&mut self, c: Point, radius: f32, color: Color, width: f32) {
+        self.set_brush(color);
+        let e = D2D1_ELLIPSE {
+            point: pt(c.x, c.y),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        unsafe { self.g.rt.DrawEllipse(&e, &self.g.brush, width, &self.g.round_stroke) };
+    }
+
+    pub fn line(&mut self, a: Point, b: Point, c: Color, width: f32) {
+        self.set_brush(c);
+        unsafe {
+            self.g
+                .rt
+                .DrawLine(pt(a.x, a.y), pt(b.x, b.y), &self.g.brush, width, &self.g.round_stroke)
+        };
+    }
+
+    /// Arc clockwise from 12 o'clock: starts at `start` (0..1 of a turn) and
+    /// spans `sweep` (0..1). Round caps.
+    pub fn arc(&mut self, c: Point, radius: f32, start: f32, sweep: f32, color: Color, width: f32) {
+        let sweep = sweep.clamp(0.0, 1.0);
+        if sweep <= 0.0005 {
+            return;
+        }
+        if sweep >= 0.9995 {
+            self.stroke_circle(c, radius, color, width);
+            return;
+        }
+        let ang = |f: f32| (f * std::f32::consts::TAU) - std::f32::consts::FRAC_PI_2;
+        let (a0, a1) = (ang(start), ang(start + sweep));
+        let p0 = (c.x + radius * a0.cos(), c.y + radius * a0.sin());
+        let p1 = (c.x + radius * a1.cos(), c.y + radius * a1.sin());
+        let segs = [
+            Seg::MoveTo(p0.0, p0.1),
+            Seg::ArcTo(radius, radius, 0.0, sweep > 0.5, true, p1.0, p1.1),
+        ];
+        if let Ok(geo) = self.g.shape(&segs, false) {
+            self.set_brush(color);
+            unsafe { self.g.rt.DrawGeometry(&geo, &self.g.brush, width, &self.g.round_stroke) };
+        }
+    }
+
+    /// Progress ring: full track circle plus a progress arc on top.
+    pub fn ring(&mut self, c: Point, radius: f32, width: f32, progress: f32, track: Color, fill: Color) {
+        self.stroke_circle(c, radius, track, width);
+        self.arc(c, radius, 0.0, progress, fill, width);
+    }
+
+    /// Fill and/or stroke arbitrary path segments.
+    pub fn path(&mut self, segs: &[Seg], fill: Option<Color>, stroke: Option<(Color, f32)>) {
+        if let Ok(geo) = self.g.shape(segs, fill.is_some()) {
+            unsafe {
+                if let Some(f) = fill {
+                    self.set_brush(f);
+                    self.g.rt.FillGeometry(&geo, &self.g.brush, None);
+                }
+                if let Some((c, w)) = stroke {
+                    self.set_brush(c);
+                    self.g.rt.DrawGeometry(&geo, &self.g.brush, w, &self.g.round_stroke);
+                }
+            }
+        }
+    }
+
+    /// Fill a path with `c` fading from `alpha0` at height `y0` to `alpha1`
+    /// at `y1` (a vertical gradient, as under Stats' charts).
+    pub fn fill_path_fade(&mut self, segs: &[Seg], c: Color, y0: f32, y1: f32, alpha0: f32, alpha1: f32) {
+        let Ok(geo) = self.g.shape(segs, true) else { return };
+        let c = self.g.paint(c);
+        let stop = |position: f32, a: f32| D2D1_GRADIENT_STOP {
+            position,
+            color: d2d_color(c.with_alpha(c.a * a)),
+        };
+        let stops = [stop(0.0, alpha0), stop(1.0, alpha1)];
+        unsafe {
+            let Ok(coll) = self
+                .g
+                .rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            else {
+                return;
+            };
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: pt(0.0, y0),
+                endPoint: pt(0.0, y1),
+            };
+            let Ok(brush) = self.g.rt.CreateLinearGradientBrush(&props, None, &coll) else {
+                return;
+            };
+            brush.SetOpacity(self.alpha);
+            self.g.rt.FillGeometry(&geo, &brush, None);
+        }
+    }
+
+    /// The island silhouette: flat top flush with the screen edge, concave
+    /// "shoulders" flaring into the top edge and rounded bottom corners.
+    /// `body` is the main rectangle; shoulders extend `shoulder` DIPs outside it.
+    pub fn notch(&mut self, body: Rect, radius: f32, shoulder: f32, fill: Color, border: Option<Color>) {
+        self.path(&notch_segments(body, radius, shoulder), Some(fill), None);
+        if let Some(b) = border {
+            // Stroke only the sides and bottom: stroking the closing top segment
+            // or the shoulders leaves a grey seam against the screen edge.
+            let s = shoulder.max(0.0);
+            let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
+            let (x0, x1, y1) = (body.x, body.right(), body.bottom());
+            let top = s.min(body.h);
+            let segs = [
+                Seg::MoveTo(x0, top),
+                Seg::LineTo(x0, (y1 - r).max(top)),
+                Seg::ArcTo(r, r, 0.0, false, false, x0 + r, y1),
+                Seg::LineTo(x1 - r, y1),
+                Seg::ArcTo(r, r, 0.0, false, false, x1, (y1 - r).max(top)),
+                Seg::LineTo(x1, top),
+            ];
+            self.path(&segs, None, Some((b, 1.0)));
+        }
+    }
+
+    /// El cuerpo del notch con el Esmerilado o el Líquido: el cristal que
+    /// [`Gfx::prepare_glass`] dibujó antes del frame sobre `area`. False si no
+    /// lo hay (la app pinta entonces el notch con el estilo Ahumado).
+    pub fn glass(&mut self, area: Rect) -> bool {
+        if !self.g.glass_drawn {
+            return false;
+        }
+        let Some(bmp) = self.g.glass.as_ref().and_then(|x| x.output()).cloned() else {
+            return false;
+        };
+        let r = rectf(area);
+        unsafe {
+            self.g.rt.DrawBitmap(
+                &bmp,
+                Some(&r),
+                self.alpha,
+                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                Some(&r),
+            )
+        };
+        true
+    }
+
+    /// El cristal congelado del reposo largo (O23), si es de esta misma zona
+    /// (píxeles de la superficie). False si no lo hay: la app pinta el ahumado.
+    pub fn frozen_glass(&mut self, area_px: RECT) -> bool {
+        let Some(img) = self.g.frozen_glass.as_ref().filter(|(_, a)| *a == area_px).map(|(i, _)| i.clone()) else {
+            return false;
+        };
+        let Ok(bmp) = self.g.bitmap_for(&img) else { return false };
+        let s = self.g.scale();
+        let r = D2D_RECT_F {
+            left: area_px.left as f32 / s,
+            top: area_px.top as f32 / s,
+            right: area_px.right as f32 / s,
+            bottom: area_px.bottom as f32 / s,
+        };
+        unsafe {
+            self.g
+                .rt
+                .DrawBitmap(&bmp, Some(&r), self.alpha, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None)
+        };
+        true
+    }
+
+    /// Mask subsequent drawing to the island silhouette (anti-aliased) until
+    /// [`Canvas::pop_shape_mask`]. Push it before any content scale transform.
+    pub fn push_shape_mask(&mut self, body: Rect, radius: f32, shoulder: f32) {
+        self.push_outline_mask(&notch_segments(body, radius, shoulder));
+    }
+
+    /// Mask subsequent drawing to the closed outline `segs` (anti-aliased)
+    /// until [`Canvas::pop_shape_mask`] (the floating island's outline).
+    pub fn push_outline_mask(&mut self, segs: &[Seg]) {
+        let pushed = match self.g.shape(segs, true).and_then(|g| g.cast::<ID2D1Geometry>()) {
+            Ok(geom) => unsafe {
+                let params = D2D1_LAYER_PARAMETERS {
+                    contentBounds: D2D_RECT_F {
+                        left: -1.0e7,
+                        top: -1.0e7,
+                        right: 1.0e7,
+                        bottom: 1.0e7,
+                    },
+                    geometricMask: ManuallyDrop::new(Some(geom)),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: Matrix3x2::identity(),
+                    opacity: 1.0,
+                    opacityBrush: ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                };
+                self.g.rt.PushLayer(&params, None::<&ID2D1Layer>);
+                drop(ManuallyDrop::into_inner(params.geometricMask));
+                true
+            },
+            Err(_) => false,
+        };
+        self.g.mask_stack.push(pushed);
+    }
+
+    pub fn pop_shape_mask(&mut self) {
+        if let Some(true) = self.g.mask_stack.pop() {
+            unsafe { self.g.rt.PopLayer() };
+        }
+    }
+
+    /// Draw text in `r`. Single-line text is ellipsized; see [`TextStyle`].
+    pub fn text(&mut self, s: &str, r: Rect, st: &TextStyle) {
+        if s.is_empty() || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        if let Ok(layout) = self.g.layout(s, st, r.w, r.h) {
+            self.set_text_brush(st.color);
+            let opts = if self.snap_text {
+                D2D1_DRAW_TEXT_OPTIONS_NONE
+            } else {
+                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP
+            };
+            unsafe { self.g.rt.DrawTextLayout(pt(r.x, r.y), &layout, &self.g.brush, opts) };
+        }
+    }
+
+    /// Measure text: (width, height) in DIPs, laid out within `max_w`.
+    pub fn measure(&mut self, s: &str, st: &TextStyle, max_w: f32) -> (f32, f32) {
+        let mut st = *st;
+        st.align = Align::Left;
+        match self.g.layout(s, &st, max_w.max(1.0), 10_000.0) {
+            Ok(layout) => unsafe {
+                let mut m = DWRITE_TEXT_METRICS::default();
+                if layout.GetMetrics(&mut m).is_ok() {
+                    (m.widthIncludingTrailingWhitespace, m.height)
+                } else {
+                    (0.0, st.size * 1.3)
+                }
+            },
+            Err(_) => (0.0, st.size * 1.3),
+        }
+    }
+
+    /// La x de cada frontera de carácter de `s` en una línea (uno más que
+    /// caracteres; `[0.0]` si está vacío): dónde va el cursor y qué carácter
+    /// hay bajo el ratón en un campo de texto. Un solo layout y una consulta
+    /// por frontera; el borde final es el trailing del último carácter.
+    pub fn char_stops(&mut self, s: &str, st: &TextStyle) -> Vec<f32> {
+        let bounds = notchneik_core::textedit::utf16_boundaries(s);
+        if s.is_empty() {
+            return vec![0.0];
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        let Ok(layout) = self.g.layout(s, &st, 100_000.0, 10_000.0) else {
+            return vec![0.0; bounds.len()];
+        };
+        let n = bounds.len();
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let (pos, trailing) = if i + 1 == n { (bounds[i - 1], true) } else { (bounds[i], false) };
+            let (mut x, mut y) = (0.0f32, 0.0f32);
+            let mut m = DWRITE_HIT_TEST_METRICS::default();
+            let ok = unsafe { layout.HitTestTextPosition(pos, BOOL::from(trailing), &mut x, &mut y, &mut m) }.is_ok();
+            let prev = out.last().copied().unwrap_or(0.0);
+            out.push(if ok { x.max(prev) } else { prev });
+        }
+        out
+    }
+
+    /// El largo en UTF-16 de cada grupo de DirectWrite de `s` en una línea
+    /// (`GetClusterMetrics`): un emoji compuesto es un grupo; cada letra de
+    /// un texto de derecha a izquierda, el suyo (D71, D76). Vacío si falla.
+    pub fn text_clusters(&mut self, s: &str, st: &TextStyle) -> Vec<u16> {
+        if s.is_empty() {
+            return Vec::new();
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        let Ok(layout) = self.g.layout(s, &st, 100_000.0, 10_000.0) else {
+            return Vec::new();
+        };
+        // Nunca hay más grupos que unidades UTF-16.
+        let mut metrics = vec![DWRITE_CLUSTER_METRICS::default(); s.encode_utf16().count()];
+        let mut count = 0u32;
+        if unsafe { layout.GetClusterMetrics(Some(&mut metrics), &mut count) }.is_err() {
+            return Vec::new();
+        }
+        metrics.truncate(count as usize);
+        metrics.iter().map(|m| m.length).collect()
+    }
+
+    /// Draw an image cover-fitted into `r` with rounded corners.
+    pub fn image(&mut self, img: &Image, r: Rect, radius: f32) {
+        if img.width == 0 || img.height == 0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let Ok(bmp) = self.g.bitmap_for(img) else { return };
+        unsafe {
+            let props = D2D1_BITMAP_BRUSH_PROPERTIES {
+                extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            };
+            let Ok(brush) = self.g.rt.CreateBitmapBrush(&bmp, Some(&props), None) else {
+                return;
+            };
+            // Bitmaps are created at 96 DPI so their DIP size equals pixel size.
+            let (iw, ih) = (img.width as f32, img.height as f32);
+            let s = (r.w / iw).max(r.h / ih);
+            let (dw, dh) = (iw * s, ih * s);
+            let ox = r.x + (r.w - dw) / 2.0;
+            let oy = r.y + (r.h - dh) / 2.0;
+            brush.SetTransform(&Matrix3x2 {
+                M11: s,
+                M12: 0.0,
+                M21: 0.0,
+                M22: s,
+                M31: ox,
+                M32: oy,
+            });
+            brush.SetOpacity(self.alpha);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: rectf(r),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.g.rt.FillRoundedRectangle(&rr, &brush);
+        }
+    }
+
+    /// Draw a vector icon (24×24 design grid) scaled into `r`.
+    pub fn icon(&mut self, icon: Icon, r: Rect, color: Color) {
+        if self.g.icon_geometry(icon).is_empty() {
+            return;
+        }
+        let s = r.w.min(r.h) / 24.0;
+        let ox = r.x + (r.w - 24.0 * s) / 2.0;
+        let oy = r.y + (r.h - 24.0 * s) / 2.0;
+        // Icons are glyphs: they take a coloured label's shade, not a fill's.
+        self.set_text_brush(color);
+        unsafe {
+            let mut prev = Matrix3x2::identity();
+            self.g.rt.GetTransform(&mut prev);
+            let m = Matrix3x2 {
+                M11: s,
+                M12: 0.0,
+                M21: 0.0,
+                M22: s,
+                M31: ox,
+                M32: oy,
+            };
+            self.g.rt.SetTransform(&(m * prev));
+            let geoms = self.g.icon_geoms.get(&icon).map_or(&[][..], Vec::as_slice);
+            for (geo, fill) in geoms {
+                if *fill {
+                    self.g.rt.FillGeometry(geo, &self.g.brush, None);
+                } else {
+                    self.g.rt.DrawGeometry(geo, &self.g.brush, icons::STROKE, &self.g.round_stroke);
+                }
+            }
+            self.g.rt.SetTransform(&prev);
+        }
+    }
+
+    /// Clip subsequent drawing to `r` until [`Canvas::unclip`].
+    pub fn clip(&mut self, r: Rect) {
+        unsafe { self.g.rt.PushAxisAlignedClip(&rectf(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+    }
+
+    pub fn unclip(&mut self) {
+        unsafe { self.g.rt.PopAxisAlignedClip() };
+    }
+
+    /// Translate subsequent drawing by (dx, dy) until [`Canvas::reset_transform`].
+    pub fn translate(&mut self, dx: f32, dy: f32) {
+        unsafe {
+            let mut prev = Matrix3x2::identity();
+            self.g.rt.GetTransform(&mut prev);
+            self.g.rt.SetTransform(&(Matrix3x2::translation(dx, dy) * prev));
+        }
+    }
+
+    pub fn reset_transform(&mut self) {
+        unsafe { self.g.rt.SetTransform(&Matrix3x2::identity()) };
+    }
+
+    /// The current transform (pair with [`Canvas::restore_transform`]
+    /// instead of `reset_transform`, which would also drop outer transforms).
+    pub fn save_transform(&self) -> Matrix3x2 {
+        let mut m = Matrix3x2::identity();
+        unsafe { self.g.rt.GetTransform(&mut m) };
+        m
+    }
+
+    pub fn restore_transform(&mut self, m: Matrix3x2) {
+        unsafe { self.g.rt.SetTransform(&m) };
+    }
+
+    /// Scale subsequent drawing by `s` about point `p` (on top of the current transform).
+    pub fn scale_about(&mut self, p: Point, s: f32) {
+        let prev = self.save_transform();
+        let m = Matrix3x2 {
+            M11: s,
+            M12: 0.0,
+            M21: 0.0,
+            M22: s,
+            M31: p.x * (1.0 - s),
+            M32: p.y * (1.0 - s),
+        };
+        unsafe { self.g.rt.SetTransform(&(m * prev)) };
+    }
+
+    /// Draw `f` into an offscreen layer covering `bounds`, then composite the
+    /// layer at opacity `alpha`, moved by `xf` (on top of the current
+    /// transform). The group fades as one image (overlapping parts don't
+    /// show through each other) and its text is rasterised once at rest
+    /// size, so it glides while it scales instead of re-hinting every frame.
+    /// `f` always runs, even when the layer ends up invisible, so hit regions
+    /// and animation state stay continuous.
+    pub fn layered<R>(&mut self, bounds: Rect, alpha: f32, xf: Matrix3x2, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
+        let s = self.scale().max(0.1);
+        // Whole pixels: with an identity `xf` the layer lands 1:1 on the frame.
+        let (x0, y0) = ((bounds.x * s).floor() / s, (bounds.y * s).floor() / s);
+        let (x1, y1) = ((bounds.right() * s).ceil() / s, (bounds.bottom() * s).ceil() / s);
+        let b = rectf(Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)));
+        let Ok(layer) = self.g.layer() else {
+            // No offscreen target: per-primitive opacity, live transform.
+            let prev = self.save_transform();
+            unsafe { self.g.rt.SetTransform(&(xf * prev)) };
+            let r = self.with_alpha(alpha, f);
+            self.restore_transform(prev);
+            return r;
+        };
+        let Ok(layer_rt) = layer.cast::<ID2D1RenderTarget>() else {
+            return self.with_alpha(alpha, f);
+        };
+        unsafe {
+            layer_rt.BeginDraw();
+            layer_rt.SetTransform(&Matrix3x2::identity());
+            layer_rt.PushAxisAlignedClip(&b, D2D1_ANTIALIAS_MODE_ALIASED);
+            layer_rt.Clear(Some(&CLEAR));
+        }
+        let outer = std::mem::replace(&mut self.g.rt, layer_rt.clone());
+        let outer_alpha = self.alpha;
+        let masks = self.g.mask_stack.len();
+        self.alpha = 1.0;
+        let r = f(self);
+        while self.g.mask_stack.len() > masks {
+            if self.g.mask_stack.pop() == Some(true) {
+                unsafe { layer_rt.PopLayer() };
+            }
+        }
+        self.alpha = outer_alpha;
+        self.g.rt = outer;
+        unsafe {
+            layer_rt.PopAxisAlignedClip();
+            let drawn = layer_rt.EndDraw(None, None).is_ok();
+            let a = (alpha * outer_alpha).clamp(0.0, 1.0);
+            if drawn && a > 0.002 {
+                if let Ok(bmp) = layer.GetBitmap() {
+                    let prev = self.save_transform();
+                    self.g.rt.SetTransform(&(xf * prev));
+                    self.g
+                        .rt
+                        .DrawBitmap(&bmp, Some(&b), a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&b));
+                    self.g.rt.SetTransform(&prev);
+                }
+            }
+        }
+        r
+    }
+}
+
+/// The island outline as path segments (flat top, concave shoulders, rounded bottom).
+pub fn notch_segments(body: Rect, radius: f32, shoulder: f32) -> Vec<Seg> {
+    let s = shoulder.max(0.0);
+    let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
+    let (x0, x1, y1) = (body.x, body.right(), body.bottom());
+    let mut segs = vec![Seg::MoveTo(x0 - s, 0.0)];
+    if s > 0.0 {
+        segs.push(Seg::ArcTo(s, s, 0.0, false, true, x0, s.min(body.h)));
+    }
+    segs.push(Seg::LineTo(x0, (y1 - r).max(0.0)));
+    segs.push(Seg::ArcTo(r, r, 0.0, false, false, x0 + r, y1));
+    segs.push(Seg::LineTo(x1 - r, y1));
+    segs.push(Seg::ArcTo(r, r, 0.0, false, false, x1, (y1 - r).max(0.0)));
+    segs.push(Seg::LineTo(x1, s.min(body.h)));
+    if s > 0.0 {
+        segs.push(Seg::ArcTo(s, s, 0.0, false, true, x1 + s, 0.0));
+    }
+    segs.push(Seg::Close);
+    segs
+}

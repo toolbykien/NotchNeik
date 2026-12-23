@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" width="760" height="180">
+  <title>NotchNeik</title>
+  <defs>
+    <linearGradient id="bg" x1="28" y1="22" x2="152" y2="158" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#131D33"/>
+      <stop offset="0.55" stop-color="#0B1120"/>
+      <stop offset="1" stop-color="#070A12"/>
+    </linearGradient>
+    <radialGradient id="glowCyan" cx="56" cy="70" r="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="122" cy="126" r="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A855F7" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#A855F7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="24" y1="22" x2="156" y2="158" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9" stop-opacity="0.60"/>
+      <stop offset="0.5" stop-color="#818CF8" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#C084FC" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="pillarL" x1="54" y1="64" x2="72" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="pillarR" x1="108" y1="64" x2="126" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="diag" x1="56" y1="68" x2="124" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="0.5" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="420" y1="48" x2="700" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.52" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="132" height="132" rx="31"/>
+    </clipPath>
+  </defs>
+
+  <!-- App Icon -->
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="132" height="132" fill="url(#bg)"/>
+    <rect x="24" y="24" width="132" height="132" fill="url(#glowCyan)"/>
+    <rect x="24" y="24" width="132" height="132" fill="url(#glowViolet)"/>
+    <path d="M44 24 H136 C129 24 126 28 125 34 V38 C125 45 119 51 112 51 H68 C61 51 55 45 55 38 V34 C54 28 51 24 44 24 Z" fill="#03050B"/>
+    <path d="M44 24 H136 C129 24 126 28 125 34 V38 C125 45 119 51 112 51 H68 C61 51 55 45 55 38 V34 C54 28 51 24 44 24 Z" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+    <circle cx="70" cy="37.5" r="3.5" fill="#22D3EE"/>
+    <rect x="102" y="36" width="2.8" height="3.5" rx="1.4" fill="#67E8F9"/>
+    <rect x="107.5" y="32.5" width="2.8" height="10.5" rx="1.4" fill="#818CF8"/>
+    <rect x="113" y="34" width="2.8" height="7" rx="1.4" fill="#C084FC"/>
+    <rect x="54" y="67" width="18" height="67" rx="9" fill="url(#pillarL)"/>
+    <rect x="108" y="67" width="18" height="67" rx="9" fill="url(#pillarR)"/>
+    <path d="M63 76 L117 125" stroke="url(#diag)" stroke-width="18" stroke-linecap="round"/>
+    <path d="M65 74 L115 119" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+  <rect x="24.75" y="24.75" width="130.5" height="130.5" rx="30.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+
+  <!-- Wordmark (Dark background) -->
+  <text x="190" y="109" font-family="'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="82" font-weight="700" letter-spacing="-2.4">
+    <tspan fill="#F8FAFC">Notch</tspan><tspan fill="url(#wordGrad)">Neik</tspan>
+  </text>
+  <text x="194" y="138" font-family="'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="500" letter-spacing="2.8" fill="#94A3B8">LIVING NOTCH FOR WINDOWS</text>
+</svg>
+

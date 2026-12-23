@@ -1,0 +1,680 @@
+//! Unit tests for `App` orchestration helpers.
+
+use super::*;
+
+use crate::island::{HIT_MARGIN, MAX_SHOULDER};
+use crate::state::HudKind;
+use notchneik_core::activity::HudTag;
+use notchneik_core::sysnews::NetNews;
+
+const CX: f32 = 336.6;
+
+#[test]
+fn only_a_finished_drop_watches_what_went_out() {
+    let items = [(1, r"C:\a.txt"), (2, r"E:\b.jpg"), (3, r"C:\c.txt")];
+    let parsed = vec![r"C:\a.txt".to_string(), r"C:\c.txt".to_string()];
+    // Soltado: solo lo que salió de verdad (E:\b.jpg no se pudo leer).
+    assert_eq!(watched_after_drag(true, &parsed, &items), vec![1, 3]);
+    // Cancelado con Escape o fallido: nada.
+    assert!(watched_after_drag(false, &parsed, &items).is_empty());
+    assert!(watched_after_drag(true, &[], &items).is_empty());
+}
+
+#[test]
+fn drag_skips_missing_and_dead_shares() {
+    assert!(drag_skips(Some(&PathInfo::Missing), false));
+    assert!(drag_skips(Some(&PathInfo::File(3)), true));
+    assert!(drag_skips(None, true));
+    assert!(!drag_skips(None, false));
+    assert!(!drag_skips(Some(&PathInfo::Folder), false));
+}
+
+#[test]
+fn next_recheck_stops_after_a_minute() {
+    assert_eq!(next_recheck(0.0), Some(1.0));
+    assert_eq!(next_recheck(1.0), Some(4.0));
+    assert_eq!(next_recheck(30.0), Some(30.0));
+    assert_eq!(next_recheck(60.0), None);
+    // Un temporizador que llega un poco antes no repite la misma comprobación.
+    assert!(next_recheck(0.99).is_some_and(|s| s > 3.9));
+}
+
+#[test]
+fn accepts_drop_refuses_with_the_planner_open() {
+    use notchneik_core::shelf::DropVerdict::*;
+    assert_eq!(accepts_drop(true, true, false, Keep(1)), (false, false));
+    assert_eq!(accepts_drop(true, false, true, Keep(1)), (false, false));
+    assert_eq!(accepts_drop(true, false, false, Full), (true, false));
+    assert_eq!(accepts_drop(true, false, false, Room(2)), (true, false));
+    assert_eq!(accepts_drop(true, false, false, Keep(3)), (true, true));
+    assert_eq!(accepts_drop(true, false, false, Nothing), (false, false));
+}
+
+#[test]
+fn open_wins_over_peek() {
+    let peek = PeekKind::Water;
+    assert_eq!(
+        target_mode_for(true, false, PageKind::Water, false, false, Some(&peek), None, false),
+        Mode::Open(PageKind::Water)
+    );
+}
+
+#[test]
+fn planner_wins_when_open() {
+    let peek = PeekKind::Water;
+    assert_eq!(
+        target_mode_for(true, true, PageKind::Todo, false, false, None, None, false),
+        Mode::Planner
+    );
+    assert_eq!(
+        target_mode_for(true, true, PageKind::Todo, false, false, Some(&peek), None, false),
+        Mode::Planner
+    );
+    assert_eq!(
+        target_mode_for(true, false, PageKind::Todo, false, false, None, None, false),
+        Mode::Open(PageKind::Todo)
+    );
+}
+
+#[test]
+fn planner_size_fits_the_work_area() {
+    let near = |(w, h): (f32, f32), (ew, eh): (f32, f32)| (w - ew).abs() < 0.1 && (h - eh).abs() < 0.1;
+    assert_eq!(planner_size(1920.0, 1040.0), (760.0, 460.0));
+    assert!(near(planner_size(910.0, 480.0), (760.0, 445.7)), "{:?}", planner_size(910.0, 480.0));
+    assert!(near(planner_size(700.0, 400.0), (632.0, 369.5)), "{:?}", planner_size(700.0, 400.0));
+    assert_eq!(planner_size(400.0, 200.0), (600.0, 360.0));
+}
+
+#[test]
+fn keep_big_surface_until_the_outline_settles() {
+    assert!(keep_big_surface(true, true));
+    assert!(keep_big_surface(true, false));
+    assert!(keep_big_surface(false, false));
+    assert!(!keep_big_surface(false, true));
+}
+
+#[test]
+fn peek_shows_while_closed() {
+    let peek = PeekKind::Water;
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, Some(&peek), None, false),
+        Mode::Peek(PeekKind::Water)
+    );
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, None, false),
+        Mode::Closed
+    );
+    let task = PeekKind::Task(3);
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Todo, false, false, Some(&task), None, false),
+        Mode::Peek(PeekKind::Task(3))
+    );
+}
+
+#[test]
+fn a_stale_peek_timer_does_nothing() {
+    // Un TIMER_PEEK reenviado tras abrirse el notch (o ya sin aviso) no
+    // toca el puntero ni el notch (D78).
+    assert_eq!(peek_expiry(false, false, true, true), PeekExpiry::Ignore);
+    assert_eq!(peek_expiry(false, true, true, false), PeekExpiry::Ignore);
+    assert_eq!(peek_expiry(false, false, false, false), PeekExpiry::Ignore);
+}
+
+#[test]
+fn a_peek_under_the_pointer_holds_and_one_away_ends() {
+    assert_eq!(peek_expiry(true, false, true, false), PeekExpiry::Hold);
+    assert_eq!(peek_expiry(true, false, true, true), PeekExpiry::Hold);
+    assert_eq!(peek_expiry(true, false, false, false), PeekExpiry::End);
+}
+
+#[test]
+fn a_held_peek_gets_its_grace_when_the_pointer_leaves() {
+    // Se sostenía y el puntero se fue: quedan PEEK_LEAVE_S antes de
+    // caducar (D78).
+    assert_eq!(peek_expiry(true, false, false, true), PeekExpiry::Grace);
+}
+
+#[test]
+fn a_mouse_move_resent_at_the_same_spot_is_not_a_move() {
+    // Al terminar un aviso, Windows reenvía un WM_MOUSEMOVE donde ya
+    // estaba el puntero: no es un movimiento y no abre el notch (D78).
+    let at = Point::new(404.0, 25.0);
+    assert!(!is_real_move(at, Some(at)));
+    assert!(is_real_move(Point::new(396.0, 15.0), Some(at)));
+    assert!(is_real_move(at, None));
+}
+
+#[test]
+fn a_pointer_over_what_a_closing_peek_leaves_does_not_enter() {
+    // Cerrado, sin aviso y fuera de la forma final del notch: es lo que
+    // queda de un aviso que se encoge (D78).
+    assert!(!counts_as_entering(false, false, 10.0, false));
+    assert!(counts_as_entering(false, false, 10.0, true));
+    // Volver en menos de REOPEN_S a un notch que se cierra sí cuenta.
+    assert!(counts_as_entering(false, false, 0.1, false));
+    assert!(counts_as_entering(false, true, 10.0, false));
+    assert!(counts_as_entering(true, false, 10.0, false));
+}
+
+#[test]
+fn peek_page_opens_the_right_page() {
+    assert_eq!(peek_page(&PeekKind::Water), Some(PageKind::Water));
+    assert_eq!(peek_page(&PeekKind::Task(3)), Some(PageKind::Todo));
+    let net = PeekKind::Network { online: true, name: None };
+    assert_eq!(peek_page(&net), None);
+    let charger = PeekKind::Charger {
+        charging: true,
+        percent: None,
+    };
+    assert_eq!(peek_page(&charger), None);
+}
+
+#[test]
+fn hud_shows_while_closed() {
+    let hud = HudKind::Volume { level: 45, muted: false };
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, Some(&hud), false),
+        Mode::Hud(hud.clone())
+    );
+    assert_eq!(
+        target_mode_for(true, false, PageKind::Music, false, false, None, Some(&hud), false),
+        Mode::Open(PageKind::Music)
+    );
+    assert_eq!(hud_tag(&hud), HudTag::Volume);
+}
+
+#[test]
+fn a_held_volume_key_is_one_hud() {
+    // Cada evento de una tecla mantenida llega con el HUD a la vista.
+    let showing = Showing::Hud(HudTag::Volume);
+    for _ in 0..30 {
+        assert_eq!(arrive(false, showing, Incoming::Hud(HudTag::Volume)), Verdict::Restart);
+    }
+}
+
+#[test]
+fn a_hud_counts_as_closed_for_the_pointer() {
+    // Con un HUD y sin aviso, el puntero entra en el notch como en el
+    // cerrado: sobre la forma final sí, fuera de ella no (D92).
+    assert!(counts_as_entering(false, false, 10.0, true));
+    assert!(!counts_as_entering(false, false, 10.0, false));
+}
+
+#[test]
+fn fullscreen_blocks_like_an_open_notch() {
+    assert!(blocked_by(true, false) && blocked_by(false, true) && !blocked_by(false, false));
+    // A pantalla completa, un recordatorio espera y lo demás se pierde (D93).
+    let blocked = blocked_by(false, true);
+    assert_eq!(arrive(blocked, Showing::Nothing, Incoming::Reminder), Verdict::Wait);
+    assert_eq!(arrive(blocked, Showing::Nothing, Incoming::System), Verdict::Drop);
+    assert_eq!(arrive(blocked, Showing::Nothing, Incoming::Hud(HudTag::CapsLock)), Verdict::Drop);
+}
+
+#[test]
+fn pomodoro_waits_out_the_fullscreen() {
+    assert_eq!(pomodoro_on_phase_end(false), PomodoroAction::Alert);
+    assert_eq!(pomodoro_on_phase_end(true), PomodoroAction::Defer);
+}
+
+#[test]
+fn network_news_becomes_the_right_peek() {
+    assert_eq!(
+        net_peek(NetNews::Lost, Some("TestNet".into())),
+        PeekKind::Network { online: false, name: None }
+    );
+    assert_eq!(
+        net_peek(NetNews::Back, Some("TestNet".into())),
+        PeekKind::Network {
+            online: true,
+            name: Some("TestNet".into())
+        }
+    );
+    assert_eq!(net_peek(NetNews::Back, None), PeekKind::Network { online: true, name: None });
+}
+
+#[test]
+fn only_connected_audio_is_news() {
+    assert!(headphones_news(true, true, false));
+    assert!(!headphones_news(false, true, false), "desconectarse no avisa");
+    assert!(!headphones_news(true, false, false), "un ratón o un teclado no avisan");
+    assert!(!headphones_news(true, true, true), "en la calma tras suspensión no avisa");
+}
+
+#[test]
+fn brightness_is_quiet_after_charger_or_resume() {
+    assert!(!brightness_news(104.9, Some(100.0), None), "a 4,9 s del cargador");
+    assert!(brightness_news(105.0, Some(100.0), None));
+    assert!(!brightness_news(102.0, None, Some(100.0)), "a 2 s de volver de suspensión");
+    assert!(brightness_news(50.0, None, None));
+}
+
+#[test]
+fn caps_and_language_become_huds() {
+    // El primer valor de una fuente se guarda sin avisar; los demás sí.
+    let mut caps = None;
+    assert!(!changed_after_first(&mut caps, false));
+    assert!(changed_after_first(&mut caps, true));
+    assert!(changed_after_first(&mut caps, true), "Bloq Mayús pulsado avisa aunque ya estuviera");
+    let mut lang = None;
+    assert!(!changed_after_first(&mut lang, ("SPA".to_string(), "Spanish".to_string())));
+    assert!(changed_after_first(&mut lang, ("ENG".to_string(), "US".to_string())));
+}
+
+#[test]
+fn fullscreen_is_looked_at_again_three_times() {
+    // El estado del shell (`SHQueryUserNotificationState`) cambia sin
+    // avisar: se vuelve a mirar a 1, 3 y 6 s de esconderse, y nada más.
+    assert_eq!(fullscreen_recheck_ms(0), Some(1000));
+    assert_eq!(fullscreen_recheck_ms(1), Some(2000));
+    assert_eq!(fullscreen_recheck_ms(2), Some(3000));
+    assert_eq!(fullscreen_recheck_ms(3), None);
+}
+
+#[test]
+fn nothing_ambient_draws_while_hidden_by_a_fullscreen() {
+    // El ecualizador pide frames ambientales; escondido no se dibujan.
+    assert!(clock_active(false, true, false));
+    assert!(!clock_active(false, true, true));
+    assert!(clock_active(true, false, true), "una animación de verdad termina");
+    assert!(!clock_active(false, false, false));
+}
+
+#[test]
+fn rest_shows_only_when_closed_and_free() {
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, None, true),
+        Mode::Rest
+    );
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, None, false),
+        Mode::Closed
+    );
+    assert_eq!(
+        target_mode_for(true, false, PageKind::Music, false, false, None, None, true),
+        Mode::Open(PageKind::Music)
+    );
+}
+
+#[test]
+fn a_peek_in_rest_returns_to_rest() {
+    let peek = PeekKind::Water;
+    let hud = HudKind::CapsLock(true);
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, Some(&peek), None, true),
+        Mode::Peek(peek.clone())
+    );
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, Some(&hud), true),
+        Mode::Hud(hud.clone())
+    );
+    assert_eq!(
+        target_mode_for(false, false, PageKind::Music, false, false, None, None, true),
+        Mode::Rest
+    );
+}
+
+#[test]
+fn the_pomodoro_starts_at_launch_only_if_asked_and_its_page_is_on() {
+    let mut s = Settings::default();
+    assert!(!launch_starts_pomodoro(&s), "de serie, no");
+    s.pomodoro.start_on_launch = true;
+    assert!(launch_starts_pomodoro(&s));
+    s.pages.pomodoro = false;
+    assert!(!launch_starts_pomodoro(&s), "sin la página no hay Pomodoro");
+}
+
+#[test]
+fn the_mascot_blinks_at_thirty_fps() {
+    // Un parpadeo de 150 ms a 8 fps (el ritmo del ecualizador) no se ve;
+    // a 30 son 4-5 frames, y por software cuesta la mitad que a 60 (O47).
+    assert_eq!(ambient_fps(false, true, 60.0), MASCOT_FPS);
+    assert_eq!(ambient_fps(false, true, 144.0), MASCOT_FPS);
+    assert_eq!(ambient_fps(false, true, 24.0), 24.0);
+    assert_eq!(ambient_fps(false, false, 60.0), equalizer::FPS);
+    assert_eq!(ambient_fps(true, false, 60.0), 30.0);
+}
+
+#[test]
+fn input_during_rest_is_noticed_even_without_raw_input() {
+    // 30 s de reposo y la última entrada hace 5 s: hubo entrada que Raw
+    // Input no trajo (una ventana elevada delante).
+    assert!(missed_input(5.0, 30.0));
+    assert!(!missed_input(30.5, 30.0), "sin entrada desde que empezó");
+    assert!(!missed_input(29.5, 30.0), "medio segundo de margen");
+}
+
+#[test]
+fn music_ends_rest() {
+    assert_eq!(rest_exit_for(true, false, false, false), Some(RestExit::Music));
+    assert_eq!(rest_exit_for(false, true, false, false), Some(RestExit::Open));
+    assert_eq!(rest_exit_for(false, false, true, false), Some(RestExit::Fullscreen));
+    assert_eq!(rest_exit_for(false, false, false, true), Some(RestExit::Setting));
+    assert_eq!(rest_exit_for(false, false, false, false), None);
+}
+
+#[test]
+fn system_peeks_last_two_and_a_half_seconds() {
+    let charger = PeekKind::Charger {
+        charging: true,
+        percent: Some(64),
+    };
+    assert_eq!(peek_secs(&charger), 2.5);
+    assert_eq!(peek_secs(&PeekKind::Water), 20.0);
+    assert_eq!(peek_secs(&PeekKind::Task(1)), 20.0);
+    assert!(is_reminder(&PeekKind::Water) && is_reminder(&PeekKind::Task(1)));
+    // La pregunta de arranque (D148) espera como un recordatorio y no
+    // se apaga con ningún ajuste: solo se contesta.
+    assert!(is_reminder(&PeekKind::AskAutostart));
+    assert_eq!(peek_secs(&PeekKind::AskAutostart), 20.0);
+    assert!(system_peek_allowed(&PeekKind::AskAutostart, &Settings::default()));
+    assert_eq!(peek_page(&PeekKind::AskAutostart), None);
+    assert!(!is_reminder(&charger));
+}
+
+#[test]
+fn the_pomodoro_timer_is_rearmed_only_when_its_due_time_moves() {
+    assert!(same_due(None, None));
+    assert!(same_due(Some(100.0), Some(100.01)));
+    assert!(!same_due(Some(100.0), Some(101.0)));
+    assert!(!same_due(Some(100.0), None));
+}
+
+#[test]
+fn pomodoro_timer_ms_rounds_up_past_the_boundary() {
+    assert_eq!(pomodoro_timer_ms(None), None);
+    assert_eq!(pomodoro_timer_ms(Some(0.2)), Some(205));
+    assert_eq!(pomodoro_timer_ms(Some(1500.0)), Some(1_500_005));
+}
+
+#[test]
+fn right_click_acts_unless_busy() {
+    assert!(right_click_acts(false, false));
+    assert!(!right_click_acts(true, false));
+    assert!(!right_click_acts(false, true));
+}
+
+#[test]
+fn the_wheel_changes_page_from_the_lyrics_too() {
+    assert_eq!(wheel_page(&Mode::Open(PageKind::Water)), Some(PageKind::Water));
+    assert_eq!(wheel_page(&Mode::Lyrics), Some(PageKind::Music));
+    assert_eq!(wheel_page(&Mode::Closed), None);
+    assert_eq!(wheel_page(&Mode::Planner), None);
+}
+
+#[test]
+fn system_news_on_the_closed_notch_do_not_wake_the_gpu() {
+    assert!(
+        !gpu_wanted_for_motion(false, false, false),
+        "un HUD o un aviso con el notch cerrado"
+    );
+    assert!(gpu_wanted_for_motion(false, true, false), "el puntero encima la precalienta");
+    assert!(gpu_wanted_for_motion(true, false, false));
+    assert!(gpu_wanted_for_motion(false, false, true));
+}
+
+#[test]
+fn identical_saves_share_their_fingerprint() {
+    assert_eq!(fnv64(b"{\"version\":5}"), fnv64(b"{\"version\":5}"));
+    assert_ne!(fnv64(b"{\"version\":5}"), fnv64(b"{\"version\":6}"));
+}
+
+#[test]
+fn lyrics_mode_widens_only_with_music() {
+    assert_eq!(open_mode(PageKind::Music, true, true), Mode::Lyrics);
+    assert_eq!(open_mode(PageKind::Music, true, false), Mode::Open(PageKind::Music));
+    assert_eq!(open_mode(PageKind::Music, false, true), Mode::Open(PageKind::Music));
+    assert_eq!(open_mode(PageKind::Water, true, true), Mode::Open(PageKind::Water));
+}
+
+#[test]
+fn glass_capture_tests_need_both_switches() {
+    assert!(glass_capture_test(Some("1"), Some("1")));
+    assert!(!glass_capture_test(None, Some("1")), "sin NOTCHNEIK_SIMULATE no se lee");
+    assert!(!glass_capture_test(Some("1"), None));
+    assert!(!glass_capture_test(Some("1"), Some("0")));
+}
+
+#[test]
+fn waking_over_frozen_light_glass_keeps_dark_ink() {
+    // Al despertar, hasta que llega el primer cristal vivo se sigue viendo
+    // el congelado (claro): la tinta sigue oscura.
+    assert!(ink_is_dark(true, false, true));
+    // Sin cristal ni congelado a la vista: el ahumado, con tinta blanca.
+    assert!(!ink_is_dark(true, false, false));
+    assert!(ink_is_dark(true, true, false));
+    assert!(!ink_is_dark(false, true, true));
+}
+
+#[test]
+fn glass_live_respects_freeze_pref() {
+    use notchneik_core::glass_prefs::GlassPrefs;
+    let m = Mascot::new(0.0, 7, 60.0);
+    let mut p = GlassPrefs::defaults(notchneik_core::settings::Style::Liquid);
+    assert!(glass_frozen(&p, Some(&m), 120.0), "dormida: congelado, como siempre");
+    assert!(!glass_frozen(&p, Some(&m), 5.0), "despierta: vivo");
+    p.freeze_in_rest = false;
+    assert!(!glass_frozen(&p, Some(&m), 120.0), "sin congelar: vivo aunque duerma");
+}
+
+#[test]
+fn gpu_idle_timer_arms_only_when_closed_and_parked() {
+    assert!(gpu_idle_due(&Mode::Closed, true, false));
+    // Con la mascota dormida el cristal no retiene la GPU (O23).
+    let m = Mascot::new(0.0, 7, 60.0);
+    assert!(!deep_rest(Some(&m), 5.0), "despierta, parpadea");
+    assert!(deep_rest(Some(&m), 120.0), "dormida y quieta");
+    let mut greeting = m.clone();
+    greeting.greet(120.0);
+    assert!(!deep_rest(Some(&greeting), 120.1), "saludando vuelve el cristal vivo");
+    assert!(!deep_rest(None, 120.0));
+    assert!(gpu_idle_due(&Mode::Rest, true, false));
+    assert!(!gpu_idle_due(&Mode::Open(PageKind::Music), true, false));
+    assert!(!gpu_idle_due(&Mode::Closed, false, false));
+    // Con el cristal en marcha la GPU se queda (D113).
+    assert!(!gpu_idle_due(&Mode::Closed, true, true));
+}
+
+#[test]
+fn geometry_follows_the_spec() {
+    let st = AppState::new(Settings::default(), Store::default());
+    assert_eq!(geom_for_mode(&Mode::Closed, &st, false), Geom::new(150.0, 30.0, 14.0));
+    assert_eq!(geom_for_mode(&Mode::Planner, &st, false), Geom::new(760.0, 460.0, 32.0));
+    assert_eq!(
+        geom_for_mode(&Mode::Open(PageKind::Music), &st, false),
+        Geom::new(420.0, pages::PAGE_H, 32.0)
+    );
+    assert_eq!(geom_for_mode(&Mode::Lyrics, &st, false), Geom::new(520.0, pages::PAGE_H, 32.0));
+    assert_eq!(
+        geom_for_mode(&Mode::Hud(HudKind::CapsLock(true)), &st, false),
+        Geom::new(220.0, 36.0, 16.0)
+    );
+    let charger = PeekKind::Charger {
+        charging: true,
+        percent: None,
+    };
+    assert_eq!(geom_for_mode(&Mode::Peek(charger), &st, false), Geom::new(310.0, 60.0, 19.0));
+    assert_eq!(geom_for_mode(&Mode::Closed, &st, true), Geom::new(162.0, 34.0, 16.0));
+    let mut minimal = AppState::new(Settings::default(), Store::default());
+    minimal.settings.minimal = true;
+    assert_eq!(geom_for_mode(&Mode::Closed, &minimal, true), Geom::new(150.0, 6.0, 3.0));
+}
+
+#[test]
+fn closed_mask_is_the_notch_and_open_mask_the_canvas() {
+    let mut i = Island::new(Geom::new(150.0, 30.0, 14.0));
+    i.snap(Geom::new(150.0, 30.0, 14.0));
+    let body = i.body_rect_at(CX);
+    assert_eq!(
+        hit_mask_for(&i, CX, false),
+        HitMask {
+            rect: None,
+            notch: Some((body, 14.0, 10.0))
+        }
+    );
+    assert_eq!(
+        hit_mask_for(&i, CX, true),
+        HitMask {
+            rect: Some(i.canvas_rect_at(CX)),
+            notch: None
+        }
+    );
+    let m = hit_mask_for(&i, CX, false);
+    assert!(m.contains(Point::new(CX, 15.0)) && !m.contains(Point::new(CX, 31.0)));
+    assert!(!m.contains(Point::new(CX - 75.0 - 11.0, 0.5)), "past the shoulder");
+}
+
+#[test]
+fn surface_is_centred_on_whole_pixels() {
+    let i = Island::new(Geom::new(150.0, 30.0, 14.0));
+    for s in [1.0, 1.25, 1.5, 2.0] {
+        for mon_w in [1920, 1366, 2560, 3841] {
+            for (bw, bh) in [(520.0, pages::PAGE_H), (760.0, 460.0)] {
+                let (w, h) = surface_size(&i, bw, bh, s, mon_w);
+                assert_eq!((mon_w - w) % 2, 0, "{bw}x{bh} at scale {s} on {mon_w}");
+                assert!(w as f32 >= (bw * OVERSHOOT + 2.0 * (MAX_SHOULDER + HIT_MARGIN)) * s);
+                assert_eq!(h, ((bh * OVERSHOOT + i.bottom_room()) * s).ceil() as i32);
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_map_to_edits() {
+    use notchneik_core::textedit::Motion;
+    assert_eq!(map_key(VK_LEFT, false, true), Some(KeyInput::Move(Motion::Left, true)));
+    assert_eq!(map_key(VK_HOME, false, false), Some(KeyInput::Move(Motion::Home, false)));
+    assert_eq!(map_key(VIRTUAL_KEY(0x41), true, false), Some(KeyInput::SelectAll));
+    assert_eq!(map_key(VIRTUAL_KEY(0x43), true, false), Some(KeyInput::Copy));
+    assert_eq!(map_key(VIRTUAL_KEY(0x58), true, true), Some(KeyInput::Cut));
+    assert_eq!(map_key(VIRTUAL_KEY(0x41), false, false), None);
+    assert_eq!(map_key(VK_RETURN, false, false), Some(KeyInput::Enter));
+}
+
+#[test]
+fn paste_needs_a_focused_field() {
+    assert!(wants_paste(VIRTUAL_KEY(0x56), true, true));
+    assert!(!wants_paste(VIRTUAL_KEY(0x56), true, false));
+    assert!(!wants_paste(VIRTUAL_KEY(0x56), false, true));
+    assert!(!wants_paste(VIRTUAL_KEY(0x43), true, true));
+}
+
+#[test]
+fn ime_point_is_in_window_pixels() {
+    assert_eq!(ime_point(Rect::new(100.4, 20.0, 1.5, 16.0), 1.25), (126, 25));
+}
+
+#[test]
+fn press_mods_reads_ctrl_and_shift() {
+    use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT};
+    assert_eq!(press_mods((MK_LBUTTON.0 | MK_CONTROL.0) as usize), (true, false));
+    assert_eq!(press_mods((MK_LBUTTON.0 | MK_SHIFT.0) as usize), (false, true));
+    assert_eq!(press_mods(MK_LBUTTON.0 as usize), (false, false));
+}
+
+#[test]
+fn press_on_a_field_keeps_the_keyboard() {
+    assert!(!press_releases_focus(true, Some(CursorKind::Text)));
+    assert!(press_releases_focus(true, Some(CursorKind::Hand)));
+    assert!(press_releases_focus(true, None));
+    assert!(!press_releases_focus(false, Some(CursorKind::Hand)));
+}
+
+#[test]
+fn outgoing_content_holds_then_leaves() {
+    assert_eq!(outgoing_left(0.0), 1.0);
+    assert!(outgoing_left(OUTGOING_FADE / 2.0) > 0.4 && outgoing_left(OUTGOING_FADE / 2.0) < 0.6);
+    assert_eq!(outgoing_left(OUTGOING_FADE), 0.0);
+}
+
+#[test]
+fn apply_settings_dismisses_what_was_turned_off() {
+    let mut s = Settings::default();
+    assert!(hud_allowed(&HudKind::Volume { level: 5, muted: false }, &s));
+    s.huds.volume = false;
+    assert!(!hud_allowed(&HudKind::Volume { level: 5, muted: false }, &s));
+    assert!(hud_allowed(&HudKind::CapsLock(true), &s));
+    s.notices.charger = false;
+    assert!(!system_peek_allowed(
+        &PeekKind::Charger {
+            charging: true,
+            percent: None
+        },
+        &s
+    ));
+    assert!(
+        system_peek_allowed(&PeekKind::Water, &s),
+        "los recordatorios no son avisos del sistema"
+    );
+    let old = Settings::default();
+    let mut new = Settings::default();
+    new.pages.water = false;
+    assert_eq!(settings_effects(&old, &new, PageKind::Water).page_moves_to, Some(PageKind::Shelf));
+    assert_eq!(settings_effects(&old, &new, PageKind::Music).page_moves_to, None);
+    new.scale = 1.4;
+    new.monitor = notchneik_core::settings::MonitorChoice::Named("x".into());
+    let e = settings_effects(&old, &new, PageKind::Music);
+    assert!(e.scale_changed && e.monitor_changed && !e.pomodoro_stop);
+}
+
+#[test]
+fn turned_off_reminders_go_away() {
+    let mut s = Settings::default();
+    s.water.reminders = true;
+    assert!(system_peek_allowed(&PeekKind::Water, &s));
+    assert!(system_peek_allowed(&PeekKind::Task(1), &s));
+    s.pages.water = false;
+    s.todo.alerts = false;
+    assert!(!system_peek_allowed(&PeekKind::Water, &s));
+    assert!(!system_peek_allowed(&PeekKind::Task(1), &s));
+    let mut t = Settings::default();
+    t.pages.todo = false;
+    assert!(!system_peek_allowed(&PeekKind::Task(1), &t));
+    let e = settings_effects(&Settings::default(), &t, PageKind::Music);
+    assert!(e.task_alerts_off);
+    assert!(!settings_effects(&Settings::default(), &Settings::default(), PageKind::Music).task_alerts_off);
+}
+
+#[test]
+fn quick_presses_on_the_skip_buttons_all_count() {
+    use crate::ui::wid;
+    assert!(press_clicks(false, wid("music.next")));
+    assert!(!press_clicks(true, wid("music.next")), "un doble clic es uno");
+    assert!(press_clicks(true, wid("music.back")) && press_clicks(true, wid("music.forward")));
+}
+
+#[test]
+fn music_off_forgets_the_session() {
+    let old = Settings::default();
+    let mut new = Settings::default();
+    new.pages.music = false;
+    new.equalizer = false;
+    assert!(settings_effects(&old, &new, PageKind::Pomodoro).media_off);
+    new.equalizer = true;
+    assert!(
+        !settings_effects(&old, &new, PageKind::Pomodoro).media_off,
+        "el ecualizador sigue necesitando los medios"
+    );
+}
+
+#[test]
+fn shelf_off_takes_no_drops() {
+    use notchneik_core::shelf::DropVerdict::*;
+    assert_eq!(accepts_drop(false, false, false, Keep(1)), (false, false));
+    assert_eq!(accepts_drop(true, false, false, Keep(1)), (true, true));
+}
+
+#[test]
+fn the_window_shows_the_real_autostart() {
+    let s = Settings::default();
+    assert!(s.autostart);
+    assert!(!shown_settings(&s, Some(false)).autostart, "Windows (o el antivirus) no lo dejó");
+    assert!(shown_settings(&s, None).autostart, "hasta leer la clave, lo de los ajustes");
+}
+
+#[test]
+fn turning_pomodoro_off_stops_it() {
+    let old = Settings::default();
+    let mut new = Settings::default();
+    new.pages.pomodoro = false;
+    assert!(settings_effects(&old, &new, PageKind::Music).pomodoro_stop);
+}

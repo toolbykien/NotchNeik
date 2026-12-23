@@ -1,0 +1,9 @@
+//! Domain module: `productivity`.
+
+pub mod cliphist;
+pub mod datetime;
+pub mod pomodoro;
+pub mod recur;
+pub mod shelf;
+pub mod todo;
+pub mod water;

@@ -1,0 +1,1310 @@
+//! Rendering: Direct2D on the GPU, presented through DirectComposition, with
+//! a software fallback that pushes a DIB with `UpdateLayeredWindowIndirect`.
+//!
+//! The island window is a fixed-size, per-pixel-alpha layered window that is
+//! big enough for the largest island (the widest, tallest expanded page plus
+//! spring overshoot). The island is drawn centred in it, so nothing moves or
+//! resizes while it morphs: its centre stays on one pixel and its edges glide
+//! at sub-pixel precision.
+//!
+//! GPU renderer (any Direct3D 11 device, WARP included): frames go to a
+//! premultiplied-alpha flip-model swap chain that DWM composes on the vblank,
+//! with no CPU copies. DWM shows them in a window of their own that takes
+//! no input (`window::create_visual_window`); the layered island window's
+//! own bitmap then only carries an invisible hit-test mask (alpha 1/255
+//! where the island takes the mouse, pen and touch, 0 elsewhere), so
+//! transparent pixels stay click-through and tap-through as before.
+//!
+//! Software renderer (no Direct3D or DirectComposition, e.g. under Wine, or
+//! after repeated device loss): the frame itself is the window's bitmap, and
+//! each frame only copies the rectangle the island covers.
+//!
+//! All drawing coordinates are DIPs; the render target's DPI is set to the
+//! monitor DPI so Direct2D does the scaling. Frames are only produced while
+//! something animates, so idle CPU stays at zero.
+// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+#![allow(dead_code)]
+
+use crate::glass::{GlassParams, GlassPass};
+use crate::icons::{self, Icon};
+use notchneik_core::geom::{Color, Point, Rect};
+use notchneik_core::look::{self, Look};
+use notchneik_core::svgpath::Seg;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::mem::ManuallyDrop;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use windows::core::{w, Interface, Result, GUID, HRESULT, PCWSTR};
+use windows::Foundation::Numerics::Matrix3x2;
+use windows::Win32::Foundation::{BOOL, COLORREF, E_NOTIMPL, HMODULE, HWND, POINT, RECT, SIZE};
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D::*;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ShowWindow, UpdateLayeredWindowIndirect, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
+};
+
+mod canvas;
+mod targets;
+#[cfg(test)]
+mod tests;
+mod types;
+
+pub use canvas::{notch_segments, Canvas};
+use targets::{create_d3d_device, GpuTarget, MadeDevice, SoftTarget};
+use types::{d2d_color, pt, rectf, wide};
+pub use types::{ts, Align, Image, ImageData, TextStyle, Weight};
+
+// ---------------------------------------------------------------- Gfx
+
+/// Which renderer draws the frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renderer {
+    /// Direct2D on a Direct3D 11 device (`warp` = Microsoft's software
+    /// rasterizer), presented through DirectComposition.
+    Gpu { warp: bool },
+    /// Direct2D in software, pushed with `UpdateLayeredWindowIndirect`.
+    Software,
+}
+
+/// Where the island takes the mouse while the GPU renderer draws (the
+/// layered window's own bitmap: alpha 1/255 inside, 0 elsewhere). DIPs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitMask {
+    /// A plain rectangle (the open island and its forgiving margin).
+    pub rect: Option<Rect>,
+    /// The island silhouette: body, bottom corner radius, shoulder.
+    pub notch: Option<(Rect, f32, f32)>,
+}
+
+impl HitMask {
+    pub(super) fn bounds(&self) -> Option<Rect> {
+        let a = self.rect;
+        let b = self
+            .notch
+            .map(|(body, _, s)| Rect::new(body.x - s, body.y, body.w + 2.0 * s, body.h));
+        [a, b].into_iter().flatten().reduce(union_rect)
+    }
+
+    /// Whether `p` (DIPs) is inside the mask: the same shapes the mask is
+    /// filled with, so the app's own tests agree with where the window takes
+    /// the mouse.
+    pub fn contains(&self, p: Point) -> bool {
+        self.rect.is_some_and(|r| r.contains(p))
+            || self
+                .notch
+                .is_some_and(|(body, radius, shoulder)| in_notch(body, radius, shoulder, p))
+    }
+}
+
+/// `p` inside [`notch_segments`]' outline: from the top edge down, the body
+/// with rounded bottom corners, and the concave shoulders flaring into the
+/// edge beside it.
+pub(super) fn in_notch(body: Rect, radius: f32, shoulder: f32, p: Point) -> bool {
+    if p.y < 0.0 || p.y >= body.bottom() {
+        return false;
+    }
+    if p.x >= body.x && p.x < body.right() {
+        let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
+        // max/min, not clamp (see in_rounded_rect).
+        let cx = p.x.max(body.x + r).min(body.right() - r);
+        let cy = p.y.min(body.bottom() - r);
+        return (p.x - cx).hypot(p.y - cy) <= r;
+    }
+    // A shoulder: the corner between the edge and the body's side, outside
+    // the arc from `shoulder` out along the edge to `shoulder` down the side
+    // (an ellipse when the body is shorter than that).
+    let (sw, sh) = (shoulder.max(0.0), shoulder.max(0.0).min(body.h));
+    let out = if p.x < body.x { body.x - p.x } else { p.x - body.right() };
+    if sw <= 0.0 || sh <= 0.0 || out > sw || p.y >= sh {
+        return false;
+    }
+    let (u, v) = ((sw - out) / sw, (sh - p.y) / sh);
+    u * u + v * v >= 1.0
+}
+
+/// La capacidad del DIB para un frame de `w`×`h` píxeles: cada lado hacia
+/// arriba al múltiplo de 64.
+pub(super) fn dib_capacity(w: i32, h: i32) -> (i32, i32) {
+    (((w.max(1) + 63) / 64) * 64, ((h.max(1) + 63) / 64) * 64)
+}
+
+/// Smallest rectangle holding both.
+pub fn union_rect(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
+    Rect::new(x0, y0, a.right().max(b.right()) - x0, a.bottom().max(b.bottom()) - y0)
+}
+
+/// `r` (DIPs) as whole pixels, grown outwards by `pad` px and clamped to `w`×`h`.
+pub fn px_rect(r: Rect, scale: f32, pad: i32, w: i32, h: i32) -> RECT {
+    RECT {
+        left: (((r.x * scale).floor() as i32) - pad).clamp(0, w),
+        top: (((r.y * scale).floor() as i32) - pad).clamp(0, h),
+        right: (((r.right() * scale).ceil() as i32) + pad).clamp(0, w),
+        bottom: (((r.bottom() * scale).ceil() as i32) + pad).clamp(0, h),
+    }
+}
+
+/// Smallest pixel rectangle holding both.
+pub fn px_union(a: RECT, b: RECT) -> RECT {
+    if a.right <= a.left || a.bottom <= a.top {
+        return b;
+    }
+    if b.right <= b.left || b.bottom <= b.top {
+        return a;
+    }
+    RECT {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}
+
+/// Scale by `s` about `p`.
+pub fn scale_about(p: Point, s: f32) -> Matrix3x2 {
+    Matrix3x2 {
+        M11: s,
+        M12: 0.0,
+        M21: 0.0,
+        M22: s,
+        M31: p.x * (1.0 - s),
+        M32: p.y * (1.0 - s),
+    }
+}
+
+/// Text layouts are cached by everything that shapes them (not colour):
+/// these and the text. The text is the inner key, looked up as `&str`, so a
+/// hit allocates nothing (O43).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct LayoutKey {
+    size: u32,
+    weight: Weight,
+    wrap: bool,
+    align: Align,
+    vcenter: bool,
+    tabular: bool,
+    line: u32,
+    w: u32,
+    h: u32,
+}
+
+pub(super) const PREMUL_BGRA: D2D1_PIXEL_FORMAT = D2D1_PIXEL_FORMAT {
+    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+};
+pub(super) const CLEAR: D2D1_COLOR_F = D2D1_COLOR_F {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
+
+pub struct Gfx {
+    pub d2d: ID2D1Factory,
+    pub dwrite: IDWriteFactory,
+    /// Where drawing goes right now: the frame, or an offscreen layer.
+    pub(super) rt: ID2D1RenderTarget,
+    /// The frame's render target; brushes and bitmaps are created on it.
+    pub(super) main: ID2D1RenderTarget,
+    gpu: Option<GpuTarget>,
+    soft: SoftTarget,
+    /// Brush for the hit mask, on the software target.
+    pub(super) mask_brush: ID2D1SolidColorBrush,
+    pub(super) hwnd: HWND,
+    /// The window the GPU renderer's frames show in (made with the first GPU
+    /// target), and where it was last put: (x, y, w, h) in screen pixels.
+    pub(super) visual: Option<HWND>,
+    pub(super) visual_at: Option<(i32, i32, i32, i32)>,
+    /// The app shows the island; the visual window goes with it.
+    pub(super) shown: bool,
+    /// Surface (= window) size in pixels.
+    pub(super) surf_w: i32,
+    pub(super) surf_h: i32,
+    pub dpi: f32,
+    pub(super) brush: ID2D1SolidColorBrush,
+    pub(super) round_stroke: ID2D1StrokeStyle,
+    /// The system UI font family (Segoe UI Variable / Segoe UI).
+    pub(super) system_family: Vec<u16>,
+    /// The family text is written in now: the look's font, else the system's.
+    pub(super) family: Vec<u16>,
+    /// How content is painted (the theme).
+    pub(super) look: &'static Look,
+    /// El énfasis de Rusty Files en lugar del azul de NotchNeik (D157), si se sigue su skin.
+    pub(super) accent: Option<Color>,
+    /// Por tamaño, peso, ajuste de línea e idioma (el locale de DirectWrite, D147).
+    pub(super) formats: HashMap<(u32, Weight, bool, notchneik_core::i18n::Lang), IDWriteTextFormat>,
+    /// Text layouts with the frame they were last used in.
+    pub(super) layouts: HashMap<LayoutKey, HashMap<String, (IDWriteTextLayout, u64)>>,
+    /// How many layouts `layouts` holds.
+    pub(super) layout_count: usize,
+    pub(super) bitmaps: HashMap<u64, ID2D1Bitmap>,
+    pub(super) icon_geoms: HashMap<Icon, Vec<(ID2D1PathGeometry, bool)>>,
+    /// The last few shapes drawn (O37).
+    pub(super) shapes: ShapeCache<ID2D1PathGeometry>,
+    /// The frame each cached bitmap was last drawn in (O22: they age out like
+    /// the text layouts; with the glass the GPU is never released, and a day
+    /// of songs used to keep up to 48 old covers).
+    pub(super) used_bitmaps: HashMap<u64, u64>,
+    /// Whether each pushed shape mask really pushed a layer (to balance pops).
+    pub(super) mask_stack: Vec<bool>,
+    /// Offscreen layers for [`Canvas::layered`], reused frame to frame.
+    pub(super) layers: Vec<ID2D1BitmapRenderTarget>,
+    pub(super) layers_used: usize,
+    pub(super) frame_no: u64,
+    /// Pixels the software present copies this frame.
+    pub(super) dirty: RECT,
+    /// The next software present must copy the whole surface.
+    pub(super) soft_full: bool,
+    /// GPU renderer allowed (not forced off, not given up after failures).
+    pub(super) gpu_allowed: bool,
+    /// The GPU renderer was released while idle (or not created yet: the app
+    /// starts parked, O5); it comes back on `wake`.
+    pub(super) gpu_parked: bool,
+    /// GPU failures in a row (a long healthy run forgives earlier ones).
+    pub(super) gpu_failures: u32,
+    /// El dispositivo que se está creando en `notchneik-gpu` y desde cuándo (O30).
+    gpu_pending: Option<(std::sync::mpsc::Receiver<Result<MadeDevice>>, std::time::Instant)>,
+    pub(super) gpu_frames: u32,
+    /// The renderer switched (GPU lost or started) since the app last asked.
+    pub(super) renderer_changed: bool,
+    /// El sombreador y las texturas del cristal (solo GPU, hechos al usarlo
+    /// por primera vez; D113).
+    pub(super) glass: Option<GlassPass>,
+    /// El cristal congelado del reposo largo y dónde va (píxeles de la
+    /// superficie): se dibuja también por software, sin GPU (O23).
+    pub(super) frozen_glass: Option<(Image, RECT)>,
+    /// El sombreador no puede correr aquí (no compiló, GPU antigua): ahumado.
+    pub(super) glass_broken: bool,
+    pub(super) glass_failures: u32,
+    pub(super) glass_ok: u32,
+    /// `prepare_glass` dibujó el cristal de este frame.
+    pub(super) glass_drawn: bool,
+}
+
+pub(super) fn pick_font_family(dwrite: &IDWriteFactory) -> Vec<u16> {
+    // Windows 11 ships "Segoe UI Variable"; Windows 10 has "Segoe UI".
+    unsafe {
+        let mut coll: Option<IDWriteFontCollection> = None;
+        if dwrite.GetSystemFontCollection(&mut coll, false).is_ok() {
+            if let Some(coll) = coll {
+                for name in ["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"] {
+                    let w: Vec<u16> = wide(name).into_iter().chain(Some(0)).collect();
+                    let mut index = 0u32;
+                    let mut exists = BOOL(0);
+                    if coll.FindFamilyName(PCWSTR(w.as_ptr()), &mut index, &mut exists).is_ok() && exists.as_bool() {
+                        return w;
+                    }
+                }
+            }
+        }
+    }
+    wide("Segoe UI").into_iter().chain(Some(0)).collect()
+}
+
+/// `NOTCHNEIK_RENDERER=software` forces the software renderer (troubleshooting).
+pub(super) fn gpu_wanted() -> bool {
+    !std::env::var("NOTCHNEIK_RENDERER").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software"))
+}
+
+pub(super) fn setup_target(rt: &ID2D1RenderTarget) {
+    unsafe {
+        rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+}
+
+impl Gfx {
+    /// Un `Gfx` para una ventana normal (la de ajustes, D106): siempre por
+    /// software, a un DIB que `blit_to` copia en la ventana en `WM_PAINT`.
+    pub fn software(dpi: f32, hwnd: HWND) -> Result<Self> {
+        let mut g = Self::new(dpi, hwnd)?;
+        g.gpu_allowed = false;
+        Ok(g)
+    }
+
+    /// Copia en `hdc` la parte `r` (píxeles) del último frame por software:
+    /// solo lo que Windows pide repintar (O40).
+    pub fn blit_to(&self, hdc: HDC, r: RECT) {
+        let (x0, y0) = (r.left.clamp(0, self.surf_w), r.top.clamp(0, self.surf_h));
+        let (x1, y1) = (r.right.clamp(x0, self.surf_w), r.bottom.clamp(y0, self.surf_h));
+        if x1 > x0 && y1 > y0 {
+            unsafe {
+                let _ = BitBlt(hdc, x0, y0, x1 - x0, y1 - y0, self.soft.mem_dc, x0, y0, SRCCOPY);
+            }
+        }
+    }
+
+    pub fn new(dpi: f32, hwnd: HWND) -> Result<Self> {
+        unsafe {
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let soft = SoftTarget::new(&d2d)?;
+            let mask_brush = soft.rt.CreateSolidColorBrush(&d2d_color(Color::black(1.0 / 255.0)), None)?;
+            let main: ID2D1RenderTarget = soft.rt.cast()?;
+            setup_target(&main);
+            let brush = main.CreateSolidColorBrush(&d2d_color(Color::white(1.0)), None)?;
+            let round_stroke = d2d.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 10.0,
+                    dashStyle: D2D1_DASH_STYLE_SOLID,
+                    dashOffset: 0.0,
+                },
+                None,
+            )?;
+            let family = pick_font_family(&dwrite);
+            let gpu_allowed = gpu_wanted();
+            if !gpu_allowed {
+                crate::pinfo!("renderer: software (NOTCHNEIK_RENDERER=software)");
+            }
+            Ok(Gfx {
+                d2d,
+                dwrite,
+                rt: main.clone(),
+                main,
+                gpu: None,
+                soft,
+                mask_brush,
+                hwnd,
+                visual: None,
+                visual_at: None,
+                shown: false,
+                surf_w: 0,
+                surf_h: 0,
+                dpi,
+                brush,
+                round_stroke,
+                system_family: family.clone(),
+                family,
+                look: &look::CLASSIC,
+                accent: None,
+                formats: HashMap::new(),
+                layouts: HashMap::new(),
+                layout_count: 0,
+                bitmaps: HashMap::new(),
+                icon_geoms: HashMap::new(),
+                shapes: ShapeCache::default(),
+                used_bitmaps: HashMap::new(),
+                mask_stack: Vec::new(),
+                layers: Vec::new(),
+                layers_used: 0,
+                frame_no: 0,
+                dirty: RECT::default(),
+                soft_full: true,
+                gpu_allowed,
+                // O5: se nace aparcado, como tras el reposo de D25. El notch
+                // cerrado y quieto se dibuja por software; la GPU llega con el
+                // primer movimiento real, al abrir o con el cristal (`wake`).
+                gpu_parked: true,
+                gpu_failures: 0,
+                gpu_pending: None,
+                gpu_frames: 0,
+                renderer_changed: false,
+                glass: None,
+                glass_broken: false,
+                glass_failures: 0,
+                glass_ok: 0,
+                glass_drawn: false,
+                frozen_glass: None,
+            })
+        }
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.dpi / 96.0
+    }
+
+    pub fn set_dpi(&mut self, dpi: f32) {
+        if dpi != self.dpi {
+            self.dpi = dpi;
+            self.layers.clear();
+        }
+    }
+
+    /// Paint NotchNeik's blue with `accent` (D157), or as it is with `None`.
+    pub fn set_accent(&mut self, accent: Option<Color>) {
+        self.accent = accent;
+    }
+
+    /// The colour to paint for `c`: the look's, with the accent in place of the blue.
+    pub(super) fn paint(&self, c: Color) -> Color {
+        accented(self.look.paint(c), self.accent)
+    }
+
+    pub(super) fn paint_text(&self, c: Color) -> Color {
+        accented(self.look.paint_text(c), self.accent)
+    }
+
+    /// Paint with `look` from the next frame on.
+    pub fn set_look(&mut self, look: &'static Look) {
+        if std::ptr::eq(self.look, look) {
+            return;
+        }
+        self.look = look;
+    }
+
+    pub fn renderer(&self) -> Renderer {
+        match &self.gpu {
+            Some(g) => Renderer::Gpu { warp: g.warp },
+            None => Renderer::Software,
+        }
+    }
+
+    /// Drawing on the GPU path, but with Microsoft's software rasterizer
+    /// (WARP or the Basic Render Driver): fine for correctness, not for timing.
+    pub fn software_gpu(&self) -> bool {
+        self.gpu.as_ref().is_some_and(|g| g.soft_adapter)
+    }
+
+    /// The GPU renderer draws: the window's bitmap must carry the hit mask.
+    pub fn needs_hit_mask(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// Whether the renderer switched since the last call. The window's own
+    /// bitmap then holds the other renderer's content (a hit mask, or a
+    /// software frame): the app must redraw and push everything again.
+    pub fn take_renderer_changed(&mut self) -> bool {
+        std::mem::take(&mut self.renderer_changed)
+    }
+
+    /// Size the surface (and so the window) to `w`×`h` pixels.
+    pub fn set_surface(&mut self, w: i32, h: i32) -> Result<()> {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == (self.surf_w, self.surf_h) {
+            return Ok(());
+        }
+        self.surf_w = w;
+        self.surf_h = h;
+        self.layers.clear();
+        self.soft_full = true;
+        self.soft.fit_capacity(w, h)?;
+        if let Some(g) = self.gpu.as_mut() {
+            if let Err(e) = unsafe { g.resize(w, h) } {
+                self.gpu_lost("resize", e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Switch drawing to `main` (a new renderer): device resources start over.
+    pub(super) fn use_main(&mut self, main: ID2D1RenderTarget) -> Result<()> {
+        setup_target(&main);
+        self.brush = unsafe { main.CreateSolidColorBrush(&d2d_color(Color::white(1.0)), None)? };
+        self.rt = main.clone();
+        self.main = main;
+        self.bitmaps.clear();
+        self.layers.clear();
+        Ok(())
+    }
+
+    /// Start (or restart) the GPU renderer when it's allowed and missing.
+    pub(super) fn ensure_gpu(&mut self) {
+        if self.gpu.is_some() || !self.gpu_allowed || self.gpu_parked || self.surf_w <= 0 {
+            return;
+        }
+        // Lo caro (cargar el driver, 50-100 ms) va en un hilo corto; mientras,
+        // los frames siguen por software (O30).
+        let dev = match self.gpu_pending.as_ref().map(|(rx, _)| rx.try_recv()) {
+            None => return self.start_device(),
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return,
+            Some(Ok(r)) => r,
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => Err(windows::Win32::Foundation::E_FAIL.into()),
+        };
+        let device_ms = self.gpu_pending.take().map_or(0, |(_, t)| t.elapsed().as_millis());
+        let dev = match dev {
+            Ok(d) => d,
+            Err(e) => return self.gpu_failed(e),
+        };
+        let started = std::time::Instant::now();
+        let visual = match self.visual {
+            Some(v) => v,
+            None => match crate::window::create_visual_window(self.hwnd) {
+                Ok(v) => *self.visual.insert(v),
+                Err(e) => return self.gpu_failed(e),
+            },
+        };
+        let made = self
+            .d2d
+            .cast::<ID2D1Factory1>()
+            .and_then(|f| unsafe { GpuTarget::new(&f, visual, self.surf_w, self.surf_h, dev) });
+        match made {
+            Ok(g) => {
+                let main = g.dc.cast::<ID2D1RenderTarget>();
+                match main.and_then(|m| self.use_main(m)) {
+                    Ok(()) => {
+                        crate::pinfo!(
+                            "renderer: GPU ({}), DirectComposition, {}x{} px, device in {} ms on its own thread, up in {} ms",
+                            if g.warp { "WARP" } else { "hardware" },
+                            self.surf_w,
+                            self.surf_h,
+                            device_ms,
+                            started.elapsed().as_millis()
+                        );
+                        crate::pinfo!(
+                            "renderer: adapter {}{}",
+                            g.adapter,
+                            if g.soft_adapter { " (software rasterizer)" } else { "" }
+                        );
+                        self.gpu = Some(g);
+                        self.visual_at = None;
+                        self.renderer_changed = true;
+                    }
+                    Err(e) => self.gpu_failed(e),
+                }
+            }
+            Err(e) => self.gpu_failed(e),
+        }
+    }
+
+    /// Crea el dispositivo D3D11 en el hilo `notchneik-gpu`, que avisa a la
+    /// ventana al acabar para que el siguiente frame lo recoja (O30).
+    pub(super) fn start_device(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let hwnd = crate::events::SendHwnd::new(self.hwnd);
+        let spawned = std::thread::Builder::new().name("notchneik-gpu".into()).spawn(move || {
+            let made = unsafe { create_d3d_device() }.map(|(d, c, w)| MadeDevice(d, c, w));
+            if tx.send(made).is_ok() {
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        hwnd.hwnd(),
+                        crate::events::WM_APP_GPU_READY,
+                        windows::Win32::Foundation::WPARAM(0),
+                        windows::Win32::Foundation::LPARAM(0),
+                    );
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => self.gpu_pending = Some((rx, std::time::Instant::now())),
+            Err(e) => {
+                crate::pwarn!("renderer: no thread for the GPU device ({e}); making it here");
+                let made = unsafe { create_d3d_device() }.map(|(d, c, w)| MadeDevice(d, c, w));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let _ = tx.send(made);
+                self.gpu_pending = Some((rx, std::time::Instant::now()));
+                self.ensure_gpu();
+            }
+        }
+    }
+
+    pub(super) fn gpu_failed(&mut self, e: windows::core::Error) {
+        self.gpu_failures += 1;
+        // DirectComposition missing (Wine, very old systems) won't come back.
+        if e.code() == E_NOTIMPL || self.gpu_failures >= 3 {
+            self.gpu_allowed = false;
+            crate::pinfo!("renderer: software (GPU unavailable: {e})");
+        } else {
+            crate::pwarn!("GPU renderer failed to start ({e}); retrying");
+        }
+    }
+
+    /// The device was lost (driver update, GPU reset) or a call failed:
+    /// draw in software until the GPU renderer can be rebuilt.
+    pub(super) fn gpu_lost(&mut self, what: &str, e: windows::core::Error) {
+        crate::pwarn!("GPU renderer lost at {what} ({e})");
+        self.drop_gpu();
+        self.gpu_failures += 1;
+        if self.gpu_failures >= 3 {
+            self.gpu_allowed = false;
+            crate::pwarn!("renderer: staying on software after {} GPU failures", self.gpu_failures);
+        }
+    }
+
+    /// Let go of the GPU device and draw in software from the next frame.
+    pub(super) fn drop_gpu(&mut self) {
+        // El cristal vive en el dispositivo: se va con él.
+        self.glass = None;
+        self.gpu = None;
+        // The software renderer draws in the island's own window.
+        if let Some(v) = self.visual {
+            unsafe {
+                let _ = ShowWindow(v, SW_HIDE);
+            }
+        }
+        self.visual_at = None;
+        self.gpu_frames = 0;
+        self.renderer_changed = true;
+        self.soft_full = true;
+        if let Ok(m) = self.soft.rt.cast::<ID2D1RenderTarget>() {
+            let _ = self.use_main(m);
+        }
+    }
+
+    /// Idle for a while: release the GPU device and the frame caches so the
+    /// process sits near the software renderer's memory. `wake` brings it back.
+    pub fn release_gpu_for_idle(&mut self) {
+        // Un dispositivo a medio crear se suelta en su hilo al no poder entregarse.
+        self.gpu_pending = None;
+        if self.gpu.is_none() {
+            return;
+        }
+        self.drop_gpu();
+        self.layouts.clear();
+        self.layout_count = 0;
+        self.formats.clear();
+        // Los iconos y las formas son de la fábrica: se quedan (O37).
+        self.gpu_parked = true;
+        crate::pinfo!("renderer: GPU released while idle");
+    }
+
+    /// Something will move: the GPU renderer may start again at the next frame.
+    pub fn wake(&mut self) {
+        self.gpu_parked = false;
+    }
+
+    pub fn gpu_active(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// El sombreador del cristal, hecho al usarlo por primera vez. False con
+    /// el renderer por software, con WARP o donde no pueda correr (el notch
+    /// pinta entonces el ahumado).
+    pub(super) fn ensure_glass(&mut self) -> bool {
+        if self.glass.is_some() {
+            return true;
+        }
+        if self.glass_broken {
+            return false;
+        }
+        let Some(g) = self.gpu.as_ref().filter(|g| !g.soft_adapter) else {
+            return false;
+        };
+        match unsafe { GlassPass::new(&g.d3d, &g.dc) } {
+            Ok(p) => {
+                crate::pinfo!("glass: shader ready");
+                self.glass = Some(p);
+                true
+            }
+            Err(e) => {
+                crate::pwarn!("glass: no glass shader here ({e}); smoke style");
+                self.glass_broken = true;
+                false
+            }
+        }
+    }
+
+    /// Cristal: entrega una copia de la pantalla (BGRA, el rectángulo de la
+    /// ventana) y la esmerila con `sigmas`. False si aquí no sirve (software,
+    /// sin sombreador).
+    pub fn glass_copy(&mut self, px: &[u8], w: i32, h: i32, sigmas: (f32, f32), quality: notchneik_core::glass_prefs::BlurQuality) -> bool {
+        if !self.ensure_glass() {
+            return false;
+        }
+        let scale = self.scale();
+        let (Some(g), Some(p)) = (self.gpu.as_ref(), self.glass.as_mut()) else {
+            return false;
+        };
+        match unsafe { p.set_copy(&g.d3d, &g.ctx, &g.dc, px, w, h, scale, sigmas, quality) } {
+            Ok(()) => true,
+            Err(e) => {
+                crate::pwarn!("glass: uploading the screen copy failed ({e})");
+                false
+            }
+        }
+    }
+
+    /// Suelta la copia de la pantalla de la GPU.
+    pub fn glass_clear_copy(&mut self) {
+        if let Some(p) = self.glass.as_mut() {
+            p.clear_copy();
+        }
+    }
+
+    /// Hay una copia de la pantalla en la GPU (se pierde con el dispositivo;
+    /// la app vuelve a subir la última cuando esto da false).
+    /// El sombreador del cristal puede correr aquí (no se rompió al
+    /// compilarlo ni al dibujar): si no, ni copia de pantalla ni GPU por él.
+    pub fn glass_available(&self) -> bool {
+        !self.glass_broken
+    }
+
+    /// Guarda en memoria el cristal que se dibujó en `area` (píxeles de la
+    /// superficie) para el reposo largo (O23). True si ya lo hay.
+    pub fn freeze_glass(&mut self, area: RECT) -> bool {
+        if self.frozen_glass.as_ref().is_some_and(|(_, a)| *a == area) {
+            return true;
+        }
+        let (Some(g), Some(p)) = (self.gpu.as_ref(), self.glass.as_ref()) else {
+            return false;
+        };
+        match unsafe { p.read_output(&g.d3d, &g.ctx, area) } {
+            Ok((w, h, px)) => {
+                self.frozen_glass = Some((ImageData::new(w, h, px), area));
+                crate::pinfo!("glass: frozen for the long rest");
+                true
+            }
+            Err(e) => {
+                crate::pwarn!("glass: could not freeze it ({e})");
+                false
+            }
+        }
+    }
+
+    /// Hay un cristal congelado para `area` (el que `Canvas::frozen_glass`
+    /// dibuja en lugar del vivo).
+    pub fn has_frozen_glass(&self, area: RECT) -> bool {
+        self.frozen_glass.as_ref().is_some_and(|(_, a)| *a == area)
+    }
+
+    pub fn glass_has_copy(&self) -> bool {
+        self.glass.as_ref().is_some_and(|p| p.has_copy())
+    }
+
+    /// Dibuja el cristal de este frame (antes de [`Gfx::begin`]) dentro de
+    /// `area` (píxeles de la superficie). False: el frame pinta el ahumado.
+    pub fn prepare_glass(&mut self, params: &GlassParams, area: RECT) -> bool {
+        self.glass_drawn = false;
+        // (Sin arrancar la GPU desde aquí: eso lo hace `begin`, una vez por frame.)
+        if !self.ensure_glass() {
+            return false;
+        }
+        let (w, h, dpi) = (self.surf_w, self.surf_h, self.dpi);
+        let (Some(g), Some(p)) = (self.gpu.as_ref(), self.glass.as_mut()) else {
+            return false;
+        };
+        match unsafe { p.render(&g.d3d, &g.ctx, &g.dc, w, h, dpi, params, area) } {
+            Ok(()) => {
+                self.glass_drawn = true;
+                // El cristal vivo otra vez: fuera el congelado (O23).
+                self.frozen_glass = None;
+                // Un rato largo sin fallos perdona los de antes (reinicios del driver).
+                self.glass_ok = self.glass_ok.saturating_add(1);
+                if self.glass_ok > 600 {
+                    self.glass_failures = 0;
+                }
+                true
+            }
+            Err(e) => {
+                self.glass_ok = 0;
+                self.glass_failures += 1;
+                crate::pwarn!("glass: drawing failed ({e})");
+                self.glass = None;
+                if self.glass_failures >= 3 {
+                    self.glass_broken = true;
+                    crate::pwarn!("glass: smoke style from now on");
+                }
+                false
+            }
+        }
+    }
+
+    /// The look content is painted in now.
+    pub fn look(&self) -> &'static Look {
+        self.look
+    }
+
+    /// Start a frame; `dirty` is the part of the surface (pixels) that changes.
+    /// Returns a canvas in DIPs.
+    pub fn begin(&mut self, dirty: RECT) -> Result<Canvas<'_>> {
+        self.ensure_gpu();
+        self.layers_used = 0;
+        self.frame_no += 1;
+        let full = RECT {
+            left: 0,
+            top: 0,
+            right: self.surf_w,
+            bottom: self.surf_h,
+        };
+        self.dirty = if self.soft_full { full } else { px_union(RECT::default(), dirty) };
+        if let Some(g) = self.gpu.as_mut() {
+            if let Err(e) = unsafe { g.begin(self.dpi) } {
+                self.gpu_lost("begin", e);
+                self.dirty = full;
+            }
+        }
+        unsafe {
+            if self.gpu.is_none() {
+                self.soft.begin(self.surf_w, self.surf_h, self.dpi)?;
+            }
+            self.main.SetTransform(&Matrix3x2::identity());
+            if self.gpu.is_some() {
+                self.main.Clear(Some(&CLEAR));
+            } else {
+                // Only the dirty part: the rest of the DIB is already clear.
+                let s = self.scale();
+                let d = self.dirty;
+                let r = D2D_RECT_F {
+                    left: d.left as f32 / s,
+                    top: d.top as f32 / s,
+                    right: d.right as f32 / s,
+                    bottom: d.bottom as f32 / s,
+                };
+                self.main.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+                self.main.Clear(Some(&CLEAR));
+                self.main.PopAxisAlignedClip();
+            }
+        }
+        self.rt = self.main.clone();
+        Ok(Canvas {
+            g: self,
+            alpha: 1.0,
+            snap_text: true,
+        })
+    }
+
+    /// Finish the frame. Evicts bitmaps and text layouts that weren't used
+    /// recently once the caches grow large.
+    pub fn end(&mut self) -> Result<()> {
+        self.glass_drawn = false;
+        // Balance any shape masks a caller forgot to pop.
+        while let Some(pushed) = self.mask_stack.pop() {
+            if pushed {
+                unsafe { self.main.PopLayer() };
+            }
+        }
+        self.rt = self.main.clone();
+        let r = unsafe { self.main.EndDraw(None, None) };
+        if let Some(g) = self.gpu.as_mut() {
+            unsafe { g.end() };
+            if let Err(e) = &r {
+                self.gpu_lost("draw", e.clone());
+            }
+        }
+        if self.frame_no.is_multiple_of(120) || self.bitmaps.len() > 48 {
+            let keep_after = self.frame_no.saturating_sub(if self.bitmaps.len() > 48 { 0 } else { 240 });
+            let used = &mut self.used_bitmaps;
+            used.retain(|_, f| *f >= keep_after);
+            self.bitmaps.retain(|k, _| used.contains_key(k));
+        }
+        if self.frame_no.is_multiple_of(120) || self.layout_count > 1500 {
+            let keep_after = self.frame_no.saturating_sub(if self.layout_count > 1500 { 2 } else { 240 });
+            let mut count = 0;
+            self.layouts.retain(|_, texts| {
+                texts.retain(|_, (_, used)| *used >= keep_after);
+                count += texts.len();
+                !texts.is_empty()
+            });
+            self.layout_count = count;
+        }
+        r
+    }
+
+    /// Show the frame. The window sits at (`x`, `y`) screen pixels.
+    pub fn present(&mut self, x: i32, y: i32) -> Result<()> {
+        if self.gpu.is_some() {
+            self.place_visual(x, y);
+        }
+        if let Some(g) = self.gpu.as_ref() {
+            if let Err(e) = unsafe { g.swap.Present(1, DXGI_PRESENT(0)) }.ok() {
+                self.gpu_lost("present", e.clone());
+                return Err(e);
+            }
+            self.gpu_frames = self.gpu_frames.saturating_add(1);
+            if self.gpu_frames > 600 {
+                self.gpu_failures = 0;
+            }
+            return Ok(());
+        }
+        let dirty = std::mem::take(&mut self.dirty);
+        let r = unsafe {
+            self.soft
+                .push(self.hwnd, x, y, self.surf_w, self.surf_h, (!self.soft_full).then_some(dirty))
+        };
+        if r.is_ok() {
+            self.soft_full = false;
+        }
+        r
+    }
+
+    /// GPU renderer: put the visual window where the island's window is,
+    /// (`x`, `y`) at the surface's size, before a frame shows in it.
+    pub(super) fn place_visual(&mut self, x: i32, y: i32) {
+        let Some(v) = self.visual else { return };
+        let at = (x, y, self.surf_w, self.surf_h);
+        if self.visual_at == Some(at) {
+            return;
+        }
+        match unsafe { self.soft.push_clear(v, x, y, self.surf_w, self.surf_h) } {
+            Ok(()) => {
+                self.visual_at = Some(at);
+                if self.shown {
+                    unsafe {
+                        let _ = ShowWindow(v, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+            Err(e) => crate::pwarn!("visual window: placing it failed ({e})"),
+        }
+    }
+
+    /// The app shows or hides the island: the visual window follows while
+    /// the GPU renderer draws in it.
+    /// La ventana visual de DirectComposition, si el renderer GPU la usa.
+    pub fn visual_hwnd(&self) -> Option<HWND> {
+        self.visual.filter(|_| self.gpu.is_some() && self.visual_at.is_some())
+    }
+
+    pub fn set_shown(&mut self, on: bool) {
+        self.shown = on;
+        if let Some(v) = self.visual.filter(|_| self.gpu.is_some() && self.visual_at.is_some()) {
+            unsafe {
+                let _ = ShowWindow(v, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            }
+        }
+    }
+
+    /// GPU renderer: update the window's own bitmap, an invisible mask that
+    /// decides where the island takes the mouse. `prev` is the last mask
+    /// pushed (only the area of either is redrawn).
+    pub fn push_hit_mask(&mut self, x: i32, y: i32, mask: &HitMask, prev: Option<&HitMask>) -> Result<()> {
+        let s = self.scale();
+        let (w, h) = (self.surf_w, self.surf_h);
+        let full = RECT {
+            left: 0,
+            top: 0,
+            right: w,
+            bottom: h,
+        };
+        let area = |m: &HitMask| m.bounds().map(|b| px_rect(b, s, 2, w, h)).unwrap_or_default();
+        let dirty = match prev {
+            Some(p) if !self.soft_full => px_union(area(p), area(mask)),
+            _ => full,
+        };
+        let notch = mask
+            .notch
+            .and_then(|(body, radius, shoulder)| self.shape(&notch_segments(body, radius, shoulder), true).ok());
+        unsafe {
+            self.soft.begin(w, h, self.dpi)?;
+            let rt = &self.soft.rt;
+            rt.SetTransform(&Matrix3x2::identity());
+            let r = D2D_RECT_F {
+                left: dirty.left as f32 / s,
+                top: dirty.top as f32 / s,
+                right: dirty.right as f32 / s,
+                bottom: dirty.bottom as f32 / s,
+            };
+            rt.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED);
+            rt.Clear(Some(&CLEAR));
+            if let Some(r) = mask.rect {
+                rt.FillRectangle(&rectf(r), &self.mask_brush);
+            }
+            if let Some(geo) = &notch {
+                rt.FillGeometry(geo, &self.mask_brush, None);
+            }
+            rt.PopAxisAlignedClip();
+            rt.EndDraw(None, None)?;
+            let full_push = self.soft_full || prev.is_none();
+            self.soft.push(self.hwnd, x, y, w, h, (!full_push).then_some(dirty))?;
+        }
+        self.soft_full = false;
+        Ok(())
+    }
+
+    /// An offscreen layer the size of the surface (see [`Canvas::layered`]).
+    pub(super) fn layer(&mut self) -> Result<ID2D1BitmapRenderTarget> {
+        let i = self.layers_used;
+        self.layers_used += 1;
+        if let Some(l) = self.layers.get(i) {
+            return Ok(l.clone());
+        }
+        let s = self.scale();
+        let px = D2D_SIZE_U {
+            width: self.surf_w.max(1) as u32,
+            height: self.surf_h.max(1) as u32,
+        };
+        let dip = D2D_SIZE_F {
+            width: px.width as f32 / s,
+            height: px.height as f32 / s,
+        };
+        let l = unsafe {
+            self.main.CreateCompatibleRenderTarget(
+                Some(&dip),
+                Some(&px),
+                Some(&PREMUL_BGRA),
+                D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+            )?
+        };
+        setup_target(&l.cast()?);
+        self.layers.push(l.clone());
+        Ok(l)
+    }
+
+    pub(super) fn format(&mut self, size: f32, weight: Weight, wrap: bool) -> Result<IDWriteTextFormat> {
+        let lang = notchneik_core::i18n::lang();
+        let key = ((size * 100.0) as u32, weight, wrap, lang);
+        if let Some(f) = self.formats.get(&key) {
+            return Ok(f.clone());
+        }
+        let f = unsafe {
+            let f = self.dwrite.CreateTextFormat(
+                PCWSTR(self.family.as_ptr()),
+                None,
+                weight.dwrite(),
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                &windows::core::HSTRING::from(lang.locale()),
+            )?;
+            f.SetWordWrapping(if wrap {
+                DWRITE_WORD_WRAPPING_WRAP
+            } else {
+                DWRITE_WORD_WRAPPING_NO_WRAP
+            })?;
+            if !wrap {
+                let sign = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
+                let trimming = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
+                f.SetTrimming(&trimming, &sign)?;
+            }
+            f
+        };
+        self.formats.insert(key, f.clone());
+        Ok(f)
+    }
+
+    /// A text layout, reused across frames: at 144 fps re-shaping every
+    /// string every frame would be most of the frame's CPU time.
+    pub(super) fn layout(&mut self, s: &str, st: &TextStyle, w: f32, h: f32) -> Result<IDWriteTextLayout> {
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let key = LayoutKey {
+            size: st.size.to_bits(),
+            weight: st.weight,
+            wrap: st.wrap,
+            align: st.align,
+            vcenter: st.vcenter,
+            tabular: st.tabular,
+            line: st.line.to_bits(),
+            w: w.to_bits(),
+            h: h.to_bits(),
+        };
+        let frame = self.frame_no;
+        if let Some((l, used)) = self.layouts.get_mut(&key).and_then(|t| t.get_mut(s)) {
+            *used = frame;
+            return Ok(l.clone());
+        }
+        let fmt = self.format(st.size, st.weight, st.wrap)?;
+        let text = wide(s);
+        let layout = unsafe {
+            let layout = self.dwrite.CreateTextLayout(&text, &fmt, w, h)?;
+            layout.SetTextAlignment(match st.align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            })?;
+            layout.SetParagraphAlignment(if st.vcenter {
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER
+            } else {
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR
+            })?;
+            if st.line > 0.0 {
+                layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, st.line * st.size, 0.8 * st.line * st.size)?;
+            }
+            if st.tabular && !text.is_empty() {
+                let typo = self.dwrite.CreateTypography()?;
+                typo.AddFontFeature(DWRITE_FONT_FEATURE {
+                    nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                    parameter: 1,
+                })?;
+                layout.SetTypography(
+                    &typo,
+                    DWRITE_TEXT_RANGE {
+                        startPosition: 0,
+                        length: text.len() as u32,
+                    },
+                )?;
+            }
+            layout
+        };
+        self.layouts.entry(key).or_default().insert(s.to_string(), (layout.clone(), frame));
+        self.layout_count += 1;
+        Ok(layout)
+    }
+
+    pub(super) fn bitmap_for(&mut self, img: &Image) -> Result<ID2D1Bitmap> {
+        self.used_bitmaps.insert(img.id, self.frame_no);
+        if let Some(b) = self.bitmaps.get(&img.id) {
+            return Ok(b.clone());
+        }
+        let bmp = unsafe {
+            self.main.CreateBitmap(
+                D2D_SIZE_U {
+                    width: img.width,
+                    height: img.height,
+                },
+                Some(img.pixels.as_ptr() as *const c_void),
+                img.width * 4,
+                &D2D1_BITMAP_PROPERTIES {
+                    pixelFormat: D2D1_PIXEL_FORMAT {
+                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                    },
+                    dpiX: 96.0,
+                    dpiY: 96.0,
+                },
+            )?
+        };
+        self.bitmaps.insert(img.id, bmp.clone());
+        Ok(bmp)
+    }
+
+    /// Build Direct2D geometry from parsed SVG segments.
+    pub fn path_geometry(&self, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
+        make_path(&self.d2d, segs, close_fill)
+    }
+
+    /// Like [`Gfx::path_geometry`], but the last shapes are kept (O37): the
+    /// silhouette, its hit mask and a still arc are the same frame after frame.
+    /// Path geometries belong to the factory, not the device: they outlive
+    /// the GPU.
+    pub fn shape(&mut self, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
+        let d2d = &self.d2d;
+        self.shapes.get_or(segs, close_fill, || make_path(d2d, segs, close_fill))
+    }
+
+    pub(super) fn icon_geometry(&mut self, icon: Icon) -> &[(ID2D1PathGeometry, bool)] {
+        if !self.icon_geoms.contains_key(&icon) {
+            let mut out = Vec::new();
+            for part in icons::parts(icon) {
+                match notchneik_core::svgpath::parse(part.d) {
+                    Ok(segs) => match self.path_geometry(&segs, part.fill) {
+                        Ok(geo) => out.push((geo, part.fill)),
+                        Err(e) => crate::pwarn!("icon {icon:?} geometry failed: {e}"),
+                    },
+                    Err(e) => crate::pwarn!("icon {icon:?} path parse failed: {}", e.0),
+                }
+            }
+            self.icon_geoms.insert(icon, out);
+        }
+        self.icon_geoms.get(&icon).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// A Direct2D path from `segs` (filled and closed with `close_fill`).
+pub(super) fn make_path(d2d: &ID2D1Factory, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
+    unsafe {
+        let geo = d2d.CreatePathGeometry()?;
+        let sink = geo.Open()?;
+        sink.SetFillMode(D2D1_FILL_MODE_WINDING);
+        let mut open = false;
+        let mut cur = (0.0f32, 0.0f32);
+        let begin = if close_fill {
+            D2D1_FIGURE_BEGIN_FILLED
+        } else {
+            D2D1_FIGURE_BEGIN_HOLLOW
+        };
+        for s in segs {
+            match *s {
+                Seg::MoveTo(x, y) => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    sink.BeginFigure(pt(x, y), begin);
+                    open = true;
+                    cur = (x, y);
+                }
+                Seg::LineTo(x, y) => {
+                    if !open {
+                        sink.BeginFigure(pt(cur.0, cur.1), begin);
+                        open = true;
+                    }
+                    sink.AddLine(pt(x, y));
+                    cur = (x, y);
+                }
+                Seg::CubicTo(x1, y1, x2, y2, x, y) => {
+                    if !open {
+                        sink.BeginFigure(pt(cur.0, cur.1), begin);
+                        open = true;
+                    }
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(x1, y1),
+                        point2: pt(x2, y2),
+                        point3: pt(x, y),
+                    });
+                    cur = (x, y);
+                }
+                Seg::QuadTo(x1, y1, x, y) => {
+                    if !open {
+                        sink.BeginFigure(pt(cur.0, cur.1), begin);
+                        open = true;
+                    }
+                    sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                        point1: pt(x1, y1),
+                        point2: pt(x, y),
+                    });
+                    cur = (x, y);
+                }
+                Seg::ArcTo(rx, ry, rot, large, sweep, x, y) => {
+                    if !open {
+                        sink.BeginFigure(pt(cur.0, cur.1), begin);
+                        open = true;
+                    }
+                    // Flatten to Béziers ourselves: native arc support varies
+                    // between Direct2D implementations (Wine draws chords).
+                    for c in notchneik_core::svgpath::arc_to_cubics(cur.0, cur.1, rx, ry, rot, large, sweep, x, y) {
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                            point1: pt(c[0], c[1]),
+                            point2: pt(c[2], c[3]),
+                            point3: pt(c[4], c[5]),
+                        });
+                    }
+                    cur = (x, y);
+                }
+                Seg::Close => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                }
+            }
+        }
+        if open {
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        sink.Close()?;
+        Ok(geo)
+    }
+}
+
+/// recently used last (O37).
+pub(super) struct ShapeCache<G> {
+    items: Vec<(Vec<Seg>, bool, G)>,
+}
+
+impl<G> Default for ShapeCache<G> {
+    fn default() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
+impl<G: Clone> ShapeCache<G> {
+    const MAX: usize = 12;
+
+    pub(super) fn get_or(&mut self, segs: &[Seg], fill: bool, make: impl FnOnce() -> Result<G>) -> Result<G> {
+        if let Some(i) = self.items.iter().position(|(s, f, _)| *f == fill && s == segs) {
+            let item = self.items.remove(i);
+            let g = item.2.clone();
+            self.items.push(item);
+            return Ok(g);
+        }
+        let g = make()?;
+        if self.items.len() >= Self::MAX {
+            self.items.remove(0);
+        }
+        self.items.push((segs.to_vec(), fill, g.clone()));
+        Ok(g)
+    }
+}
+
+/// `c` con el énfasis en lugar del azul de NotchNeik, si lo hay (D157).
+pub(super) fn accented(c: Color, accent: Option<Color>) -> Color {
+    match accent {
+        Some(a) => notchneik_core::rusty_skin::with_accent(c, a),
+        None => c,
+    }
+}

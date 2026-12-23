@@ -1,0 +1,110 @@
+//! Unit tests for the graphics subsystem.
+
+use super::*;
+
+#[test]
+fn a_shape_is_made_once_while_it_stays_the_same() {
+    let mut c = ShapeCache::default();
+    let mut made = 0u32;
+    let a = [Seg::MoveTo(0.0, 0.0), Seg::LineTo(1.0, 1.0)];
+    let b = [Seg::MoveTo(0.0, 0.0), Seg::LineTo(2.0, 1.0)];
+    let mut get = |c: &mut ShapeCache<u32>, segs: &[Seg], fill: bool| {
+        c.get_or(segs, fill, || {
+            made += 1;
+            Ok(made)
+        })
+        .unwrap()
+    };
+    assert_eq!(get(&mut c, &a, true), 1);
+    assert_eq!(get(&mut c, &a, true), 1);
+    assert_eq!(get(&mut c, &a, false), 2, "otro relleno, otra forma");
+    assert_eq!(get(&mut c, &b, true), 3);
+    for i in 0..ShapeCache::<u32>::MAX {
+        get(&mut c, &[Seg::MoveTo(i as f32, 9.0)], true);
+    }
+    assert_eq!(get(&mut c, &a, true), 4 + ShapeCache::<u32>::MAX as u32, "la más vieja salió");
+}
+
+fn pt(x: f32, y: f32) -> Point {
+    Point::new(x, y)
+}
+
+#[test]
+fn dib_capacity_rounds_to_64() {
+    assert_eq!(dib_capacity(600, 170), (640, 192));
+    assert_eq!(dib_capacity(1000, 520), (1024, 576));
+    assert_eq!(dib_capacity(512, 128), (512, 128));
+}
+
+#[test]
+fn mask_bounds_cover_each_shape() {
+    let body = Rect::new(100.0, 0.0, 84.0, 30.0);
+    let notch = HitMask {
+        rect: None,
+        notch: Some((body, 14.0, 9.0)),
+    };
+    assert_eq!(
+        notch.bounds(),
+        Some(Rect::new(91.0, 0.0, 102.0, 30.0)),
+        "the body and both shoulders"
+    );
+    let open = Rect::new(80.0, 0.0, 660.0, 245.0);
+    assert_eq!(
+        HitMask {
+            rect: Some(open),
+            notch: None
+        }
+        .bounds(),
+        Some(open)
+    );
+    assert_eq!(HitMask { rect: None, notch: None }.bounds(), None);
+}
+
+#[test]
+fn hit_mask_contains_only_the_shape() {
+    let m = HitMask {
+        rect: Some(Rect::new(0.0, 0.0, 4.0, 2.0)),
+        notch: None,
+    };
+    assert!(m.contains(pt(1.5, 0.5)));
+    assert!(!m.contains(pt(4.5, 1.5)));
+    assert!(!HitMask { rect: None, notch: None }.contains(pt(1.0, 1.0)));
+}
+
+#[test]
+fn notch_contains_body_and_shoulders() {
+    let body = Rect::new(100.0, 0.0, 84.0, 30.0);
+    let m = HitMask {
+        rect: None,
+        notch: Some((body, 14.0, 9.0)),
+    };
+    assert!(
+        m.contains(pt(142.0, 0.0)) && m.contains(pt(142.0, 29.5)),
+        "the body from the top edge down"
+    );
+    assert!(m.contains(pt(100.5, 0.5)), "the body's flat top corner");
+    assert!(!m.contains(pt(100.5, 29.5)), "the bottom corners are round");
+    assert!(
+        m.contains(pt(99.0, 0.5)) && m.contains(pt(185.0, 0.5)),
+        "a shoulder next to the body at the edge"
+    );
+    assert!(!m.contains(pt(99.0, 8.5)), "the shoulder thins out down the side");
+    assert!(!m.contains(pt(91.5, 0.2)), "and out along the edge");
+    assert!(!m.contains(pt(90.0, 0.0)) && !m.contains(pt(194.5, 0.0)), "past the shoulders");
+    assert!(!m.contains(pt(142.0, 30.0)), "below");
+    // A body shorter than the shoulder (the minimal strip): the shoulders shrink with it.
+    let strip = Rect::new(100.0, 0.0, 150.0, 5.0);
+    let h = HitMask {
+        rect: None,
+        notch: Some((strip, 2.5, 9.0)),
+    };
+    assert!(h.contains(pt(99.0, 0.5)) && !h.contains(pt(99.0, 5.5)));
+}
+
+#[test]
+fn px_rect_grows_outwards_and_clamps() {
+    let r = px_rect(Rect::new(10.2, 0.0, 5.5, 3.0), 2.0, 1, 100, 10);
+    assert_eq!((r.left, r.top, r.right, r.bottom), (19, 0, 33, 7));
+    let big = px_rect(Rect::new(-5.0, -5.0, 500.0, 500.0), 1.0, 0, 100, 10);
+    assert_eq!((big.left, big.top, big.right, big.bottom), (0, 0, 100, 10));
+}

@@ -1,0 +1,205 @@
+//! Secciones de la ventana de configuración organizadas por dominio.
+
+use super::controls::{
+    card, card_box, choice_tile, dropdown, link_button, row, segmented, slider, stepper, toggle_switch, Ctl, SWITCH_LABEL_W,
+};
+use super::Section;
+use notchneik_core::geom::{Color, Rect};
+use notchneik_core::i18n::{choice_index, from_choice, Lang, Text};
+use notchneik_core::pomodoro::{phase_name, Phase, Preset};
+use notchneik_core::settings::{
+    choose_monitor, DateFormat, HoverOpen, MonitorChoice, RightClick, Settings, Style, TimeFormat, MASCOT_AFTER_OPTIONS, PHASE_NAME_MAX,
+};
+use notchneik_core::settings_layout::{fit_monitors, water_hour_ranges, RowKind};
+use notchneik_core::t;
+
+mod appearance;
+mod general;
+mod glass_controls;
+mod pages;
+mod productivity;
+
+use crate::gfx::{TextStyle, Weight};
+use crate::icons::Icon;
+use crate::ui::{wid, wid_n, CursorKind, FieldLook, Ui};
+use crate::window::Display;
+use notchneik_core::geom::{palette, Point};
+
+/// Right-side control widths in compact rows.
+const SWITCH_W: f32 = 40.0 + SWITCH_LABEL_W;
+const STEPPER_W: f32 = 136.0;
+const SEGMENTED_W: f32 = 260.0;
+const SLIDER_W: f32 = 176.0;
+const FIELD_W: f32 = 176.0;
+const MOVE_W: f32 = 50.0;
+/// Preview stage heights.
+const MONITORS_H: f32 = 144.0;
+const STYLE_H: f32 = 104.0;
+/// Top padding inside the scrollable content pane (below the sticky title bar).
+const TOP: f32 = 14.0;
+/// Horizontal padding inside the centered content area.
+const BENTO_PAD: f32 = 16.0;
+/// Vertical gap between cards.
+const BENTO_GAP: f32 = 10.0;
+
+struct Panel {
+    x: f32,
+    w: f32,
+    y: f32,
+    after_card: bool,
+}
+
+impl Panel {
+    /// Unified compact container holding stacked rows separated by hairline dividers.
+    fn card(&mut self, ui: &mut Ui, ctl: &Ctl, rows: &[RowKind]) -> Vec<Rect> {
+        let mut y = self.y;
+        let x = self.x + BENTO_PAD;
+        let w = self.w - 2.0 * BENTO_PAD;
+        let mut rects = Vec::with_capacity(rows.len());
+        for kind in rows {
+            let h = match kind {
+                RowKind::Plain => 40.0,
+                RowKind::TwoLine => 52.0,
+            };
+            rects.push(Rect::new(x, y, w, h));
+            y += h;
+        }
+        let group = Rect::new(x, self.y, w, (y - self.y).max(40.0));
+        card(ui, group, &rects, ctl.c());
+        self.y = group.bottom() + BENTO_GAP;
+        self.after_card = true;
+        rects
+    }
+
+    /// Two side-by-side equal compact cards in a single row.
+    fn bento_pair(&mut self, ui: &mut Ui, ctl: &Ctl, h: f32) -> (Rect, Rect) {
+        let gap = 10.0;
+        let total_w = self.w - 2.0 * BENTO_PAD;
+        let cw = (total_w - gap) / 2.0;
+        let l = Rect::new(self.x + BENTO_PAD, self.y, cw, h);
+        let r = Rect::new(l.right() + gap, self.y, cw, h);
+        card_box(ui, l, ctl.c());
+        card_box(ui, r, ctl.c());
+        self.y += h + BENTO_GAP;
+        self.after_card = true;
+        (l, r)
+    }
+
+    /// Free-height glass container (Monitor Stage, Style Gallery, About Hero).
+    fn free_card(&mut self, ui: &mut Ui, ctl: &Ctl, h: f32) -> Rect {
+        let r = Rect::new(self.x + BENTO_PAD, self.y, self.w - 2.0 * BENTO_PAD, h);
+        card_box(ui, r, ctl.c());
+        self.y = r.bottom() + BENTO_GAP;
+        self.after_card = true;
+        r
+    }
+
+    /// Compact micro-label section header with a glowing Aurora indicator dot.
+    fn header(&mut self, ui: &mut Ui, ctl: &Ctl, text: &str) {
+        let c = ctl.c();
+        if self.after_card {
+            self.y += 4.0;
+        }
+        let dot = Point::new(self.x + BENTO_PAD + 5.0, self.y + 7.5);
+        ui.c.fill_circle_glow(dot, 5.5, palette::AURORA_CYAN.with_alpha(0.42));
+        ui.c.fill_circle(dot, 2.5, c.selected);
+        let st = TextStyle::new(11.0).weight(Weight::Bold).color(c.text2);
+        ui.c.text(
+            &text.to_uppercase(),
+            Rect::new(self.x + BENTO_PAD + 14.0, self.y, self.w - 2.0 * BENTO_PAD - 16.0, 15.0),
+            &st,
+        );
+        self.y += 20.0;
+        self.after_card = false;
+    }
+
+    fn note(&mut self, ui: &mut Ui, ctl: &Ctl, text: &str) {
+        let st = TextStyle::new(11.5).color(ctl.c().text2).wrap().top();
+        let w = self.w - 2.0 * BENTO_PAD - 6.0;
+        let h = ui.c.measure(text, &st, w).1;
+        if self.after_card {
+            self.y -= BENTO_GAP - 6.0;
+        }
+        ui.c.text(text, Rect::new(self.x + BENTO_PAD + 3.0, self.y, w, h + 2.0), &st);
+        self.y += h + BENTO_GAP;
+        self.after_card = false;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    ui: &mut Ui,
+    ctl: &mut Ctl,
+    area: Rect,
+    scroll: f32,
+    section: Section,
+    settings: &Settings,
+    displays: &[Display],
+    devices: &[notchneik_core::devices::Device],
+) -> (Option<Settings>, f32) {
+    let mut s = settings.clone();
+    let mut p = Panel {
+        x: area.x,
+        w: area.w,
+        y: area.y + TOP - scroll,
+        after_card: false,
+    };
+    match section {
+        Section::General => general::general(ui, ctl, &mut p, &mut s),
+        Section::Display => general::display(ui, ctl, &mut p, &mut s, displays),
+        Section::Appearance => appearance::appearance(ui, ctl, &mut p, &mut s),
+        Section::Pages => pages::pages(ui, ctl, &mut p, &mut s),
+        Section::Notices => pages::notices(ui, ctl, &mut p, &mut s),
+        Section::Devices => pages::devices_section(ui, ctl, &mut p, &mut s, devices),
+        Section::Mascot => pages::mascot(ui, ctl, &mut p, &mut s),
+        Section::Music => productivity::music(ui, ctl, &mut p, &mut s),
+        Section::Pomodoro => productivity::pomodoro(ui, ctl, &mut p, &mut s),
+        Section::Water => productivity::water(ui, ctl, &mut p, &mut s),
+        Section::Todo => productivity::todo(ui, ctl, &mut p, &mut s),
+        Section::About => general::about(ui, ctl, &mut p),
+    }
+    let content_h = p.y - (area.y - scroll) - BENTO_GAP + 24.0;
+    ((s != *settings).then_some(s), content_h)
+}
+
+/// Una fila con un interruptor que cambia `value`.
+#[allow(clippy::too_many_arguments)]
+fn switch_row(
+    ui: &mut Ui,
+    ctl: &mut Ctl,
+    r: Rect,
+    key: &str,
+    icon: Option<(Icon, Color)>,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+) {
+    let slot = row(ui, r, icon, title, subtitle, SWITCH_W, ctl.c());
+    if let Some(v) = toggle_switch(ui, ctl, wid(key), slot, *value) {
+        *value = v;
+    }
+}
+
+/// Una fila con un contador − +.
+#[allow(clippy::too_many_arguments)]
+fn stepper_row(ui: &mut Ui, ctl: &mut Ctl, r: Rect, key: &str, title: &str, value: &mut u32, range: (u32, u32, u32), label: &str) {
+    let slot = row(ui, r, None, title, None, STEPPER_W, ctl.c());
+    if let Some(v) = stepper(ui, ctl, wid(key), slot, *value, range, label) {
+        *value = v;
+    }
+}
+
+/// Los colores de un campo de texto en Ajustes, con su tema (D126).
+fn field_look(ctl: &Ctl) -> FieldLook {
+    let c = ctl.c();
+    FieldLook {
+        bg: c.hover,
+        hover: c.hover,
+        focus: c.card,
+        border: c.selected,
+        text: c.text,
+        faint: c.text2,
+        selection: c.selected.with_alpha(0.3),
+        caret: c.text,
+    }
+}

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>NotchNeik</title>
+  <defs>
+    <linearGradient id="bg" x1="40" y1="24" x2="472" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#131D33"/>
+      <stop offset="0.5" stop-color="#0B1120"/>
+      <stop offset="1" stop-color="#070A12"/>
+    </linearGradient>
+    <radialGradient id="glowCyan" cx="152" cy="192" r="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#38BDF8" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="372" cy="384" r="252" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A855F7" stop-opacity="0.30"/>
+      <stop offset="0.55" stop-color="#6366F1" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#A855F7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9" stop-opacity="0.55"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="0.7" stop-color="#818CF8" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#C084FC" stop-opacity="0.48"/>
+    </linearGradient>
+    <linearGradient id="notchRim" x1="120" y1="24" x2="392" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#818CF8" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#C084FC" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="pillarL" x1="128" y1="176" x2="192" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.55" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="pillarR" x1="320" y1="176" x2="384" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#818CF8"/>
+      <stop offset="0.5" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="diag" x1="136" y1="184" x2="376" y2="408" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="0.48" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="256" y1="24" x2="256" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="dotGlow" cx="184" cy="72" r="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="464" height="464" rx="108"/>
+    </clipPath>
+    <filter id="nShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#020617" flood-opacity="0.65"/>
+    </filter>
+    <filter id="diagShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="464" height="464" fill="url(#bg)"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#glowCyan)"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#glowViolet)"/>
+    <rect x="24" y="24" width="464" height="208" fill="url(#glassSheen)"/>
+
+    <!-- Sculpted living top-edge notch -->
+    <path d="M92 24 H420 C394 24 384 38 380 58 V76 C380 100.3 360.3 120 336 120 H176 C151.7 120 132 100.3 132 76 V58 C128 38 118 24 92 24 Z" fill="#03050B"/>
+    <path d="M92 24 H420 C394 24 384 38 380 58 V76 C380 100.3 360.3 120 336 120 H176 C151.7 120 132 100.3 132 76 V58 C128 38 118 24 92 24 Z" fill="none" stroke="url(#notchRim)" stroke-width="4"/>
+
+    <!-- Live activity indicators inside notch -->
+    <circle cx="184" cy="72" r="26" fill="url(#dotGlow)"/>
+    <circle cx="184" cy="72" r="12" fill="#22D3EE"/>
+    <rect x="296" y="66" width="9" height="12" rx="4.5" fill="#67E8F9" fill-opacity="0.85"/>
+    <rect x="314" y="54" width="9" height="36" rx="4.5" fill="#818CF8"/>
+    <rect x="332" y="60" width="9" height="24" rx="4.5" fill="#C084FC" fill-opacity="0.9"/>
+
+    <!-- Architectural N aurora ribbon monogram -->
+    <g filter="url(#nShadow)">
+      <rect x="128" y="176" width="64" height="236" rx="32" fill="url(#pillarL)"/>
+      <rect x="320" y="176" width="64" height="236" rx="32" fill="url(#pillarR)"/>
+      <g filter="url(#diagShadow)">
+        <path d="M160 208 L352 380" stroke="url(#diag)" stroke-width="64" stroke-linecap="round"/>
+      </g>
+      <path d="M168 200 L344 358" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="10" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="url(#rim)" stroke-width="4"/>
+</svg>
+
