@@ -1,14 +1,14 @@
-//! Los ajustes del cristal (D133): lo que el usuario puede cambiar del
-//! Esmerilado y del Líquido en Ajustes > Apariencia, sus rangos, el paso a
-//! la `Tuning` que dibuja el sombreador y el ritmo de la copia de la
-//! pantalla (D134). Cada cristal guarda los suyos; los de serie dibujan
-//! exactamente lo de antes de que hubiera ajustes.
+//! Các tùy chỉnh của hiệu ứng kính (D133): những gì người dùng có thể thay đổi
+//! cho Kính mờ và Kính lỏng trong Cài đặt > Giao diện, phạm vi giá trị, bước
+//! chuyển sang `Tuning` để shader vẽ và nhịp độ chụp màn hình (D134). Mỗi loại
+//! kính lưu bộ tùy chỉnh riêng; giá trị mặc định vẽ ra đúng hệt như trước khi
+//! có phần tùy chỉnh này.
 
 use crate::glass::{Tuning, FROST, LIGHT_TINT, LIQUID};
 use crate::settings::Style;
 use serde::{Deserialize, Serialize};
 
-/// Claro u oscuro: según lo de detrás, o siempre uno.
+/// Sáng hoặc tối: tự động theo nền phía sau, hoặc luôn cố định một kiểu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GlassMode {
     Auto,
@@ -16,7 +16,7 @@ pub enum GlassMode {
     Light,
 }
 
-/// Cada cuánto sigue el cristal a lo de detrás (D134).
+/// Tần suất kính bám theo nội dung phía sau (D134).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fluency {
     Saver,
@@ -25,7 +25,7 @@ pub enum Fluency {
     Max,
 }
 
-/// La optimización del desenfoque gaussiano de Direct2D.
+/// Mức tối ưu hóa của bộ làm mờ Gauss trong Direct2D.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlurQuality {
     Fast,
@@ -33,31 +33,31 @@ pub enum BlurQuality {
     Best,
 }
 
-/// Los ajustes de un cristal. Los números son factores o valores de la
-/// `Tuning` (ver [`GlassPrefs::tuning`]), acotados a sus [`Range`].
+/// Các tùy chỉnh của một loại kính. Các con số là hệ số hoặc giá trị của
+/// `Tuning` (xem [`GlassPrefs::tuning`]), được giới hạn trong [`Range`] tương ứng.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GlassPrefs {
     pub mode: GlassMode,
-    /// Factor sobre los dos desenfoques.
+    /// Hệ số nhân lên cả hai độ mờ.
     pub blur: f32,
-    /// Cuánto se ve lo de detrás: 1 menos el tinte mínimo del cristal oscuro.
+    /// Mức độ nhìn xuyên qua nền sau: 1 trừ đi mức phủ màu tối thiểu của kính tối.
     pub see_through: f32,
-    /// Fuerza de la lupa del borde; la nitidez junto al borde la sigue.
+    /// Cường độ thấu kính ở viền; độ nét sát viền tự động theo giá trị này.
     pub lens: f32,
-    /// Factor sobre el brillo del filo y el resplandor.
+    /// Hệ số cho độ sáng cạnh viền và quầng sáng.
     pub rim: f32,
-    /// Separación de los canales en el borde.
+    /// Độ tách kênh màu ở viền.
     pub dispersion: f32,
     pub saturation: f32,
-    /// Factor sobre la sombra.
+    /// Hệ số cho bóng đổ.
     pub shadow: f32,
     pub fluency: Fluency,
     pub blur_quality: BlurQuality,
-    /// Con la mascota dormida, el cristal se congela (O23).
+    /// Khi linh vật ngủ, hiệu ứng kính đóng băng (O23).
     pub freeze_in_rest: bool,
 }
 
-/// Lo que puede valer un ajuste y su paso en el deslizador.
+/// Giá trị hợp lệ của một tùy chỉnh và bước nhảy trên thanh trượt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Range {
     pub min: f32,
@@ -81,7 +81,7 @@ pub const SEE_THROUGH: Range = Range {
     max: 1.0,
     step: 0.02,
 };
-/// Hasta 1,15: con `RIM_FOLD_GUARD` 0,85 la lupa sigue sin doblar el borde.
+/// Tối đa 1.15: với `RIM_FOLD_GUARD` bằng 0.85, kính lúp vẫn không làm gập viền.
 pub const LENS: Range = Range {
     min: 0.0,
     max: 1.15,
@@ -108,14 +108,14 @@ pub const SHADOW: Range = Range {
     step: 0.05,
 };
 
-/// Cuánto más tiñe el cristal claro que el oscuro como mínimo: con el
-/// Líquido de serie da 0,42.
+/// Mức phủ màu tối thiểu của kính sáng cao hơn kính tối bao nhiêu: với Kính
+/// lỏng mặc định sẽ cho ra 0.42.
 const LIGHT_TINT_EXTRA: f32 = 0.22;
 
 impl GlassPrefs {
-    /// Los de serie de un cristal: dibujan lo de antes de los ajustes. El
-    /// Líquido cambia solo de lado (lo pidió el propietario); el Esmerilado
-    /// sigue siempre oscuro. Un estilo sin cristal da los del Líquido.
+    /// Cấu hình mặc định của một loại kính: vẽ ra đúng như trước khi có tùy
+    /// chỉnh. Kính lỏng tự động đổi bên (theo yêu cầu của chủ sở hữu); Kính mờ
+    /// luôn giữ tối. Kiểu không dùng kính trả về mặc định của Kính lỏng.
     pub fn defaults(style: Style) -> GlassPrefs {
         let (t, mode) = match style {
             Style::Frost => (&FROST, GlassMode::Dark),
@@ -136,7 +136,7 @@ impl GlassPrefs {
         }
     }
 
-    /// La `Tuning` que dibujan estos ajustes sobre la de serie `base`.
+    /// Bộ `Tuning` mà các tùy chỉnh này tạo ra dựa trên cấu hình gốc `base`.
     pub fn tuning(&self, base: &Tuning) -> Tuning {
         Tuning {
             frost: (base.frost.0 * self.blur, base.frost.1 * self.blur),
@@ -151,13 +151,13 @@ impl GlassPrefs {
         }
     }
 
-    /// El tinte mínimo hacia blanco del cristal claro.
+    /// Mức phủ màu tối thiểu hướng về trắng của kính sáng.
     pub fn light_tint_min(&self) -> f32 {
         (1.0 - self.see_through + LIGHT_TINT_EXTRA).clamp(0.0, LIGHT_TINT.1)
     }
 
-    /// Cada número dentro de su rango; uno que no es finito vuelve al de
-    /// serie de `style`.
+    /// Giới hạn từng số trong phạm vi hợp lệ; giá trị không hữu hạn sẽ quay về
+    /// mặc định của `style`.
     pub fn clamped(self, style: Style) -> Self {
         let d = Self::defaults(style);
         let fit = |v: f32, r: Range, serie: f32| if v.is_finite() { r.clamp(v) } else { serie };
@@ -173,8 +173,8 @@ impl GlassPrefs {
         }
     }
 
-    /// Lee unos ajustes campo a campo sobre los de serie de `style`: lo que
-    /// no se entiende se queda con el de serie y lo demás se conserva.
+    /// Đọc từng trường tùy chỉnh đè lên cấu hình mặc định của `style`: trường
+    /// nào không đọc được sẽ giữ mặc định, các trường hợp lệ còn lại được bảo toàn.
     pub fn from_value(v: &serde_json::Value, style: Style) -> Self {
         let mut p = Self::defaults(style);
         let Some(o) = v.as_object() else { return p };
@@ -198,8 +198,8 @@ impl GlassPrefs {
     }
 }
 
-/// Lo que enseña un deslizador: el porcentaje sobre el de serie, o sobre
-/// el máximo si el de serie es 0.
+/// Giá trị hiển thị trên thanh trượt: phần trăm so với mặc định, hoặc so với
+/// giá trị tối đa nếu mặc định bằng 0.
 pub fn shown_percent(value: f32, serie: f32, range: Range) -> u32 {
     let of = if serie > 0.0 { serie } else { range.max };
     if of <= 0.0 {
@@ -208,9 +208,9 @@ pub fn shown_percent(value: f32, serie: f32, range: Range) -> u32 {
     (value / of * 100.0).round().max(0.0) as u32
 }
 
-/// Lo mínimo entre dos copias de la pantalla, en ms (D134), según la
-/// fluidez, si el notch está abierto o moviéndose y la frecuencia del
-/// monitor (0 si no se sabe).
+/// Khoảng thời gian tối thiểu giữa hai lần chụp màn hình, tính bằng ms (D134),
+/// tùy theo độ mượt, việc notch đang mở hay di chuyển và tần số quét màn hình
+/// (0 nếu không rõ).
 pub fn pace_ms(f: Fluency, open_or_moving: bool, refresh_hz: u32) -> u32 {
     match (f, open_or_moving) {
         (Fluency::Saver, false) => 100,
@@ -225,7 +225,7 @@ pub fn pace_ms(f: Fluency, open_or_moving: bool, refresh_hz: u32) -> u32 {
     }
 }
 
-/// La sombra con su factor, con un tope para que no ensucie lo de detrás.
+/// Bóng đổ nhân với hệ số, có giới hạn trần để không làm bẩn nền phía sau.
 pub fn shadow_scaled(alpha: f32, factor: f32) -> f32 {
     (alpha * factor).clamp(0.0, 0.6)
 }
@@ -265,7 +265,7 @@ mod tests {
                 && close(t.rim, b.rim)
                 && close(t.glow, b.glow)
                 && close(t.contrast, b.contrast);
-            assert!(ok, "{style:?}: {t:?} frente a {b:?}");
+            assert!(ok, "{style:?}: {t:?} so với {b:?}");
         }
     }
 
@@ -292,7 +292,7 @@ mod tests {
         }
         let l = GlassPrefs::defaults(Style::Liquid);
         assert!(inside(l.lens, LENS) && inside(l.dispersion, DISPERSION));
-        // El Esmerilado no tiene lupa ni arcoíris: empiezan a la izquierda.
+        // Kính mờ không có thấu kính hay cầu vồng: cả hai bắt đầu ở phía trái.
         let f = GlassPrefs::defaults(Style::Frost);
         assert_eq!((f.lens, f.dispersion), (LENS.min, DISPERSION.min));
     }
@@ -305,14 +305,14 @@ mod tests {
             let (mut last, mut d) = (-1.0f32, 0.0f32);
             while d <= th.bevel + 2.0 {
                 let sample = d + rim_offset(d, th.bevel, mag);
-                assert!(sample > last, "alto {h}: la muestra a {d} volvió atrás");
+                assert!(sample > last, "chiều cao {h}: mẫu tại {d} bị lùi lại");
                 last = sample;
                 d += 0.05;
             }
         }
     }
 
-    /// Cada ajuste numérico puesto en su mínimo y en su máximo, de uno en uno.
+    /// Mỗi tùy chỉnh số được đặt ở giá trị nhỏ nhất và lớn nhất, từng cái một.
     fn extremes(style: Style) -> Vec<GlassPrefs> {
         let d = GlassPrefs::defaults(style);
         let mut out = Vec::new();
@@ -334,7 +334,7 @@ mod tests {
         out
     }
 
-    /// El material como lo hace el sombreador: avivado con la saturación.
+    /// Vật liệu đúng như cách shader xử lý: làm rực màu theo độ bão hòa.
     fn material(c: [f32; 3], saturation: f32) -> [f32; 3] {
         let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         c.map(|v| (l + (v - l) * saturation).clamp(0.0, 1.0))
@@ -355,7 +355,7 @@ mod tests {
                 for c in BACKDROPS {
                     let m = material(c, t.saturation);
                     let k = tint_for_contrast(m, white, black, t.tint.0, t.tint.1, t.contrast);
-                    assert!(contrast(mix(m, black, k), white) >= 4.5, "{style:?} {p:?} sobre {c:?}");
+                    assert!(contrast(mix(m, black, k), white) >= 4.5, "{style:?} {p:?} trên {c:?}");
                 }
             }
         }
@@ -372,7 +372,7 @@ mod tests {
                 for c in BACKDROPS {
                     let m = material(c, t.saturation);
                     let k = tint_for_contrast(m, ink, pale, p.light_tint_min(), LIGHT_TINT.1, t.contrast);
-                    assert!(contrast(mix(m, pale, k), ink) >= 4.5, "{style:?} {p:?} sobre {c:?}");
+                    assert!(contrast(mix(m, pale, k), ink) >= 4.5, "{style:?} {p:?} trên {c:?}");
                 }
             }
         }
@@ -388,8 +388,8 @@ mod tests {
         assert_eq!(pace_ms(Fluency::High, true, 60), 16);
         assert_eq!(pace_ms(Fluency::Max, false, 144), 6);
         assert_eq!(pace_ms(Fluency::Max, true, 144), 6);
-        assert_eq!(pace_ms(Fluency::Max, false, 0), 16, "sin saber la frecuencia, 60 Hz");
-        assert_eq!(pace_ms(Fluency::Max, false, 500), 4, "tope de 240 Hz");
+        assert_eq!(pace_ms(Fluency::Max, false, 0), 16, "không rõ tần số quét, mặc định 60 Hz");
+        assert_eq!(pace_ms(Fluency::Max, false, 500), 4, "giới hạn tối đa 240 Hz");
     }
 
     #[test]
@@ -425,7 +425,7 @@ mod tests {
         p.lens = -3.0;
         let c = p.clamped(Style::Liquid);
         assert_eq!(c.blur, BLUR.max);
-        assert_eq!(c.rim, 1.0, "lo que no es un número vuelve al de serie");
+        assert_eq!(c.rim, 1.0, "giá trị không phải số sẽ quay về mặc định");
         assert_eq!(c.lens, LENS.min);
     }
 
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(p.blur, d.blur);
         assert_eq!(p.mode, d.mode);
         assert_eq!(p.fluency, Fluency::High);
-        // Algo que ni es un objeto: los de serie.
+        // Dữ liệu đầu vào thậm chí không phải object: dùng mặc định.
         assert_eq!(
             GlassPrefs::from_value(&serde_json::json!(7), Style::Frost),
             GlassPrefs::defaults(Style::Frost)

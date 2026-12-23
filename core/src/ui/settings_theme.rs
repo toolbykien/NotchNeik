@@ -1,35 +1,35 @@
-//! Los colores de la ventana de Configuración en modo claro y oscuro: los
-//! de la Configuración de Rusty Files (`theme.rs`, clásico, D145), que son
-//! los de Fluent en Windows 11. El énfasis es el suyo sin el color de
-//! Windows (`#60CDFF` en oscuro, `#005FB8` en claro).
+//! Bảng màu của cửa sổ Cài đặt ở chế độ sáng và tối: giống Cài đặt của
+//! Rusty Files (`theme.rs`, classic, D145), tức bộ màu Fluent trên Windows 11.
+//! Màu nhấn mặc định khi không có màu Windows (`#60CDFF` ở chế độ tối,
+//! `#005FB8` ở chế độ sáng).
 
 use crate::geom::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SettingsColors {
-    /// Fondo de la ventana (la columna de navegación y el panel).
+    /// Nền cửa sổ (cột điều hướng và bảng nội dung).
     pub window: Color,
-    /// Fondo de la columna izquierda (el mismo que la ventana).
+    /// Nền cột bên trái (giống nền cửa sổ).
     pub sidebar: Color,
-    /// Fondo de las tarjetas.
+    /// Nền các thẻ.
     pub card: Color,
-    /// Borde de las tarjetas, los botones y las listas.
+    /// Viền của các thẻ, nút và danh sách.
     pub border: Color,
     pub text: Color,
-    /// Texto secundario: explicaciones, notas, "Activado".
+    /// Chữ phụ: giải thích, ghi chú, "Đang bật".
     pub text2: Color,
     pub separator: Color,
-    /// Resaltado bajo el puntero (filas, botones) y fondo de los botones.
+    /// Nền nổi bật khi di chuột qua (hàng, nút) và nền các nút.
     pub hover: Color,
-    /// El color de énfasis: la sección elegida, el interruptor encendido.
+    /// Màu nhấn: mục đang chọn, công tắc khi bật.
     pub selected: Color,
-    /// Lo que va encima del énfasis (la bola del interruptor encendido).
+    /// Thành phần nằm trên màu nhấn (nút tròn của công tắc khi bật).
     pub accent_text: Color,
-    /// Interruptor encendido.
+    /// Công tắc đang bật.
     pub on: Color,
-    /// El borde y la bola del interruptor apagado; la pista del deslizador.
+    /// Viền và nút tròn của công tắc khi tắt; rãnh thanh trượt.
     pub off: Color,
-    /// El fondo de las listas que se despliegan.
+    /// Nền của danh sách thả xuống.
     pub segment: Color,
 }
 
@@ -73,7 +73,7 @@ pub fn colors(dark: bool) -> &'static SettingsColors {
     }
 }
 
-/// La razón de contraste WCAG entre `fg` (con su alfa, sobre `bg`) y `bg`.
+/// Tỉ lệ tương phản WCAG giữa `fg` (với alpha của nó trên `bg`) và `bg`.
 pub fn contrast(fg: Color, bg: Color) -> f32 {
     let mix = |f: f32, b: f32| f * fg.a + b * (1.0 - fg.a);
     let lin = |c: f32| {
@@ -96,10 +96,10 @@ mod tests {
     #[test]
     fn secondary_text_reads_in_both_modes() {
         for c in [LIGHT, DARK] {
-            assert!(contrast(c.text2, c.card) >= 4.5, "{:?} sobre la tarjeta", c.text2);
-            assert!(contrast(c.text2, c.window) >= 4.5, "{:?} sobre la ventana", c.text2);
+            assert!(contrast(c.text2, c.card) >= 4.5, "{:?} trên nền thẻ", c.text2);
+            assert!(contrast(c.text2, c.window) >= 4.5, "{:?} trên nền cửa sổ", c.text2);
             assert!(contrast(c.text, c.card) >= 7.0);
-            assert!(contrast(c.accent_text, c.on) >= 4.5, "la bola sobre el énfasis");
+            assert!(contrast(c.accent_text, c.on) >= 4.5, "nút tròn trên nền nhấn");
         }
     }
 

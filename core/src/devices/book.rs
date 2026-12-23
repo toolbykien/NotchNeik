@@ -1,6 +1,6 @@
-//! El libro de dispositivos: la última lectura de cada fuente por
-//! dispositivo, y lo que se enseña de cada uno (spec 5.2): la de más
-//! prioridad despierta y con batería; si no, la dormida con batería.
+//! Sổ thiết bị: lưu giá trị đọc gần nhất từ mỗi nguồn cho từng thiết bị và
+//! quyết định thông tin hiển thị (spec 5.2): ưu tiên nguồn đang thức có pin có
+//! độ ưu tiên cao nhất; nếu không có thì chọn nguồn đang ngủ có pin.
 
 use super::{Device, DeviceId, DeviceReading, Source};
 use std::collections::BTreeMap;
@@ -11,13 +11,13 @@ pub struct DeviceBook {
 }
 
 impl DeviceBook {
-    /// true si cambió lo que se enseña (nombre, %, carga, dormido).
+    /// `true` nếu thông tin hiển thị thay đổi (tên, %, trạng thái sạc, đang ngủ).
     pub fn upsert(&mut self, mut r: DeviceReading, now_s: f64) -> bool {
         let before = self.get(&r.id).map(|d| shown(&d));
         let sources = self.entries.entry(r.id.clone()).or_default();
         let mut seen = now_s;
         if r.battery.is_none() {
-            // Sin contestar: se conserva el último valor de esa fuente.
+            // Không phản hồi: giữ lại giá trị gần nhất của nguồn đó.
             if let Some((old, old_seen)) = sources.get(&r.source) {
                 if old.battery.is_some() {
                     r.battery = old.battery;
@@ -29,7 +29,7 @@ impl DeviceBook {
         before != self.get(&r.id).map(|d| shown(&d))
     }
 
-    /// Quita la lectura de esa fuente; el dispositivo se va si no le quedan.
+    /// Xóa dữ liệu đọc của nguồn đó; thiết bị bị xóa nếu không còn nguồn nào.
     pub fn gone(&mut self, id: &DeviceId, source: Source) -> bool {
         let Some(sources) = self.entries.get_mut(id) else {
             return false;
@@ -43,7 +43,7 @@ impl DeviceBook {
 
     pub fn get(&self, id: &DeviceId) -> Option<Device> {
         let sources = self.entries.get(id)?;
-        // BTreeMap por Source: el orden es la prioridad.
+        // BTreeMap theo Source: thứ tự chính là mức độ ưu tiên.
         let (best, seen_s) = sources
             .values()
             .find(|(r, _)| r.battery.is_some() && !r.asleep)
@@ -66,7 +66,7 @@ impl DeviceBook {
         })
     }
 
-    /// Los no ocultos, de menos a más batería; sin batería conocida, al final.
+    /// Các thiết bị không bị ẩn, xếp từ pin thấp đến cao; chưa rõ pin ở cuối.
     pub fn visible(&self, hidden: &[String]) -> Vec<Device> {
         let mut v: Vec<Device> = self
             .entries
@@ -78,7 +78,7 @@ impl DeviceBook {
         v
     }
 
-    /// Los `max` primeros de `visible` y cuántos sobran ("+N").
+    /// Lấy `max` thiết bị đầu tiên từ `visible` và số lượng còn dư ("+N").
     pub fn bar(&self, hidden: &[String], max: usize) -> (Vec<Device>, usize) {
         let mut v = self.visible(hidden);
         let rest = v.len().saturating_sub(max);
@@ -86,12 +86,12 @@ impl DeviceBook {
         (v, rest)
     }
 
-    /// Olvida todo (al apagar la función).
+    /// Xóa toàn bộ trạng thái (khi tắt tính năng).
     pub fn clear(&mut self) {
         self.entries.clear();
     }
 
-    /// Todos, también los ocultos, por nombre (para la lista de Ajustes).
+    /// Tất cả thiết bị, gồm cả thiết bị ẩn, xếp theo tên (cho danh sách Cài đặt).
     pub fn all(&self) -> Vec<Device> {
         let mut v: Vec<Device> = self.entries.keys().filter_map(|id| self.get(id)).collect();
         v.sort_by_key(|a| a.name.to_lowercase());
@@ -99,7 +99,7 @@ impl DeviceBook {
     }
 }
 
-/// Lo que se ve de un dispositivo: cambia si cambia esto, no la hora.
+/// Phần thông tin hiển thị của thiết bị: chỉ đổi khi các trường này đổi, không theo thời gian.
 fn shown(d: &Device) -> (String, super::DeviceKind, Option<super::Battery>, bool) {
     (d.name.clone(), d.kind, d.battery, d.asleep)
 }

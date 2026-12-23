@@ -1,7 +1,7 @@
-//! El planificador (spec del planificador, 6.2): el notch crece hasta
-//! 760×460 dp (`Mode::Planner`) con el mes, el día elegido, "No date" y el
-//! editor de una tarea. Se abre desde la página To-do y conserva el teclado
-//! mientras está abierto (D63). La disposición está en `core::planner_layout`.
+//! Trình lập kế hoạch (đặc tả trình lập kế hoạch, 6.2): notch mở rộng lên
+//! 760×460 dp (`Mode::Planner`) với tháng, ngày đã chọn, "No date" và
+//! trình chỉnh sửa một công việc. Mở từ trang To-do và giữ bàn phím
+//! khi đang mở (D63). Bố cục nằm trong `core::planner_layout`.
 
 use crate::commands::{Command, TodoCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -21,7 +21,7 @@ use notchneik_core::todo::{
     ListColor, Repeat, Task, MAX_LISTS, MAX_LIST_NAME, MAX_NOTE, MAX_OPEN, MAX_TITLE,
 };
 
-// Textos de la interfaz (en español, D111).
+// Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111).
 const TODAY: Text = Text::new("Hoy", "Today", "Hôm nay");
 const NO_DATE: Text = Text::new("Sin fecha", "No date", "Chưa có ngày");
 const NOTHING_ON_DAY: Text = Text::new("Nada este día", "Nothing on this day", "Không có việc ngày này");
@@ -49,7 +49,7 @@ const HINT: Text = Text::new(
 const DELETE: Text = Text::new("Eliminar", "Delete", "Xóa");
 const SAVE: Text = Text::new("Guardar", "Save", "Lưu");
 const COMPLETE: Text = Text::new("Completar", "Complete", "Hoàn thành");
-// El botón que cierra el editor de una lista (no marca nada como hecho).
+// Nút đóng trình chỉnh sửa danh sách (không đánh dấu hoàn thành gì cả).
 const LIST_DONE: Text = Text::new("Listo", "Done", "Xong");
 const REOPEN: Text = Text::new("Reabrir", "Reopen", "Mở lại");
 const NO_TIME: &str = "—";
@@ -64,22 +64,22 @@ const NOTHING_THIS_WEEK: Text = Text::new(
     "Nothing in the next 7 days",
     "Không có việc trong 7 ngày tới",
 );
-/// Opacidad del punto de una ocurrencia futura.
+/// Độ mờ của chấm đánh dấu một lần lặp trong tương lai.
 const GHOST_ALPHA: f32 = 0.45;
-/// Arrastrar: relleno del día de destino y ancho de la fila fantasma.
+/// Kéo thả: màu nền của ngày đích và chiều rộng của hàng bóng mờ.
 const DROP_ALPHA: f32 = 0.25;
 const GHOST_W: f32 = 220.0;
-/// El nombre de una lista nueva.
+/// Tên của một danh sách mới.
 const NEW_LIST: Text = Text::new("Nueva lista", "New list", "Danh sách mới");
 
-/// Selectores, menús y editor de lista (D72).
+/// Bộ chọn, menu và trình chỉnh sửa danh sách (D72).
 const CHIP_SIZE: f32 = 12.5;
 const CHIP_RADIUS: f32 = 8.0;
 const MENU_RADIUS: f32 = 10.0;
-/// Fondo opaco de los menús (Obsidian Slate).
+/// Nền đục của các menu (Obsidian Slate).
 const MENU_BG: Color = Color::rgba(0.07, 0.09, 0.14, 0.98);
 
-/// Tamaños de letra y del punto de cada día.
+/// Cỡ chữ và kích thước chấm của mỗi ngày.
 const TITLE_SIZE: f32 = 15.0;
 const DAY_SIZE: f32 = 12.0;
 const ROW_SIZE: f32 = 13.0;
@@ -89,47 +89,47 @@ const VALUE_SIZE: f32 = 13.0;
 const HINT_SIZE: f32 = 9.5;
 const ARROW_ICON: f32 = 14.0;
 const DOT: f32 = 5.0;
-/// El punto va a esta distancia del borde inferior de la celda.
+/// Chấm nằm cách cạnh dưới của ô khoảng cách này.
 const DOT_FROM_BOTTOM: f32 = 9.0;
 const CELL_RADIUS: f32 = 8.0;
 
-/// Lo que el planificador recuerda mientras está abierto.
+/// Trạng thái mà trình lập kế hoạch ghi nhớ khi đang mở.
 #[derive(Debug, Default)]
 pub struct PlannerUi {
-    /// El mes que muestra el calendario.
+    /// Tháng đang hiển thị trên lịch.
     pub year: i32,
     pub month: u8,
-    /// El día elegido.
+    /// Ngày đang được chọn.
     pub selected: Date,
-    /// Lo que se escribe en "Add to …" y en "Add without a date…".
+    /// Nội dung đang nhập trong "Add to …" và "Add without a date…".
     pub day_buf: String,
     pub nodate_buf: String,
-    /// Primera fila visible de cada lista.
+    /// Hàng đầu tiên hiển thị của mỗi danh sách.
     pub day_scroll: usize,
     pub nodate_scroll: usize,
-    /// La tarea abierta en el editor, y la que cargó sus campos.
+    /// Công việc đang mở trong trình chỉnh sửa và công việc đã nạp trường.
     pub editing: Option<u64>,
     pub loaded: Option<u64>,
-    /// Lo que dicen los campos del editor.
+    /// Nội dung hiện tại của các trường trong trình chỉnh sửa.
     pub title_buf: String,
     pub note_buf: String,
-    /// La vista de la columna derecha, y lo desplazada que está la agenda.
+    /// Chế độ xem của cột bên phải và mức cuộn của lịch trình.
     pub view: PlannerView,
     pub agenda_scroll: usize,
-    /// La fila que se está arrastrando (D74).
+    /// Hàng đang được kéo (D74).
     pub drag: Option<Drag>,
-    /// El menú desplegable abierto en el editor, si hay.
+    /// Menu thả xuống đang mở trong trình chỉnh sửa, nếu có.
     pub menu: Option<Menu>,
-    /// La lista que se está editando (nombre y color), y su nombre.
+    /// Danh sách đang được chỉnh sửa (tên và màu) và tên của nó.
     pub list_edit: Option<u32>,
     pub list_name_buf: String,
-    /// Las marcas del calendario por (revisión del almacén, primer día,
-    /// días, hoy): recorren todas las tareas y su historial (O25).
+    /// Các dấu mốc của lịch theo (phiên bản kho lưu trữ, ngày đầu tiên,
+    /// số ngày, hôm nay): duyệt qua tất cả công việc và lịch sử của chúng (O25).
     pub marks: Memo<(u64, Date, usize, Date), Vec<DayMark>>,
 }
 
-/// Lo que muestra la columna derecha sin el editor: el día elegido (con "No
-/// date") o "Next 7 days" (D73).
+/// Nội dung cột bên phải hiển thị khi không mở trình chỉnh sửa: ngày đã chọn (kèm "No
+/// date") hoặc "Next 7 days" (D73).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlannerView {
     #[default]
@@ -137,7 +137,7 @@ pub enum PlannerView {
     Week,
 }
 
-/// Una fila arrastrada: su tarea, su título y el color de su lista (D74).
+/// Một hàng đang kéo: công việc, tiêu đề và màu danh sách của nó (D74).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drag {
     pub id: u64,
@@ -145,7 +145,7 @@ pub struct Drag {
     pub color: ListColor,
 }
 
-/// Los menús desplegables del editor (D72).
+/// Các menu thả xuống của trình chỉnh sửa (D72).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
     List,
@@ -153,8 +153,8 @@ pub enum Menu {
 }
 
 impl PlannerUi {
-    /// Al abrir: el día de la tarea si lo tiene, si no hoy, y su mes; con
-    /// una tarea, su editor.
+    /// Khi mở: ngày của công việc nếu có, nếu không thì hôm nay, và tháng của nó; nếu có
+    /// một công việc thì mở trình chỉnh sửa của nó.
     pub fn open_at(today: Date, task: Option<&Task>) -> PlannerUi {
         let mut p = PlannerUi::default();
         p.select(task.and_then(|t| t.date).unwrap_or(today));
@@ -162,7 +162,7 @@ impl PlannerUi {
         p
     }
 
-    /// Elige `day` y muestra su mes.
+    /// Chọn `day` và hiển thị tháng của nó.
     fn select(&mut self, day: Date) {
         self.selected = day;
         self.year = day.year;
@@ -177,13 +177,13 @@ impl PlannerUi {
     }
 }
 
-/// Dibuja el planificador sobre `body` y atiende su entrada.
+/// Vẽ trình lập kế hoạch lên `body` và xử lý đầu vào của nó.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let l = layout(body.w, body.h);
     let today = Date::of(&st.local);
     let mut cmds = Vec::new();
 
-    // Resplandores ambientales Aurora sutiles dentro del planificador.
+    // Ánh sáng nền Aurora tinh tế bên trong trình lập kế hoạch.
     ui.c.clip(body);
     ui.c.fill_circle_glow(
         Point::new(body.x + 110.0, body.y + 40.0),
@@ -197,7 +197,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     );
     ui.c.unclip();
 
-    // Tarjeta de cristal sutil detrás del calendario izquierdo.
+    // Thẻ kính tinh tế phía sau lịch bên trái.
     let cal_card = Rect::new(
         body.x + l.grid.x - 10.0,
         body.y + l.weekdays.y - 6.0,
@@ -212,7 +212,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let top = Point::new(body.x + l.divider_x, body.y + 50.0);
     ui.c.line(top, Point::new(top.x, body.bottom() - 28.0), Color::white(0.08), 1.0);
 
-    // A la derecha, el editor si hay una tarea abierta (y existe); si no, las listas.
+    // Ở bên phải, mở trình chỉnh sửa nếu có công việc đang mở (và còn tồn tại); nếu không thì hiển thị các danh sách.
     match st.ui.planner.editing.filter(|id| st.store.todo.task(*id).is_some()) {
         Some(id) => {
             let er = editor_rects(&l, body.h);
@@ -231,7 +231,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     st.cmds.extend(cmds);
 }
 
-/// El día elegido con su lista y su campo, y "No date" con los suyos.
+/// Ngày đã chọn cùng danh sách và ô nhập của nó, và "No date" cùng phần của nó.
 fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let p = &mut st.ui.planner;
@@ -270,7 +270,7 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
     let w = weekday_name(p.selected);
     let placeholder = notchneik_core::tf!("Añadir el {w}…", "Add on {w}…", "Thêm vào {w}…");
     let field = ui.text_field(wid("planner.day.add"), at(l.day_add), &mut p.day_buf, &placeholder, MAX_TITLE);
-    // Con 200 abiertas el campo conserva lo escrito (D72).
+    // Khi đủ 200 việc đang mở, ô nhập vẫn giữ lại nội dung đã gõ (D72).
     if field.submitted && !full {
         let title = std::mem::take(&mut p.day_buf);
         cmds.push(Command::Todo(TodoCmd::Add {
@@ -313,7 +313,7 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
         let title = std::mem::take(&mut p.nodate_buf);
         cmds.push(Command::Todo(TodoCmd::Add { title, date: None }));
     }
-    // Mientras se arrastra, soltar sobre un título no abre el editor (D74).
+    // Trong khi kéo, thả lên tiêu đề không mở trình chỉnh sửa (D74).
     if p.drag.is_none() {
         if let Some(id) = day.opened.or(nodate.opened) {
             p.editing = Some(id);
@@ -322,7 +322,7 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
     }
 }
 
-/// Rectángulos agrupados del editor de tareas en la columna derecha.
+/// Các hình chữ nhật được nhóm của trình chỉnh sửa công việc ở cột bên phải.
 struct EditorRects {
     back: Rect,
     title_card: Rect,
@@ -453,7 +453,7 @@ fn editor_rects(l: &PlannerLayout, body_h: f32) -> EditorRects {
     }
 }
 
-/// El editor de la tarea `id` organizado en tarjetas limpias de cristal.
+/// Trình chỉnh sửa công việc `id` được tổ chức thành các thẻ kính gọn gàng.
 fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Date, id: u64, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let p = &mut st.ui.planner;
@@ -492,7 +492,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
         return;
     }
 
-    // 1. Tarjeta de título con barra de acento del color de la lista.
+    // 1. Thẻ tiêu đề có thanh nhấn màu của danh sách.
     let tc = at(e.title_card);
     draw_card(ui, tc, 0.045, 0.10);
     ui.c.fill_rrect(Rect::new(tc.x + 8.0, tc.center().y - 9.0, 3.0, 18.0), 1.5, color);
@@ -507,7 +507,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
         cmds.push(edit(TodoCmd::SetTitle(id, p.title_buf.clone())));
     }
 
-    // 2. Tarjeta de horario (Día y Hora).
+    // 2. Thẻ lịch trình (Ngày và Giờ).
     let sc = at(e.sched_card);
     draw_card(ui, sc, 0.035, 0.08);
     ui.c.text(&DAY, at(e.day_label), &label);
@@ -558,7 +558,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
         cmds.push(edit(TodoCmd::SetTime(id, None)));
     }
 
-    // 3. Tarjeta de organización (Lista y Repetir, selectores a todo el ancho).
+    // 3. Thẻ sắp xếp (Danh sách và Lặp lại, bộ chọn rộng toàn phần).
     let oc = at(e.org_card);
     draw_card(ui, oc, 0.035, 0.08);
     ui.c.text(&LIST, at(e.list_label), &label);
@@ -579,7 +579,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
         p.list_edit = None;
     }
 
-    // 4. Tarjeta de nota a todo el ancho.
+    // 4. Thẻ ghi chú rộng toàn phần.
     draw_card(ui, at(e.note_card), 0.035, 0.08);
     ui.c.text(
         &NOTE,
@@ -591,7 +591,7 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
         cmds.push(edit(TodoCmd::SetNote(id, p.note_buf.clone())));
     }
 
-    // 5. Pie de acciones: Eliminar | Completar (verde) / Reabrir | Guardar.
+    // 5. Chân trang hành động: Xóa | Hoàn thành (xanh lá) / Mở lại | Lưu.
     let delete = PillStyle::UtilityAccent(palette::RED);
     if ui.pill(wid("planner.edit.delete"), at(e.delete), &DELETE, None, delete).clicked {
         cmds.push(edit(TodoCmd::Delete(id)));
@@ -637,12 +637,12 @@ fn editor(ui: &mut Ui, st: &mut AppState, e: &EditorRects, body: Rect, today: Da
     }
 }
 
-/// Una opción de un menú: su texto, el color de su punto si lo lleva y si
-/// se puede elegir.
+/// Một tùy chọn trong menu: văn bản, màu chấm nếu có và liệu
+/// có thể chọn hay không.
 type MenuItem<'a> = (&'a str, Option<Color>, bool);
 
-/// Un selector del editor: fondo de campo, un punto de color si lo hay y su
-/// texto. Devuelve si se pulsó.
+/// Một bộ chọn của trình chỉnh sửa: nền trường, chấm màu nếu có và
+/// văn bản của nó. Trả về việc có được nhấn hay không.
 fn chip(ui: &mut Ui, id: WidgetId, r: Rect, dot: Option<Color>, text: &str) -> bool {
     let resp = ui.button(id, r);
     let bg = if resp.hovered { palette::SURFACE_HOVER } else { palette::SURFACE };
@@ -668,9 +668,9 @@ fn chip(ui: &mut Ui, id: WidgetId, r: Rect, dot: Option<Color>, text: &str) -> b
     resp.clicked
 }
 
-/// Lo que va encima de todo con el editor abierto (D72): el menú de lista o
-/// de repetición, o el editor de lista. Se dibuja al final para quedar
-/// encima y registra antes un fondo que se traga los clics de debajo.
+/// Thành phần nằm trên cùng khi trình chỉnh sửa đang mở (D72): menu danh sách hoặc
+/// lặp lại, hoặc trình chỉnh sửa danh sách. Vẽ sau cùng để nằm lên
+/// trên và đăng ký trước một nền chặn các cú nhấp bên dưới.
 fn overlays(ui: &mut Ui, st: &mut AppState, e: &EditorRects, l: &PlannerLayout, body: Rect, id: u64, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let todo = &st.store.todo;
@@ -679,7 +679,7 @@ fn overlays(ui: &mut Ui, st: &mut AppState, e: &EditorRects, l: &PlannerLayout, 
         return;
     };
     if let Some(menu) = p.menu {
-        // Un clic fuera de las opciones cierra el menú.
+        // Nhấp ra ngoài các tùy chọn sẽ đóng menu.
         if ui.interact(wid("planner.menu.backdrop"), body, CursorKind::Arrow).clicked {
             p.menu = None;
             return;
@@ -761,7 +761,7 @@ fn overlays(ui: &mut Ui, st: &mut AppState, e: &EditorRects, l: &PlannerLayout, 
     };
     let le = list_editor(e.list_value, l.w - 24.0, body.h);
     let panel = at(le.panel);
-    // El panel se traga los clics para que no lleguen a la nota de debajo.
+    // Bảng này chặn các cú nhấp để không truyền xuống phần ghi chú bên dưới.
     ui.interact(wid("planner.listedit.panel"), panel, CursorKind::Arrow);
     ui.c.fill_rrect(panel, MENU_RADIUS, MENU_BG);
     ui.c.stroke_rrect(panel, MENU_RADIUS, Color::white(0.12), 1.0);
@@ -810,9 +810,9 @@ fn overlays(ui: &mut Ui, st: &mut AppState, e: &EditorRects, l: &PlannerLayout, 
     }
 }
 
-/// "Next 7 days" (D73): la columna derecha es una agenda de hoy (con sus
-/// atrasadas) a dentro de 6 días, con un encabezado por día y sin los días
-/// vacíos; la rueda la desplaza de elemento en elemento.
+/// "Next 7 days" (D73): cột bên phải là lịch trình từ hôm nay (kèm các việc
+/// quá hạn) đến 6 ngày tới, có tiêu đề theo từng ngày và bỏ qua ngày
+/// trống; con lăn cuộn từng mục một.
 fn week(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let r = l.agenda.offset(body.x, body.y);
     let days = st.store.todo.agenda(today, 7);
@@ -822,13 +822,13 @@ fn week(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Da
         ui.c.text(&NOTHING_THIS_WEEK, r, &empty);
         return;
     }
-    // Una lista plana: el encabezado de cada día y sus filas.
+    // Một danh sách phẳng: tiêu đề của từng ngày và các hàng của nó.
     let items: Vec<(Date, Option<&DayEntry>)> = days
         .iter()
         .flat_map(|(d, entries)| std::iter::once((*d, None)).chain(entries.iter().map(move |e| (*d, Some(e)))))
         .collect();
     let height = |item: &(Date, Option<&DayEntry>)| if item.1.is_some() { ROW_H } else { AGENDA_HEADER_H };
-    // El desplazamiento más grande deja el último elemento a la vista.
+    // Mức cuộn lớn nhất giữ lại mục cuối cùng trong tầm nhìn.
     let mut max_scroll = items.len();
     let mut tail = 0.0;
     while max_scroll > 0 && tail + height(&items[max_scroll - 1]) <= r.h {
@@ -872,18 +872,18 @@ fn week(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Da
     }
 }
 
-/// Lo que pasó en una lista este frame: el título que se pulsó y la fila que
-/// empezó a arrastrarse.
+/// Những gì đã xảy ra trong một danh sách ở khung hình này: tiêu đề được nhấn và hàng
+/// bắt đầu được kéo.
 #[derive(Debug, Default)]
 struct ListResp {
     opened: Option<u64>,
     drag: Option<Drag>,
 }
 
-/// La fila de `e` empieza a arrastrarse si el puntero ya se movió bastante
-/// con el botón pulsado sobre su título (D74). Solo las abiertas y las
-/// atrasadas: una proyectada movería la tarea real y una hecha no cambia
-/// nada que se vea (D77).
+/// Hàng của `e` bắt đầu được kéo nếu con trỏ đã di chuyển đủ xa
+/// khi đang nhấn giữ trên tiêu đề của nó (D74). Chỉ áp dụng cho việc đang mở và
+/// quá hạn: việc dự kiến sẽ làm dịch công việc thật, còn việc đã xong thì không thay đổi
+/// gì hiển thị (D77).
 fn drag_start(e: &DayEntry, resp: &RowResp) -> Option<Drag> {
     if !matches!(e.state, EntryState::Open | EntryState::Overdue(_)) {
         return None;
@@ -897,9 +897,9 @@ fn drag_start(e: &DayEntry, resp: &RowResp) -> Option<Drag> {
     })
 }
 
-/// La fila que se arrastra (D74): resalta el destino bajo el puntero, dibuja
-/// la fila fantasma y, al soltar el botón, mueve la tarea a ese día o a "No
-/// date". Soltar fuera de un destino solo termina el arrastre.
+/// Hàng đang được kéo (D74): làm nổi bật đích bên dưới con trỏ, vẽ
+/// hàng bóng mờ và khi thả nút chuột sẽ chuyển công việc sang ngày đó hoặc sang "No
+/// date". Thả ngoài đích chỉ kết thúc thao tác kéo.
 fn drag_layer(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, cmds: &mut Vec<Command>) {
     let p = &mut st.ui.planner;
     let Some(drag) = p.drag.as_ref() else {
@@ -918,7 +918,7 @@ fn drag_layer(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, cmd
         p.drag = None;
         return;
     }
-    // El botón se soltó sin avisar (la captura se perdió): se cancela.
+    // Nút chuột được thả ra mà không báo trước (mất capture): hủy bỏ.
     let (true, Some(m)) = (ui.input.down, ui.input.mouse) else {
         p.drag = None;
         return;
@@ -947,7 +947,7 @@ fn drag_layer(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, cmd
     ui.request_anim();
 }
 
-/// El mes con ‹ ›, "Today", selector segmentado de vista y el botón de cerrar (⤡).
+/// Tháng với ‹ ›, "Today", bộ chọn chế độ xem phân đoạn và nút đóng (⤡).
 fn top_bar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let p = &mut st.ui.planner;
@@ -989,7 +989,7 @@ fn top_bar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today:
             cmds.push(Command::Todo(TodoCmd::SetDate(id, Some(today))));
         }
     }
-    // Selector de vista segmentado con cápsula Aurora.
+    // Bộ chọn chế độ xem phân đoạn dạng viên nang Aurora.
     let seg_r = Rect::new(
         body.x + l.view_month.x - 3.0,
         body.y + l.view_month.y - 3.0,
@@ -1039,9 +1039,9 @@ fn top_bar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today:
     }
 }
 
-/// La cuadrícula del mes: hoy en cian, el elegido con gradiente Aurora, los
-/// días de otros meses atenuados y un punto luminoso en los días con tareas.
-/// Con el editor abierto, un clic en un día se lo pone a la tarea.
+/// Lưới tháng: hôm nay màu lục lam, ngày đang chọn dùng dải màu Aurora, các
+/// ngày của tháng khác làm mờ và có chấm sáng ở những ngày có công việc.
+/// Khi trình chỉnh sửa đang mở, nhấp vào một ngày sẽ gán ngày đó cho công việc.
 fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     for (c, name) in WEEKDAYS.iter().enumerate() {
@@ -1118,8 +1118,8 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
             number,
             &TextStyle::new(DAY_SIZE).weight(weight).color(color).center(),
         );
-        // El de una tarea abierta; si no, el atenuado de una ocurrencia
-        // futura (D69); si no, el apagado de un día con algo hecho.
+        // Chấm của công việc đang mở; nếu không thì chấm mờ của một lần lặp
+        // trong tương lai (D69); nếu không thì chấm tối của ngày có việc đã hoàn thành.
         let dot = match (mark.dot, mark.ghost) {
             (Some(c), _) => Some((c.color(), true)),
             (None, Some(g)) => Some((g.color().mul_alpha(GHOST_ALPHA), false)),
@@ -1140,7 +1140,7 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
     if let Some(day) = picked {
         p.select(day);
         p.day_scroll = 0;
-        // Elegir un día vuelve a la vista Mes, con su lista (D73).
+        // Chọn một ngày sẽ quay lại chế độ xem Tháng cùng danh sách của nó (D73).
         p.view = PlannerView::Month;
         if let Some(id) = p.editing {
             cmds.push(Command::Todo(TodoCmd::SetDate(id, Some(day))));
@@ -1148,10 +1148,9 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
     }
 }
 
-/// Las filas de una lista que caben en `r`, con la rueda si no caben todas.
-/// `days` es (hoy, el día de la lista), para las fechas y para deshacer lo
-/// hecho ese día. Devuelve el título que se pulsó y la fila que empieza a
-/// arrastrarse.
+/// Các hàng của một danh sách vừa trong `r`, dùng con lăn nếu không vừa hết.
+/// `days` là (hôm nay, ngày của danh sách), dùng cho ngày tháng và hoàn tác việc
+/// đã làm ngày đó. Trả về tiêu đề đã nhấn và hàng bắt đầu được kéo.
 fn list(
     ui: &mut Ui,
     key: &str,

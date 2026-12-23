@@ -1,40 +1,40 @@
-//! Disposición de la página Música (sección 5.6 del diseño): dónde van la
-//! carátula, los textos, la barra y los botones, en dp y relativo al cuerpo
-//! del notch; y el formato de los tiempos.
+//! Bố cục của trang Âm nhạc (mục 5.6 của thiết kế): vị trí ảnh bìa,
+//! văn bản, thanh tiến trình và các nút, tính bằng dp tương đối theo phần
+//! thân notch; cùng định dạng thời gian.
 
 use crate::geom::{Point, Rect};
 use crate::timeline::Timeline;
 
-/// Lado de la carátula.
+/// Kích thước cạnh ảnh bìa.
 pub const ART: f32 = 62.0;
-/// Alto de los botones (píldoras de 22 como las del Pomodoro) y lado de los
-/// redondos (letras, altavoz).
+/// Chiều cao các nút (dạng viên thuốc 22 như của Pomodoro) và cạnh các nút
+/// tròn (lời bài hát, loa).
 pub const BTN: f32 = 22.0;
-/// Ancho de la píldora de reproducir y de las de anterior y siguiente.
+/// Chiều rộng viên thuốc phát/tạm dừng và các nút trước/tiếp.
 pub const PLAY_W: f32 = 44.0;
 pub const SKIP_W: f32 = 28.0;
-/// Hueco entre botones vecinos (el de las píldoras del Pomodoro).
+/// Khoảng cách giữa các nút liền kề (giống các viên thuốc Pomodoro).
 pub const BTN_GAP: f32 = 8.0;
-/// Centro vertical de la fila de controles: termina en y = 120, antes de la
-/// zona de los puntos de página (y = 121, D132).
+/// Tâm dọc của hàng điều khiển: kết thúc tại y = 120, trước vùng chấm trang
+/// (y = 121, D132).
 const BTN_Y: f32 = 109.0;
-/// Centro vertical de la barra de progreso y de sus tiempos.
+/// Tâm dọc của thanh tiến trình và nhãn thời gian.
 const BAR_Y: f32 = 87.0;
-/// Ancho del deslizador de volumen que aparece junto al altavoz.
+/// Chiều rộng thanh trượt âm lượng xuất hiện cạnh biểu tượng loa.
 pub const VOLUME_W: f32 = 72.0;
-/// Ancho de la miniatura de un vídeo (su alto es [`ART`]) y donde empiezan
-/// sus textos.
+/// Chiều rộng ảnh thu nhỏ video (chiều cao là [`ART`]) và vị trí bắt đầu
+/// phần chữ của video.
 pub const VIDEO_ART_W: f32 = 110.0;
 pub const VIDEO_TEXT_X: f32 = 144.0;
-/// Segundos que saltan −10 y +10.
+/// Số giây tua nhanh −10 và +10.
 pub const SKIP_S: f64 = 10.0;
-/// Margen derecho del tiempo restante.
+/// Lề phải của thời gian còn lại.
 const RIGHT_MARGIN: f32 = 25.0;
-/// En modo Letras, el separador vertical y donde empieza la columna de letra.
+/// Ở chế độ Lời bài hát, đường phân cách dọc và vị trí bắt đầu cột lời.
 pub const LYRICS_SPLIT_X: f32 = 252.0;
 pub const LYRICS_COLUMN: Rect = Rect::new(264.0, 16.0, 234.0, 108.0);
 
-/// Rectángulos de la página, relativos al cuerpo (origen en su esquina).
+/// Các hình chữ nhật của trang, tương đối theo phần thân (gốc ở góc trên trái).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub art: Rect,
@@ -49,17 +49,17 @@ pub struct Layout {
     pub lyrics_btn: Rect,
     pub volume_btn: Rect,
     pub volume_slider: Rect,
-    /// Solo con un vídeo (vacíos con música): −10 s, +10 s e ir a su ventana.
+    /// Chỉ dùng với video (rỗng với nhạc): −10 giây, +10 giây và mở cửa sổ phát.
     pub back: Rect,
     pub forward: Rect,
     pub open_btn: Rect,
 }
 
-/// La disposición para un cuerpo `body` (420×140, o 520×140 en modo Letras,
-/// donde la columna izquierda se estrecha).
+/// Bố cục cho phần thân `body` (420×140, hoặc 520×140 ở chế độ Lời bài hát,
+/// nơi cột bên trái thu hẹp lại).
 pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
     let (x0, y0) = (body.x, body.y);
-    // Borde derecho de la columna de texto y de la fila de la barra.
+    // Cạnh phải của cột văn bản và hàng thanh tiến trình.
     let right = if lyrics_mode {
         LYRICS_SPLIT_X - 12.0
     } else {
@@ -99,10 +99,10 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
     }
 }
 
-/// La disposición con un vídeo (D157), para un cuerpo de 420×140: la miniatura
-/// apaisada, los textos a su derecha y −10 y +10 junto a la pausa. Lo demás no
-/// se mueve respecto a la música. El deslizador del volumen ocupa el sitio de
-/// "siguiente", que se retira mientras está desplegado.
+/// Bố cục khi phát video (D157), cho phần thân 420×140: ảnh thu nhỏ nằm ngang,
+/// chữ ở bên phải và −10 / +10 cạnh nút tạm dừng. Phần còn lại giữ nguyên như
+/// khi phát nhạc. Thanh trượt âm lượng chiếm chỗ nút "tiếp theo" (nút này ẩn đi
+/// khi thanh trượt đang mở).
 pub fn video_layout(body: Rect) -> Layout {
     let l = layout(body, false);
     let text = |r: Rect| Rect::new(body.x + VIDEO_TEXT_X, r.y, r.right() - body.x - VIDEO_TEXT_X, r.h);
@@ -116,21 +116,21 @@ pub fn video_layout(body: Rect) -> Layout {
         next: Rect::new(forward.right() + BTN_GAP, forward.y, SKIP_W, BTN),
         back,
         forward,
-        // El sitio de las letras pasa a la ventana, y las letras, a su lado.
+        // Chỗ của nút lời bài hát nhường cho nút mở cửa sổ, nút lời bài hát dời sang cạnh.
         open_btn: l.lyrics_btn,
         lyrics_btn: Rect::new(l.lyrics_btn.right() + BTN_GAP, l.lyrics_btn.y, BTN, BTN),
         ..l
     }
 }
 
-/// Adónde saltar al pulsar −10 o +10, sin salirse del vídeo; None sin duración
-/// (un directo).
+/// Vị trí cần tua tới khi nhấn −10 hoặc +10, không vượt ra ngoài video;
+/// `None` nếu không có thời lượng (phát trực tiếp).
 pub fn skip_target(t: &Timeline, now: f64, delta_s: f64) -> Option<f64> {
     t.has_duration().then(|| (t.position_at(now) + delta_s).clamp(0.0, t.duration_s))
 }
 
-/// El lado mayor, en píxeles, al que decodificar una imagen de `w`×`h` cuando
-/// la carátula cuadrada mide `side_px`: la de un vídeo se dibuja más ancha.
+/// Cạnh lớn nhất (tính bằng pixel) để giải mã ảnh `w`×`h` khi ảnh bìa vuông
+/// có cạnh `side_px`: ảnh bìa video được vẽ rộng hơn.
 pub fn art_limit(w: u32, h: u32, side_px: u32) -> u32 {
     if crate::nowplaying::is_wide_art(w, h) {
         (side_px as f32 * VIDEO_ART_W / ART).round() as u32
@@ -139,7 +139,7 @@ pub fn art_limit(w: u32, h: u32, side_px: u32) -> u32 {
     }
 }
 
-/// Tiempo transcurrido y restante ("1:23", "-2:10"); "--:--" y vacío sin duración.
+/// Thời gian đã phát và còn lại ("1:23", "-2:10"); "--:--" và chuỗi rỗng khi không có thời lượng.
 pub fn fmt_times(t: &Timeline, now: f64) -> (String, String) {
     if !t.has_duration() {
         return ("--:--".to_string(), String::new());
@@ -148,7 +148,7 @@ pub fn fmt_times(t: &Timeline, now: f64) -> (String, String) {
     (mmss(pos), format!("-{}", mmss(t.duration_s - pos)))
 }
 
-/// Segundos como "m:ss" o "h:mm:ss".
+/// Số giây định dạng thành "m:ss" hoặc "h:mm:ss".
 pub fn mmss(secs: f64) -> String {
     let s = secs.max(0.0).floor() as u64;
     let (h, m, s) = (s / 3600, (s % 3600) / 60, s % 60);
@@ -159,28 +159,28 @@ pub fn mmss(secs: f64) -> String {
     }
 }
 
-/// El volumen a pedir mientras se arrastra o al soltar el deslizador
-/// (`target`), o None si no cambia respecto a `current`: mantener pulsado sin
-/// mover no debe mandar una orden por frame.
+/// Mức âm lượng cần yêu cầu khi đang kéo hoặc thả thanh trượt (`target`),
+/// hoặc `None` nếu không đổi so với `current`: giữ chuột không di chuyển
+/// không được gửi lệnh mỗi frame.
 pub fn volume_command(target: Option<f32>, current: f32) -> Option<f32> {
     target.filter(|t| (t - current).abs() > 0.001)
 }
 
-/// El silencio a pedir al pulsar el altavoz: el contrario del actual, o None
-/// si aún no llegó el primer informe del volumen (no se sabe qué invertir).
+/// Trạng thái tắt tiếng cần yêu cầu khi nhấn loa: ngược với hiện tại, hoặc
+/// `None` nếu chưa nhận được báo cáo âm lượng đầu tiên (chưa biết đảo gì).
 pub fn mute_command(known: bool, muted: bool) -> Option<bool> {
     known.then_some(!muted)
 }
 
-/// Un rectángulo centrado en `(cx, cy)` de lado `d`.
+/// Hình vuông tâm `(cx, cy)` cạnh `d`.
 pub fn square_at(cx: f32, cy: f32, d: f32) -> Rect {
     Rect::from_center(Point::new(cx, cy), d, d)
 }
 
-/// Frames por segundo que necesita la barra de progreso de una canción de
-/// `duration_s` en una barra de `bar_dp` (O7): dos por cada dp que avanza el
-/// relleno, entre 4 (los tiempos cambian de segundo con ≤ 0,25 s de retraso)
-/// y 30. Una canción normal pide 4; antes eran 30 frames, casi todos iguales.
+/// Số frame mỗi giây cần cho thanh tiến trình của bài hát dài `duration_s`
+/// trên thanh dài `bar_dp` (O7): hai frame cho mỗi dp phần tô tiến thêm, trong
+/// khoảng từ 4 (giây hiển thị lệch tối đa ≤ 0,25 s) đến 30. Bài hát bình thường
+/// chỉ cần 4; trước đây là 30 frame, gần như giống hệt nhau.
 pub fn progress_fps(bar_dp: f32, duration_s: f64) -> f64 {
     if duration_s <= 0.0 {
         return 30.0;
@@ -194,8 +194,8 @@ mod tests {
 
     #[test]
     fn the_progress_bar_asks_only_the_frames_it_needs() {
-        assert_eq!(progress_fps(200.0, 180.0), 4.0, "una canción de 3 min");
-        assert_eq!(progress_fps(200.0, 10.0), 30.0, "un clip corto avanza deprisa");
+        assert_eq!(progress_fps(200.0, 180.0), 4.0, "bài hát 3 phút");
+        assert_eq!(progress_fps(200.0, 10.0), 30.0, "clip ngắn chạy nhanh");
         assert!((progress_fps(200.0, 40.0) - 10.0).abs() < 1e-9);
         assert_eq!(progress_fps(200.0, 0.0), 30.0);
     }
@@ -205,8 +205,8 @@ mod tests {
         let l = layout(Rect::new(0.0, 0.0, 420.0, 140.0), false);
         assert_eq!(l.art, Rect::new(22.0, 12.0, 62.0, 62.0));
         assert_eq!((l.bar.x, l.bar.right(), l.bar.center().y), (77.0, 337.0, 87.0));
-        // La fila de controles: píldoras de 22 como las del Pomodoro, la de
-        // reproducir más ancha y centrada en la página.
+        // Hàng điều khiển: các viên thuốc 22 như của Pomodoro, nút phát rộng
+        // hơn và căn giữa trang.
         assert_eq!((l.play.center().x, l.play.center().y), (210.0, 109.0));
         assert_eq!((l.play.w, l.play.h), (PLAY_W, BTN));
         assert_eq!((l.prev.w, l.next.w), (SKIP_W, SKIP_W));
@@ -219,12 +219,11 @@ mod tests {
         assert_eq!(l.title.center().y, 47.0);
         assert_eq!(l.artist.center().y, 63.0);
         assert_eq!(l.elapsed.x, 25.0);
-        // El deslizador de volumen queda a la izquierda del altavoz, en su
-        // fila, sin tocar el botón siguiente.
+        // Thanh trượt âm lượng nằm bên trái loa, cùng hàng, không chạm nút tiếp.
         assert!(l.volume_slider.right() <= l.volume_btn.x);
         assert!(
             l.volume_slider.x >= l.next.right() + BTN_GAP,
-            "{:?} pisa {:?}",
+            "{:?} đè lên {:?}",
             l.volume_slider,
             l.next
         );
@@ -238,19 +237,19 @@ mod tests {
         assert_eq!(v.art, Rect::new(22.0, 12.0, 110.0, 62.0));
         assert_eq!((v.title.x, v.artist.x), (144.0, 144.0));
         assert_eq!((v.title.right(), v.artist.right()), (395.0, 395.0));
-        // Lo que no cambia respecto a la música.
+        // Những phần không đổi so với nhạc.
         assert_eq!((v.bar, v.elapsed, v.remaining), (m.bar, m.elapsed, m.remaining));
         assert_eq!((v.play, v.volume_btn, v.volume_slider), (m.play, m.volume_btn, m.volume_slider));
-        // De izquierda a derecha: ventana, letras | anterior, −10, pausa,
-        // +10, siguiente | volumen.
+        // Từ trái sang phải: cửa sổ, lời | trước, −10, tạm dừng,
+        // +10, tiếp | âm lượng.
         assert_eq!((v.open_btn.center().x, v.lyrics_btn.center().x), (53.0, 83.0));
         assert_eq!((v.prev.x, v.back.x, v.forward.x, v.next.x), (116.0, 152.0, 240.0, 276.0));
         let row = [v.open_btn, v.lyrics_btn, v.prev, v.back, v.play, v.forward, v.next, v.volume_btn];
         for p in row.windows(2) {
-            assert!(p[1].x - p[0].right() >= BTN_GAP, "{:?} junto a {:?}", p[0], p[1]);
+            assert!(p[1].x - p[0].right() >= BTN_GAP, "{:?} sát {:?}", p[0], p[1]);
         }
         assert!(row.iter().all(|r| r.bottom() <= 120.0));
-        // Sigue al origen del cuerpo, como la de música.
+        // Đi theo gốc phần thân, giống bố cục nhạc.
         assert_eq!(video_layout(Rect::new(100.0, 50.0, 420.0, 140.0)).back.x, 252.0);
     }
 
@@ -268,31 +267,34 @@ mod tests {
         assert_eq!(skip_target(&t, 0.0, -SKIP_S), Some(0.0));
         assert_eq!(skip_target(&t, 0.0, SKIP_S), Some(14.0));
         assert_eq!(skip_target(&Timeline::new(95.0, 100.0, 0.0, false), 0.0, SKIP_S), Some(100.0));
-        // En marcha cuenta desde donde va ahora, no desde el último informe.
+        // Khi đang chạy thì tính từ vị trí hiện tại, không phải báo cáo gần nhất.
         assert_eq!(skip_target(&Timeline::new(20.0, 100.0, 0.0, true), 5.0, SKIP_S), Some(35.0));
-        assert_eq!(skip_target(&Timeline::new(20.0, 0.0, 0.0, true), 5.0, SKIP_S), None, "un directo");
+        assert_eq!(
+            skip_target(&Timeline::new(20.0, 0.0, 0.0, true), 5.0, SKIP_S),
+            None,
+            "phát trực tiếp"
+        );
     }
 
     #[test]
     fn only_wide_art_is_decoded_bigger() {
-        assert_eq!(art_limit(300, 300, 62), 62, "la música, como hasta ahora");
+        assert_eq!(art_limit(300, 300, 62), 62, "nhạc vẫn giữ như cũ");
         assert_eq!(art_limit(1280, 720, 62), 110);
         assert_eq!(art_limit(1280, 720, 155), 275);
     }
 
     #[test]
     fn controls_sit_above_the_page_dots() {
-        // Los puntos de página van en y = 133 del cuerpo y su zona de pasar
-        // el ratón empieza en 121 (`pages::header`); la fila de controles
-        // termina antes, en las dos disposiciones.
+        // Các chấm trang nằm ở y = 133 của phần thân và vùng rê chuột bắt đầu
+        // ở 121 (`pages::header`); hàng điều khiển kết thúc trước đó ở cả hai bố cục.
         for (w, lyrics) in [(420.0, false), (520.0, true)] {
             let l = layout(Rect::new(0.0, 0.0, w, 140.0), lyrics);
             for r in [l.prev, l.play, l.next, l.lyrics_btn] {
-                assert!(r.bottom() <= 120.0, "{r:?} (letras: {lyrics})");
+                assert!(r.bottom() <= 120.0, "{r:?} (lời bài hát: {lyrics})");
             }
-            // Y la barra de progreso no toca la fila de controles.
-            assert!(l.bar.bottom() <= l.play.y, "{:?} toca {:?}", l.bar, l.play);
-            // Los tiempos quedan bajo el texto del artista.
+            // Và thanh tiến trình không chạm hàng điều khiển.
+            assert!(l.bar.bottom() <= l.play.y, "{:?} chạm {:?}", l.bar, l.play);
+            // Thời gian nằm dưới dòng tên nghệ sĩ.
             assert!(l.elapsed.y >= l.artist.center().y + 8.0, "{:?}", l.elapsed);
         }
     }
@@ -301,7 +303,7 @@ mod tests {
     fn the_speaker_click_toggles_mute_once_the_volume_is_known() {
         assert_eq!(mute_command(true, false), Some(true));
         assert_eq!(mute_command(true, true), Some(false));
-        // Antes del primer informe de Windows no se sabe qué invertir.
+        // Trước báo cáo đầu tiên từ Windows chưa biết phải đảo trạng thái nào.
         assert_eq!(mute_command(false, false), None);
     }
 
@@ -320,7 +322,7 @@ mod tests {
         assert_eq!(l.play.center().x, 131.0);
         assert_eq!(l.prev.right() + BTN_GAP, l.play.x);
         assert_eq!(l.play.right() + BTN_GAP, l.next.x);
-        assert!(l.prev.x >= l.lyrics_btn.right() + BTN_GAP, "{:?} pisa {:?}", l.prev, l.lyrics_btn);
+        assert!(l.prev.x >= l.lyrics_btn.right() + BTN_GAP, "{:?} đè lên {:?}", l.prev, l.lyrics_btn);
         assert!(l.next.right() < LYRICS_SPLIT_X);
         assert!(l.remaining.right() < LYRICS_SPLIT_X);
         assert!(l.title.right() <= LYRICS_SPLIT_X);
@@ -330,7 +332,7 @@ mod tests {
     #[test]
     fn volume_is_only_sent_when_it_changes() {
         assert_eq!(volume_command(None, 0.5), None);
-        // Pulsado sin mover: el mismo valor no se vuelve a mandar.
+        // Giữ chuột không di chuyển: cùng giá trị thì không gửi lại.
         assert_eq!(volume_command(Some(0.5), 0.5), None);
         assert_eq!(volume_command(Some(0.5004), 0.5), None);
         assert_eq!(volume_command(Some(0.7), 0.5), Some(0.7));
@@ -345,10 +347,10 @@ mod tests {
             fmt_times(&Timeline::new(10.0, 0.0, 0.0, true), 0.0),
             ("--:--".to_string(), String::new())
         );
-        // Extrapolado: 5 s después, en marcha.
+        // Ngoại suy: 5 giây sau, khi đang phát.
         let p = Timeline::new(83.0, 213.0, 0.0, true);
         assert_eq!(fmt_times(&p, 5.0), ("1:28".to_string(), "-2:05".to_string()));
-        // Una hora o más lleva horas.
+        // Từ một giờ trở lên có hiển thị giờ.
         assert_eq!(fmt_times(&Timeline::new(3725.0, 7200.0, 0.0, false), 0.0).0, "1:02:05");
     }
 }

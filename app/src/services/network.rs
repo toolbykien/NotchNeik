@@ -1,7 +1,7 @@
-//! Internet perdido y recuperado (spec de avisos y HUDs, 6.4; D95): el
-//! evento `NetworkStatusChanged` de WinRT, que llega al thread pool, mira el
-//! nivel de conectividad del perfil de Internet y lo manda a la app. No hace
-//! ninguna petición: Windows ya sabe si hay Internet.
+//! Mất và khôi phục Internet (spec thông báo và HUD, 6.4; D95): sự kiện
+//! `NetworkStatusChanged` của WinRT, chạy trên thread pool, kiểm tra mức
+//! kết nối của hồ sơ Internet và gửi về app. Không gửi yêu cầu mạng nào:
+//! Windows đã biết sẵn có Internet hay không.
 
 use crate::events::{AppEvent, EventSink};
 use windows::Foundation::EventRegistrationToken;
@@ -12,8 +12,8 @@ pub struct NetworkService {
 }
 
 impl NetworkService {
-    /// Se apunta a los cambios de red y manda el estado de ahora (la app lo
-    /// guarda sin avisar).
+    /// Đăng ký nhận thay đổi mạng và gửi trạng thái hiện tại (app lưu lại
+    /// mà không hiện thông báo).
     pub fn start(sink: EventSink) -> windows::core::Result<Self> {
         let s = sink.clone();
         let handler = NetworkStatusChangedEventHandler::new(move |_| {
@@ -22,7 +22,7 @@ impl NetworkService {
             Ok(())
         });
         let token = NetworkInformation::NetworkStatusChanged(&handler)?;
-        // El primero, en un hilo corto: el hilo de UI no espera a WinRT.
+        // Lần đầu chạy trên luồng ngắn: luồng UI không chờ WinRT.
         let _ = std::thread::Builder::new().name("notchneik-network".into()).spawn(move || {
             crate::services::background_thread();
             let (online, wifi) = snapshot();
@@ -38,9 +38,9 @@ impl Drop for NetworkService {
     }
 }
 
-/// Si hay Internet (`InternetAccess`, o `ConstrainedInternetAccess`: un
-/// portal cautivo o una sonda que falla tras una VPN cuentan como conectado)
-/// y el nombre de la Wi-Fi si es por Wi-Fi. Sin perfil: sin Internet.
+/// Kiểm tra xem có Internet hay không (`InternetAccess`, hoặc
+/// `ConstrainedInternetAccess`: captive portal hoặc probe lỗi sau VPN vẫn
+/// tính là đã kết nối) và tên Wi-Fi nếu kết nối qua Wi-Fi. Không có hồ sơ: không có Internet.
 fn snapshot() -> (bool, Option<String>) {
     let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else {
         return (false, None);

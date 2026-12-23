@@ -1,14 +1,14 @@
-//! Peticiones HTTPS mínimas (GET) sobre el `HttpClient` de WinRT
+//! Yêu cầu HTTPS tối thiểu (GET) qua `HttpClient` của WinRT
 //! (`Windows.Web.Http`).
 //!
-//! Cada llamada bloquea hasta que llega la respuesta (cabeceras y cuerpo) o
-//! vence el plazo, así que solo se usa en hilos de servicio, nunca en el de
-//! UI. Esperar no cuesta CPU: el hilo duerme en un canal que la devolución
-//! `Completed` de la operación señala; al vencer el plazo la operación se
-//! cancela.
+//! Mỗi lần gọi sẽ chặn cho đến khi nhận được phản hồi (tiêu đề và nội dung)
+//! hoặc hết thời gian chờ, vì vậy chỉ dùng trên luồng dịch vụ, không bao giờ
+//! dùng trên luồng UI. Việc chờ không tốn CPU: luồng ngủ trên một kênh được
+//! callback `Completed` của tác vụ báo hiệu; khi hết thời gian chờ, tác vụ sẽ
+//! bị hủy.
 //!
-//! [`Client`] conserva un `HttpClient` (y su pool de conexiones) mientras se
-//! usa; el servicio de letras lo suelta tras un minuto sin peticiones (O34).
+//! [`Client`] giữ một `HttpClient` (và pool kết nối của nó) trong khi đang
+//! dùng; dịch vụ lời bài hát sẽ giải phóng nó sau một phút không có yêu cầu (O34).
 
 use std::fmt;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -24,30 +24,30 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 pub use pure::parse_retry_after;
 use pure::{decode_body, network_detail};
 
-/// Presupuesto de una petición: conexión + cabeceras + cuerpo.
+/// Ngân sách thời gian cho một yêu cầu: kết nối + tiêu đề + nội dung.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Los cuerpos mayores se rechazan (nada de lo que pide el notch se acerca).
+/// Nội dung lớn hơn mức này sẽ bị từ chối (mọi thứ notch yêu cầu đều nhỏ hơn nhiều).
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Una respuesta completa.
+/// Một phản hồi hoàn chỉnh.
 #[derive(Clone, Debug)]
 pub struct Response {
     pub status: u16,
-    /// El cuerpo decodificado como UTF-8 (sin BOM, bytes inválidos sustituidos).
+    /// Nội dung được giải mã dạng UTF-8 (bỏ BOM, thay thế các byte không hợp lệ).
     pub body: String,
-    /// Segundos que el servidor pidió esperar (`Retry-After`, delta o fecha HTTP).
+    /// Số giây máy chủ yêu cầu chờ (`Retry-After`, khoảng trễ hoặc ngày HTTP).
     pub retry_after_s: Option<u64>,
 }
 
-/// Por qué una petición no produjo respuesta.
+/// Lý do một yêu cầu không nhận được phản hồi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FetchError {
-    /// No llegó nada dentro del plazo; la petición se canceló.
+    /// Không nhận được gì trong thời hạn; yêu cầu đã bị hủy.
     Timeout,
-    /// Fallo de DNS, conexión o TLS: no hay camino al servidor.
+    /// Lỗi DNS, kết nối hoặc TLS: không có đường tới máy chủ.
     Network(String),
-    /// Cualquier otra cosa (URL mala, fallo COM, cuerpo enorme o ilegible…).
+    /// Bất kỳ lỗi nào khác (URL sai, lỗi COM, nội dung quá lớn hoặc không đọc được…).
     Other(String),
 }
 
@@ -60,11 +60,11 @@ impl fmt::Display for FetchError {
     }
 }
 
-/// Mantiene el hilo en el apartamento COM multihilo mientras vive la guarda.
-/// Equilibrada: `CoUninitialize` solo se llama en `drop` si el `CoInitializeEx`
-/// correspondiente tuvo éxito (`S_OK` o `S_FALSE`). Un hilo que ya es de un
-/// solo hilo (`RPC_E_CHANGED_MODE`) se deja en paz; WinRT también funciona
-/// ahí, pero será un hilo de UI y no debe bloquearse.
+/// Giữ luồng trong COM multithreaded apartment suốt vòng đời của guard.
+/// Cân bằng: `CoUninitialize` chỉ được gọi trong `drop` nếu `CoInitializeEx`
+/// tương ứng thành công (`S_OK` hoặc `S_FALSE`). Luồng vốn đã là
+/// single-threaded (`RPC_E_CHANGED_MODE`) sẽ được giữ nguyên; WinRT vẫn chạy
+/// ở đó, nhưng đó sẽ là luồng UI và không được phép chặn.
 pub struct MtaGuard {
     initialized: bool,
 }
@@ -95,20 +95,20 @@ impl Drop for MtaGuard {
     }
 }
 
-/// Un cliente HTTP reutilizable que envía un `User-Agent` fijo.
+/// Một HTTP client tái sử dụng gửi `User-Agent` cố định.
 ///
-/// Se crea y se usa en un hilo de servicio que esté en un apartamento COM
-/// (ver [`MtaGuard`]); se suelta antes de abandonar ese apartamento.
+/// Được tạo và sử dụng trên luồng dịch vụ đang ở trong một COM apartment
+/// (xem [`MtaGuard`]); phải được giải phóng trước khi rời apartment đó.
 ///
-/// Sin la caché HTTP ni las cookies de WinINet (O34): las letras ya tienen su
-/// caché en disco, y otra copia debajo solo ocupa sitio; un reintento tiene
-/// que llegar al servidor. Con descompresión, si el servidor comprime.
+/// Không dùng bộ nhớ đệm HTTP hay cookie của WinINet (O34): lời bài hát đã có
+/// bộ nhớ đệm trên đĩa, thêm một bản sao bên dưới chỉ tốn chỗ; lần thử lại
+/// phải đi tới được máy chủ. Có giải nén nếu máy chủ nén dữ liệu.
 pub struct Client {
     http: HttpClient,
 }
 
-/// El filtro del cliente: sin caché, sin cookies y con descompresión. Lo que
-/// una versión vieja de Windows no tenga se deja como esté.
+/// Bộ lọc của client: không cache, không cookie và bật giải nén. Tùy chọn nào
+/// phiên bản Windows cũ không hỗ trợ sẽ được giữ nguyên.
 fn filter() -> windows::core::Result<HttpBaseProtocolFilter> {
     let f = HttpBaseProtocolFilter::new()?;
     if let Ok(cache) = f.CacheControl() {
@@ -131,8 +131,8 @@ impl Client {
             .DefaultRequestHeaders()
             .map_err(|e| other("could not set request headers", &e))?;
         let ua = HSTRING::from(user_agent);
-        // La colección tipada valida "producto/versión (comentario)"; si un UA
-        // futuro no pasara, se envía la cabecera en crudo.
+        // Bộ sưu tập định kiểu kiểm tra định dạng "product/version (comment)"; nếu một UA
+        // trong tương lai không đạt, gửi trực tiếp header dạng thô.
         let parsed = headers.UserAgent().and_then(|c| c.TryParseAdd(&ua)).unwrap_or(false);
         if !parsed && !headers.TryAppendWithoutValidation(h!("User-Agent"), &ua).unwrap_or(false) {
             crate::pwarn!("http: could not set the User-Agent header");
@@ -140,8 +140,8 @@ impl Client {
         Ok(Self { http })
     }
 
-    /// GET `url`. Cualquier estado HTTP cuenta como respuesta; solo la falta
-    /// de respuesta es un error.
+    /// GET `url`. Mọi mã trạng thái HTTP đều tính là có phản hồi; chỉ khi
+    /// không nhận được phản hồi mới coi là lỗi.
     pub fn get(&self, url: &str, timeout: Duration) -> Result<Response, FetchError> {
         let deadline = Instant::now() + timeout;
         let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
@@ -169,7 +169,7 @@ fn read_response(resp: &HttpResponseMessage, deadline: Instant) -> Result<Respon
             let _ = content.Close();
             body?
         }
-        // Sin objeto de contenido (algunas respuestas 204/304).
+        // Không có đối tượng nội dung (một số phản hồi 204/304).
         Err(_) => String::new(),
     };
     Ok(Response {
@@ -203,7 +203,7 @@ fn buffer_bytes(buf: &IBuffer) -> Result<Vec<u8>, FetchError> {
     let reader = DataReader::FromBuffer(buf).map_err(|e| other("unreadable response body", &e))?;
     let mut bytes = vec![0u8; len as usize];
     reader.ReadBytes(&mut bytes).map_err(|e| other("unreadable response body", &e))?;
-    // Devolver el buffer en vez de cerrarlo con el lector.
+    // Trả về buffer thay vì đóng nó cùng với reader.
     let _ = reader.DetachBuffer();
     Ok(bytes)
 }
@@ -211,14 +211,14 @@ fn buffer_bytes(buf: &IBuffer) -> Result<Vec<u8>, FetchError> {
 fn header(resp: &HttpResponseMessage, name: &str) -> Option<String> {
     let headers = resp.Headers().ok()?;
     let key = HSTRING::from(name);
-    // `Lookup` falla si la clave no existe, así que se pregunta antes.
+    // `Lookup` sẽ lỗi nếu khóa không tồn tại, nên kiểm tra trước.
     if !headers.HasKey(&key).unwrap_or(false) {
         return None;
     }
     headers.Lookup(&key).ok().map(|v| v.to_string_lossy())
 }
 
-/// Bloquea hasta que `op` termina o pasa `deadline` (y entonces la cancela).
+/// Chặn cho đến khi `op` kết thúc hoặc quá `deadline` (khi đó sẽ hủy tác vụ).
 fn wait<T, P>(op: &IAsyncOperationWithProgress<T, P>, deadline: Instant) -> Result<T, FetchError>
 where
     T: RuntimeType + 'static,
@@ -226,7 +226,7 @@ where
 {
     if op.Status().map_err(classify)? == AsyncStatus::Started {
         let (tx, rx) = mpsc::channel::<()>();
-        // Corre en un hilo del pool, o al momento si `op` ya terminó.
+        // Chạy trên luồng của pool, hoặc chạy ngay lập tức nếu `op` đã xong.
         let done = AsyncOperationWithProgressCompletedHandler::new(move |_, _| {
             let _ = tx.send(());
             Ok(())
@@ -239,11 +239,11 @@ where
         }
     }
     match op.Status().map_err(classify)? {
-        // Con `Error`, GetResults devuelve el código de fallo de la operación.
+        // Với `Error`, GetResults trả về mã lỗi của tác vụ.
         AsyncStatus::Completed | AsyncStatus::Error => op.GetResults().map_err(classify),
         AsyncStatus::Canceled => Err(FetchError::Other("request cancelled".into())),
         _ => {
-            // El manejador de finalización desapareció sin dispararse.
+            // Handler hoàn tất đã biến mất mà không kích hoạt.
             let _ = op.Cancel();
             Err(FetchError::Timeout)
         }
@@ -252,7 +252,7 @@ where
 
 fn classify(e: windows::core::Error) -> FetchError {
     let code = e.code().0 as u32;
-    // Los errores de WinINet / WinHTTP son códigos Win32 12001..=12199 (HRESULT 0x80072EE1..).
+    // Lỗi WinINet / WinHTTP là các mã Win32 12001..=12199 (HRESULT 0x80072EE1..).
     let win32 = if code & 0xFFFF_0000 == 0x8007_0000 { code & 0xFFFF } else { 0 };
     match win32 {
         12002 => FetchError::Timeout,
@@ -271,28 +271,28 @@ fn other(what: &str, e: &windows::core::Error) -> FetchError {
     }
 }
 
-/// Ayudantes sin sistema operativo (con tests en cualquier host).
+/// Các hàm hỗ trợ không phụ thuộc hệ điều hành (có test trên mọi máy chủ).
 mod pure {
     use notchneik_core::datetime::{days_from_civil, days_in_month};
 
-    /// Segundos de espera según un valor `Retry-After`: delta en segundos
-    /// (`"120"`) o una fecha HTTP (IMF-fixdate o la forma obsoleta RFC 850),
-    /// relativa a `now_unix`. Una fecha pasada significa "ahora" (0).
+    /// Số giây chờ theo giá trị `Retry-After`: khoảng trễ tính bằng giây
+    /// (`"120"`) hoặc ngày HTTP (IMF-fixdate hoặc dạng cũ RFC 850),
+    /// tính tương đối theo `now_unix`. Ngày trong quá khứ nghĩa là "ngay bây giờ" (0).
     pub fn parse_retry_after(value: &str, now_unix: i64) -> Option<u64> {
         let v = value.trim();
         if v.is_empty() {
             return None;
         }
         if v.bytes().all(|b| b.is_ascii_digit()) {
-            // Un delta absurdo satura; quien llama lo acota de todos modos.
+            // Khoảng trễ quá lớn sẽ bão hòa; bên gọi vẫn sẽ giới hạn lại.
             return Some(v.parse::<u64>().unwrap_or(u64::MAX));
         }
         let at = parse_http_date(v)?;
         Some(at.saturating_sub(now_unix).max(0) as u64)
     }
 
-    /// `"Sun, 06 Nov 1994 08:49:37 GMT"` o `"Sunday, 06-Nov-94 08:49:37 GMT"`
-    /// → segundos unix.
+    /// `"Sun, 06 Nov 1994 08:49:37 GMT"` hoặc `"Sunday, 06-Nov-94 08:49:37 GMT"`
+    /// → giây unix.
     pub fn parse_http_date(s: &str) -> Option<i64> {
         let (_weekday, rest) = s.split_once(',')?;
         let mut parts = rest.split_whitespace();
@@ -337,14 +337,14 @@ mod pure {
         MONTHS.iter().position(|x| *x == m).map(|i| i as u8 + 1)
     }
 
-    /// Bytes de la respuesta → texto: UTF-8 con BOM opcional; las secuencias
-    /// inválidas pasan a U+FFFD en vez de tumbar la respuesta entera.
+    /// Byte phản hồi → văn bản: UTF-8 có BOM tùy chọn; các chuỗi byte
+    /// không hợp lệ chuyển thành U+FFFD thay vì làm hỏng toàn bộ phản hồi.
     pub fn decode_body(bytes: &[u8]) -> String {
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         String::from_utf8_lossy(bytes).into_owned()
     }
 
-    /// Descripción corta de un error WinINet/WinHTTP (Win32 12001..=12199).
+    /// Mô tả ngắn cho lỗi WinINet/WinHTTP (Win32 12001..=12199).
     pub fn network_detail(win32: u32) -> &'static str {
         match win32 {
             12007 => "server not found",
@@ -375,12 +375,12 @@ mod pure {
 
         #[test]
         fn retry_after_http_dates() {
-            // La fecha de ejemplo de la RFC 9110.
+            // Ngày ví dụ trong RFC 9110.
             let t = parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT");
             assert_eq!(t, Some(784_111_777));
             assert_eq!(parse_http_date("Sunday, 06-Nov-94 08:49:37 GMT"), Some(784_111_777));
             assert_eq!(parse_retry_after("Sun, 06 Nov 1994 08:49:57 GMT", 784_111_777), Some(20));
-            // Ya pasada → esperar 0.
+            // Đã qua → chờ 0.
             assert_eq!(parse_retry_after("Sun, 06 Nov 1994 08:49:37 GMT", 784_200_000), Some(0));
             assert_eq!(parse_http_date("Thu, 29 Feb 2024 23:59:59 GMT"), Some(1_709_251_199));
         }

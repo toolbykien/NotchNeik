@@ -2,7 +2,7 @@
 //!
 //! Stroked parts use a 2-unit round-capped stroke; filled parts are solid.
 //! Geometry is parsed once and cached by [`crate::gfx::Gfx`].
-// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+// Những biểu tượng chưa dùng sẽ được dùng trong các kế hoạch tiếp theo (Âm nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
 pub const STROKE: f32 = 2.0;
@@ -47,32 +47,32 @@ pub enum Icon {
     Open,
     /// The header's Settings button.
     Gear,
-    /// Una gota de agua: la página Water.
+    /// Một giọt nước: trang Water.
     Drop,
-    /// Chevrones: las flechas de página.
+    /// Dấu chevron: các mũi tên chuyển trang.
     ChevronLeft,
     ChevronRight,
     ChevronUp,
     ChevronDown,
-    /// ⤢: abrir el planificador.
+    /// ⤢: mở trình lập kế hoạch.
     Expand,
-    /// ⤡: cerrarlo.
+    /// ⤡: đóng trình lập kế hoạch.
     Collapse,
-    /// Wi-Fi: Internet de vuelta.
+    /// Wi-Fi: đã có Internet trở lại.
     Wifi,
-    /// Wi-Fi tachada: sin Internet.
+    /// Wi-Fi gạch chéo: mất Internet.
     WifiOff,
-    /// Sol: el HUD de brillo.
+    /// Mặt trời: HUD độ sáng.
     Sun,
-    /// Teclado: el HUD de idioma.
+    /// Bàn phím: HUD ngôn ngữ.
     Keyboard,
-    /// Ratón y mando: la batería de los dispositivos (dibujo propio).
+    /// Chuột và tay cầm: pin của các thiết bị (tự vẽ).
     Mouse,
     Gamepad,
-    /// ⇪: el HUD de Bloq Mayús.
+    /// ⇪: HUD Caps Lock.
     CapsLock,
-    /// Las secciones de la ventana de ajustes (D108): pantalla, paleta,
-    /// cuatro cuadros (páginas), campana (avisos), la cara de la mascota e "i".
+    /// Các mục của cửa sổ cài đặt (D108): màn hình, bảng màu,
+    /// bốn ô vuông (các trang), chuông (thông báo), khuôn mặt linh vật và "i".
     Monitor,
     Palette,
     Grid,

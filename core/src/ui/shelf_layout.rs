@@ -1,24 +1,24 @@
-//! Disposición de la página Shelf (420×140, spec del Shelf 6.1, D82): la
-//! fila de arriba y la tira de tarjetas que se desplaza de lado. Medidas en
-//! dp relativas a la esquina superior izquierda del cuerpo.
+//! Bố cục trang Shelf (420×140, spec Shelf 6.1, D82): hàng trên cùng và
+//! dải thẻ cuộn ngang. Kích thước tính bằng dp tương đối theo góc trên trái
+//! của phần thân.
 
 use crate::geom::{Point, Rect};
 use std::ops::Range;
 
-/// Contador (o nombre de la tarjeta bajo el puntero) y botones.
+/// Bộ đếm (hoặc tên thẻ dưới con trỏ) và các nút.
 pub const TOP_ROW: Rect = Rect::new(40.0, 36.0, 340.0, 18.0);
-/// Donde van las tarjetas.
+/// Vùng đặt các thẻ.
 pub const STRIP: Rect = Rect::new(40.0, 58.0, 340.0, 68.0);
-/// Ancho de cada tarjeta (sin hueco: la miniatura ya deja aire).
+/// Chiều rộng mỗi thẻ (không khoảng cách riêng: ảnh thu nhỏ đã chừa lề).
 pub const CARD_PITCH: f32 = 56.0;
-/// Lado de la miniatura o el icono.
+/// Cạnh ảnh thu nhỏ hoặc biểu tượng.
 pub const THUMB: f32 = 40.0;
-/// Tarjetas que caben sin desplazar.
+/// Số thẻ vừa khung hình mà không cần cuộn.
 pub const VISIBLE: usize = 6;
-/// Lado del ✕ de quitar.
+/// Cạnh nút ✕ xóa bỏ.
 const CLOSE: f32 = 14.0;
 
-/// La tarjeta `index` con la tira desplazada `scroll` dp.
+/// Thẻ thứ `index` khi dải thẻ đã cuộn `scroll` dp.
 pub fn card_rect(body: Rect, index: usize, scroll: f32) -> Rect {
     Rect::new(
         body.x + STRIP.x + index as f32 * CARD_PITCH - scroll,
@@ -28,30 +28,30 @@ pub fn card_rect(body: Rect, index: usize, scroll: f32) -> Rect {
     )
 }
 
-/// La miniatura: 40×40, centrada arriba en la tarjeta.
+/// Ảnh thu nhỏ: 40×40, căn giữa phía trên trong thẻ.
 pub fn thumb_rect(card: Rect) -> Rect {
     Rect::new(card.center().x - THUMB / 2.0, card.y, THUMB, THUMB)
 }
 
-/// El ✕, centrado en la esquina superior derecha de la miniatura.
+/// Nút ✕, căn giữa tại góc trên phải của ảnh thu nhỏ.
 pub fn close_rect(card: Rect) -> Rect {
     let t = thumb_rect(card);
     Rect::from_center(Point::new(t.right(), t.y), CLOSE, CLOSE)
 }
 
-/// Cuánto se puede desplazar la tira con `n` tarjetas.
+/// Độ cuộn tối đa của dải với `n` thẻ.
 pub fn max_scroll(n: usize) -> f32 {
     (n as f32 * CARD_PITCH - STRIP.w).max(0.0)
 }
 
-/// El desplazamiento tras `wheel` muescas de rueda (negativo, hacia el
-/// usuario, avanza), de tarjeta en tarjeta y sin salirse.
+/// Vị trí cuộn sau `wheel` nấc lăn chuột (âm — kéo về phía người dùng — là
+/// tiến tới), nhảy từng thẻ một và không vượt biên.
 pub fn scroll_by(scroll: f32, wheel: f32, n: usize) -> f32 {
     let target = ((scroll - wheel * CARD_PITCH) / CARD_PITCH).round() * CARD_PITCH;
     target.clamp(0.0, max_scroll(n))
 }
 
-/// Las tarjetas que se ven, aunque sea en parte.
+/// Các thẻ đang hiển thị, kể cả chỉ lộ một phần.
 pub fn visible_range(n: usize, scroll: f32) -> Range<usize> {
     let first = ((scroll / CARD_PITCH).floor().max(0.0) as usize).min(n);
     let last = (((scroll + STRIP.w) / CARD_PITCH).ceil().max(0.0) as usize).min(n);

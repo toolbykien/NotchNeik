@@ -1,8 +1,8 @@
-//! Ajustes del usuario (sección 5.9 del diseño general y 5.5 del de ajustes):
-//! un archivo JSON con valores por defecto para todo lo que falte, una
-//! lectura tolerante (un valor imposible vuelve al de serie sin apartar el
-//! archivo, D103) y un saneado que acota lo que esté fuera de rango, para que
-//! un archivo editado a mano nunca rompa la app.
+//! Cài đặt của người dùng (mục 5.9 thiết kế tổng thể và 5.5 thiết kế cài đặt):
+//! một tệp JSON với giá trị mặc định cho mọi trường bị thiếu, cơ chế đọc
+//! khoan dung (giá trị không hợp lệ tự quay về mặc định mà không gạt tệp ra
+//! ngoài, D103) và bước làm sạch giúp giới hạn mọi giá trị vượt ngưỡng, để một
+//! tệp chỉnh tay không bao giờ làm hỏng ứng dụng.
 
 use crate::glass_prefs::GlassPrefs;
 use crate::todo::lenient;
@@ -10,16 +10,16 @@ use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_VERSION: u32 = 6;
 
-/// Los ajustes de un cristal, campo a campo: lo que no se lee toma el de
-/// serie del Esmerilado (`LIQUID = false`) o del Líquido (D133).
+/// Cài đặt của một loại kính, từng trường một: trường nào không đọc được sẽ
+/// lấy mặc định của Kính mờ (`LIQUID = false`) hoặc Kính lỏng (D133).
 fn or_glass<'de, D: serde::Deserializer<'de>, const LIQUID: bool>(d: D) -> Result<GlassPrefs, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     let style = if LIQUID { Style::Liquid } else { Style::Frost };
     Ok(GlassPrefs::from_value(&v, style))
 }
 
-/// Como `lenient`, pero un valor que no se puede leer toma el de serie de ese
-/// campo (no el del tipo: un Pomodoro de 0 minutos no es "lo de serie").
+/// Tương tự `lenient`, nhưng giá trị không đọc được sẽ lấy mặc định của chính
+/// trường đó (không phải mặc định của kiểu: Pomodoro 0 phút không phải "mặc định").
 fn or_bool<'de, D: serde::Deserializer<'de>, const V: bool>(d: D) -> Result<bool, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_bool().unwrap_or(V))
@@ -35,10 +35,10 @@ fn or_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error>
     Ok(v.as_str().unwrap_or_default().to_string())
 }
 
-/// Un nombre de fase sin saltos de línea ni caracteres de control, como
-/// mucho [`PHASE_NAME_MAX`] caracteres. Los espacios se quedan: se limpia en
-/// cada tecla y si no, no se podría escribir "Descansa la vista"; los de los
-/// lados se quitan al enseñarlo (`pomodoro::phase_name`).
+/// Tên giai đoạn không chứa ký tự xuống dòng hay ký tự điều khiển, tối đa
+/// [`PHASE_NAME_MAX`] ký tự. Khoảng trắng vẫn được giữ lại: hàm chạy sau
+/// mỗi phím bấm, nếu xóa ngay thì không thể gõ "Descansa la vista"; khoảng
+/// trắng hai đầu được cắt khi hiển thị (`pomodoro::phase_name`).
 fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(PHASE_NAME_MAX).collect()
 }
@@ -53,38 +53,38 @@ fn or_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     Ok(v.as_f64().map(|n| n as f32).unwrap_or(1.0))
 }
 
-/// En qué monitor vive el notch.
+/// Màn hình nơi notch hiển thị.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MonitorChoice {
-    /// El monitor principal de Windows.
+    /// Màn hình chính của Windows.
     #[default]
     Primary,
-    /// Un monitor por su nombre de dispositivo (`\\.\DISPLAY2`), de la
-    /// versión 1; se sigue leyendo.
+    /// Màn hình theo tên thiết bị (`\\.\DISPLAY2`), từ phiên bản 1; vẫn tiếp
+    /// tục hỗ trợ đọc.
     Named(String),
-    /// Un monitor por su identificador de dispositivo, que no cambia al
-    /// reconectarlo, y su nombre de entonces como respaldo (D103).
+    /// Màn hình theo mã định danh thiết bị (không đổi khi cắm lại) kèm tên
+    /// lúc đó làm dự phòng (D103).
     Device { id: String, name: String },
 }
 
-/// El idioma de la interfaz (D147); vive en `i18n`.
+/// Ngôn ngữ giao diện (D147); nằm trong `i18n`.
 pub use crate::i18n::Lang as Language;
-/// Tipo de mascota en reposo.
+/// Loại linh vật khi nghỉ.
 pub use crate::mascot::MascotKind;
 
-/// Cuándo se abre el notch al pasar el puntero (spec de ajustes, 5.4).
+/// Thời điểm mở notch khi di chuột qua (spec cài đặt, 5.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HoverOpen {
     Fast,
     #[default]
     Normal,
     Slow,
-    /// Solo con un clic.
+    /// Chỉ mở khi nhấp chuột.
     ClickOnly,
 }
 
 impl HoverOpen {
-    /// El retardo de apertura, o `None` si el puntero no lo abre.
+    /// Độ trễ khi mở, hoặc `None` nếu di chuột không mở notch.
     pub fn open_delay_s(self) -> Option<f64> {
         match self {
             HoverOpen::Fast => Some(0.06),
@@ -95,17 +95,17 @@ impl HoverOpen {
     }
 }
 
-/// Qué hace el clic derecho sobre el notch (D135).
+/// Hành động khi nhấp chuột phải lên notch (D135).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RightClick {
-    /// Alterna el modo minimalista (D117).
+    /// Bật/tắt chế độ tối giản (D117).
     #[default]
     Minimal,
-    /// Lleva el notch a la pantalla siguiente.
+    /// Chuyển notch sang màn hình tiếp theo.
     NextMonitor,
 }
 
-/// El estilo del notch (spec de ajustes, 7; los pinta el plan C).
+/// Kiểu giao diện của notch (spec cài đặt, 7; được vẽ ở plan C).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Style {
     #[default]
@@ -117,20 +117,20 @@ pub enum Style {
 }
 
 impl Style {
-    /// El Esmerilado y el Líquido: los que copian lo de detrás (D113).
+    /// Kính mờ và Kính lỏng: các kiểu sao chép nền phía sau (D113).
     pub fn is_glass(self) -> bool {
         matches!(self, Style::Frost | Style::Liquid)
     }
 }
 
-/// Las claves de las páginas, en su orden de serie (el de `PageKind::ALL` en
-/// la app; un test lo vigila).
+/// Khóa của các trang, theo thứ tự mặc định (trùng với `PageKind::ALL` trong
+/// ứng dụng; có test kiểm tra điều này).
 pub const PAGE_KEYS: [&str; 7] = ["music", "pomodoro", "water", "shelf", "todo", "devices", "clipboard"];
 
-/// El orden en que el usuario quiere las páginas (D128): una permutación de
-/// los índices de [`PAGE_KEYS`]. Se guarda como la lista de claves; una clave
-/// que no se conoce se ignora y una página que falta va al final, en su
-/// orden de serie (una página nueva aparece sola).
+/// Thứ tự các trang mà người dùng muốn (D128): một hoán vị của các chỉ số
+/// trong [`PAGE_KEYS`]. Lưu dưới dạng danh sách khóa; khóa không nhận diện
+/// được sẽ bị bỏ qua và trang bị thiếu sẽ được xếp xuống cuối theo thứ tự mặc
+/// định (trang mới tự xuất hiện).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageOrder(pub [u8; PAGE_KEYS.len()]);
 
@@ -168,7 +168,7 @@ impl PageOrder {
         self.0.iter().map(|i| PAGE_KEYS[*i as usize]).collect()
     }
 
-    /// Sube (`-1`) o baja (`+1`) la página que está en el puesto `slot`.
+    /// Đẩy trang ở vị trí `slot` lên (`-1`) hoặc xuống (`+1`).
     pub fn shift(&mut self, slot: usize, by: isize) {
         let to = slot as isize + by;
         if slot < self.0.len() && (0..self.0.len() as isize).contains(&to) {
@@ -194,33 +194,33 @@ impl<'de> Deserialize<'de> for PageOrder {
     }
 }
 
-/// Cómo se escribe la fecha del notch cerrado (D128).
+/// Cách hiển thị ngày khi notch đóng (D128).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DateFormat {
-    /// martes, 3 de noviembre.
+    /// Thứ ba, 3 tháng 11.
     #[default]
     Full,
-    /// mar 3 nov.
+    /// Th 3, 3 thg 11.
     Short,
-    /// 3 de noviembre.
+    /// 3 tháng 11.
     DayMonth,
-    /// 03/11/2026, la fecha corta de Windows.
+    /// 03/11/2026, ngày ngắn của Windows.
     Numeric,
 }
 
-/// Cómo se escribe la hora (D128).
+/// Cách hiển thị giờ (D128).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimeFormat {
-    /// La de Windows (12 o 24 h, según la región).
+    /// Theo Windows (12 hoặc 24 giờ tùy vùng).
     #[default]
     System,
     /// 22:45.
     H24,
-    /// 10:45 p. m.
+    /// 10:45 CH.
     H12,
 }
 
-/// Las páginas encendidas y su orden.
+/// Các trang đang bật và thứ tự của chúng.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PageToggles {
@@ -234,13 +234,13 @@ pub struct PageToggles {
     pub shelf: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub todo: bool,
-    /// La página Dispositivos (v6): apagada de serie.
+    /// Trang Thiết bị (v6): mặc định tắt.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub devices: bool,
-    /// El historial del portapapeles (D142): encendida de serie.
+    /// Lịch sử bảng nhớ tạm (D142): mặc định bật.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub clipboard: bool,
-    /// El orden de las páginas (D128).
+    /// Thứ tự các trang (D128).
     pub order: PageOrder,
 }
 
@@ -259,14 +259,14 @@ impl Default for PageToggles {
     }
 }
 
-/// El umbral del aviso de batería baja, en %.
+/// Ngưỡng cảnh báo pin yếu, tính theo %.
 pub const LOW_THRESHOLD_RANGE: (u8, u8) = (5, 50);
 
-/// La batería de los dispositivos (spec de dispositivos, 6.3 y 7.1).
+/// Pin của các thiết bị (spec thiết bị, 6.3 và 7.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DeviceSettings {
-    /// Arranca los servicios que preguntan a los dispositivos.
+    /// Khởi chạy các dịch vụ truy vấn thiết bị.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub enabled: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
@@ -275,7 +275,7 @@ pub struct DeviceSettings {
     pub low_alert: bool,
     #[serde(deserialize_with = "or_u8::<_, 15>")]
     pub low_threshold: u8,
-    /// Los `DeviceId` que el usuario ocultó.
+    /// Các `DeviceId` mà người dùng đã ẩn.
     #[serde(deserialize_with = "lenient")]
     pub hidden: Vec<String>,
 }
@@ -292,7 +292,7 @@ impl Default for DeviceSettings {
     }
 }
 
-/// Los avisos del sistema encendidos.
+/// Các thông báo hệ thống đang bật.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoticeToggles {
@@ -314,7 +314,7 @@ impl Default for NoticeToggles {
     }
 }
 
-/// Los HUDs encendidos.
+/// Các HUD đang bật.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HudToggles {
@@ -348,24 +348,24 @@ pub struct PomodoroSettings {
     pub short_min: u32,
     #[serde(deserialize_with = "or_u32::<_, 15>")]
     pub long_min: u32,
-    /// Los descansos empiezan solos.
+    /// Giờ nghỉ tự động bắt đầu.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub auto_breaks: bool,
-    /// El notch se abre 3 s al terminar una fase (D47).
+    /// Notch tự mở 3 giây khi kết thúc một giai đoạn (D47).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub open_on_end: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub sound: bool,
-    /// Un descanso largo tras tantas concentraciones; 0 = nunca.
+    /// Nghỉ dài sau bấy nhiêu phiên tập trung; 0 = không bao giờ.
     #[serde(deserialize_with = "or_u32::<_, 4>")]
     pub long_every: u32,
-    /// La concentración empieza sola al acabar el descanso.
+    /// Phiên tập trung tự bắt đầu khi hết giờ nghỉ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub auto_focus: bool,
-    /// La concentración empieza al arrancar NotchNeik (que arranca con Windows).
+    /// Phiên tập trung tự bắt đầu khi khởi động NotchNeik (khởi động cùng Windows).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub start_on_launch: bool,
-    /// Los nombres de las fases; vacío = el de siempre
+    /// Tên các giai đoạn; rỗng = dùng tên mặc định
     /// (`notchneik_core::pomodoro::phase_name`).
     #[serde(deserialize_with = "or_string")]
     pub focus_name: String,
@@ -375,7 +375,7 @@ pub struct PomodoroSettings {
     pub long_name: String,
 }
 
-/// Lo más largo que puede ser el nombre de una fase del Pomodoro.
+/// Độ dài tối đa cho tên một giai đoạn Pomodoro.
 pub const PHASE_NAME_MAX: usize = 24;
 
 impl Default for PomodoroSettings {
@@ -427,7 +427,7 @@ impl Default for WaterSettings {
     }
 }
 
-/// Los avisos "Time's up".
+/// Các thông báo "Time's up".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TodoSettings {
@@ -452,26 +452,26 @@ pub struct Settings {
     pub settings_version: u32,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub autostart: bool,
-    /// El usuario ya contestó si NotchNeik arranca con Windows (D148): como
-    /// complemento de Rusty Files se le pregunta una vez en el notch.
+    /// Người dùng đã trả lời có khởi động NotchNeik cùng Windows hay chưa (D148):
+    /// ở chế độ tiện ích bổ sung của Rusty Files sẽ hỏi một lần ngay trên notch.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub autostart_asked: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub mascot: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub minimal: bool,
-    /// Escala del notch sobre la de Windows: 0.8 ..= 1.6.
+    /// Tỷ lệ thu phóng của notch so với Windows: 0.8 ..= 1.6.
     #[serde(deserialize_with = "or_scale")]
     pub scale: f32,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub hide_fullscreen: bool,
-    /// El notch fuera de capturas, grabaciones y pantallas compartidas, con
-    /// cualquier estilo (v3, D117). El cristal solo corre con él (D118).
+    /// Ẩn notch khỏi ảnh chụp màn hình, quay màn hình và chia sẻ màn hình với
+    /// mọi kiểu giao diện (v3, D117). Hiệu ứng kính chỉ chạy khi bật tùy chọn này (D118).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub hide_in_capture: bool,
-    /// Como complemento, el notch sigue la skin de Rusty Files (D157): su
-    /// tema, su énfasis y su fondo deciden el estilo y el cristal. Apagado de
-    /// serie; los ajustes propios del estilo y del cristal se guardan.
+    /// Ở chế độ tiện ích bổ sung, notch theo skin của Rusty Files (D157): giao
+    /// diện, màu nhấn và nền của nó sẽ quyết định kiểu và kính. Mặc định tắt;
+    /// các cài đặt kiểu và kính riêng vẫn được lưu lại.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub follow_rusty_skin: bool,
     #[serde(deserialize_with = "lenient")]
@@ -484,8 +484,8 @@ pub struct Settings {
     pub lyrics_mode: bool,
     #[serde(deserialize_with = "lenient")]
     pub language: Language,
-    /// El usuario eligió el idioma; si no, se toma el de Windows (plan B).
-    /// Un `language` de la versión 1 lo escribió el valor de serie (D103).
+    /// Người dùng đã tự chọn ngôn ngữ; nếu chưa, lấy theo Windows (plan B).
+    /// Trường `language` từ phiên bản 1 được ghi bởi giá trị mặc định (D103).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub language_chosen: bool,
     #[serde(deserialize_with = "lenient")]
@@ -496,53 +496,53 @@ pub struct Settings {
     pub huds: HudToggles,
     #[serde(deserialize_with = "lenient")]
     pub hover: HoverOpen,
-    /// El notch cerrado se eleva un poco bajo el puntero (A4).
+    /// Notch đóng nhô lên nhẹ khi di chuột qua (A4).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lift_on_hover: bool,
-    /// Qué hace el clic derecho sobre el notch (D135).
+    /// Hành động khi nhấp chuột phải lên notch (D135).
     #[serde(deserialize_with = "lenient")]
     pub right_click: RightClick,
-    /// Segundos sin entrada hasta la mascota (`MASCOT_AFTER_OPTIONS`).
+    /// Số giây không có thao tác trước khi hiện linh vật (`MASCOT_AFTER_OPTIONS`).
     #[serde(deserialize_with = "or_u32::<_, 90>")]
     pub mascot_after_s: u32,
-    /// Qué mascota se muestra en reposo.
+    /// Linh vật hiển thị khi nghỉ.
     #[serde(deserialize_with = "lenient")]
     pub mascot_kind: MascotKind,
-    /// Mostrar siempre la mascota en el notch cerrado en lugar del reloj.
+    /// Luôn hiển thị linh vật trên notch đóng thay cho đồng hồ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub mascot_always: bool,
-    /// Pedir letras a LRCLIB (la única conexión de la app).
+    /// Tải lời bài hát từ LRCLIB (kết nối mạng duy nhất của ứng dụng).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lyrics_online: bool,
-    /// El ecualizador del notch cerrado.
+    /// Bộ cân bằng âm thanh (equalizer) trên notch đóng.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub equalizer: bool,
-    /// La miniatura del vídeo que suena en el notch cerrado (D161).
+    /// Ảnh thu nhỏ của video đang phát trên notch đóng (D161).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub video_thumb: bool,
-    /// La fecha completa junto a la hora en el notch cerrado (D126).
+    /// Ngày đầy đủ cạnh giờ trên notch đóng (D126).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub clock_date: bool,
-    /// Cómo se escribe la hora (D128).
+    /// Cách hiển thị giờ (D128).
     #[serde(deserialize_with = "lenient")]
     pub time_format: TimeFormat,
-    /// Cómo se escribe la fecha del notch cerrado (D128).
+    /// Cách hiển thị ngày khi notch đóng (D128).
     #[serde(deserialize_with = "lenient")]
     pub date_format: DateFormat,
     #[serde(deserialize_with = "lenient")]
     pub todo: TodoSettings,
     #[serde(deserialize_with = "lenient")]
     pub style: Style,
-    /// Los ajustes de cada cristal (v5, D133): cada uno los suyos.
+    /// Cài đặt của từng loại kính (v5, D133): mỗi loại lưu riêng.
     #[serde(deserialize_with = "or_glass::<_, false>")]
     pub frost_glass: GlassPrefs,
     #[serde(deserialize_with = "or_glass::<_, true>")]
     pub liquid_glass: GlassPrefs,
-    /// La batería de los dispositivos inalámbricos (v6).
+    /// Pin của các thiết bị không dây (v6).
     #[serde(deserialize_with = "lenient")]
     pub devices: DeviceSettings,
-    /// Guardar el historial del portapapeles en `clipboard.json` (D142);
-    /// de serie solo vive en memoria.
+    /// Lưu lịch sử bảng nhớ tạm vào `clipboard.json` (D142); mặc định chỉ
+    /// giữ trong bộ nhớ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keep_clipboard: bool,
 }
@@ -592,31 +592,31 @@ impl Default for Settings {
 
 pub const SCALE_MIN: f32 = 0.8;
 pub const SCALE_MAX: f32 = 1.6;
-/// Los tiempos hasta la mascota que se pueden elegir (spec de ajustes, 5.3).
+/// Các mốc thời gian chờ trước khi hiện linh vật (spec cài đặt, 5.3).
 pub const MASCOT_AFTER_OPTIONS: [u32; 4] = [30, 60, 90, 180];
 
-/// Qué servicios tienen que estar en marcha con estos ajustes (spec de
-/// ajustes, 5.4; D104): lo apagado no gasta.
+/// Các dịch vụ cần phải chạy với bộ cài đặt này (spec cài đặt, 5.4; D104):
+/// phần nào tắt thì không tốn tài nguyên.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServiceNeeds {
-    /// Las sesiones multimedia: la página Música o el ecualizador.
+    /// Các phiên đa phương tiện: trang Nhạc hoặc bộ cân bằng âm thanh.
     pub media: bool,
-    /// El volumen maestro (Core Audio): el HUD de volumen o la página Música
-    /// (su control de volumen) (O29).
+    /// Âm lượng chính (Core Audio): HUD âm lượng hoặc trang Nhạc (thanh chỉnh
+    /// âm lượng của nó) (O29).
     pub audio: bool,
-    /// Pedir letras a LRCLIB.
+    /// Tải lời bài hát từ LRCLIB.
     pub lyrics: bool,
-    /// Los vigilantes Bluetooth del aviso de auriculares.
+    /// Trình theo dõi Bluetooth cho thông báo tai nghe.
     pub bluetooth: bool,
-    /// El aviso de Internet.
+    /// Thông báo Internet.
     pub network: bool,
-    /// El hilo WMI del HUD de brillo.
+    /// Luồng WMI cho HUD độ sáng.
     pub brightness: bool,
-    /// El gancho de teclado de Bloq Mayús e idioma.
+    /// Hook bàn phím cho Caps Lock và ngôn ngữ.
     pub keys: bool,
-    /// Los servicios de batería de dispositivos (HID, mandos).
+    /// Các dịch vụ pin thiết bị (HID, tay cầm).
     pub devices: bool,
-    /// El oyente del portapapeles (`AddClipboardFormatListener`, D142).
+    /// Trình lắng nghe bảng nhớ tạm (`AddClipboardFormatListener`, D142).
     pub clipboard: bool,
 }
 
@@ -634,8 +634,8 @@ pub fn needs(s: &Settings) -> ServiceNeeds {
     }
 }
 
-/// El monitor elegido entre los conectados, dados como (id, nombre,
-/// principal): por id, luego por nombre, luego el principal (D103).
+/// Màn hình được chọn trong số các màn hình đang kết nối, dạng (id, tên,
+/// màn hình chính): ưu tiên theo id, rồi theo tên, rồi màn hình chính (D103).
 pub fn choose_monitor<'a>(choice: &MonitorChoice, connected: &'a [(String, String, bool)]) -> Option<&'a (String, String, bool)> {
     let primary = || connected.iter().find(|d| d.2).or_else(|| connected.first());
     match choice {
@@ -649,9 +649,10 @@ pub fn choose_monitor<'a>(choice: &MonitorChoice, connected: &'a [(String, Strin
     }
 }
 
-/// La pantalla que sigue a la del notch entre las conectadas (en el orden de
-/// Windows, el de los números de Ajustes > Pantalla; del último se vuelve al
-/// primero), o `None` si no hay otra (D135).
+/// Màn hình tiếp theo màn hình của notch trong các màn hình đang kết nối
+/// (theo thứ tự của Windows, giống số thứ tự trong Cài đặt > Màn hình; từ
+/// màn hình cuối quay lại màn hình đầu), hoặc `None` nếu không có màn hình
+/// khác (D135).
 pub fn next_monitor(choice: &MonitorChoice, connected: &[(String, String, bool)]) -> Option<MonitorChoice> {
     if connected.len() < 2 {
         return None;
@@ -666,9 +667,9 @@ pub fn next_monitor(choice: &MonitorChoice, connected: &[(String, String, bool)]
 }
 
 impl Settings {
-    /// Elige el estilo del notch. Pasar al Esmerilado o al Líquido enciende
-    /// "Ocultar en capturas", que el cristal necesita para ver lo de detrás;
-    /// el usuario puede apagarlo después (D118).
+    /// Chọn kiểu giao diện cho notch. Chuyển sang Kính mờ hoặc Kính lỏng sẽ bật
+    /// "Ẩn khi chụp màn hình" mà hiệu ứng kính cần để thấy nền phía sau; người
+    /// dùng có thể tắt lại sau đó (D118).
     pub fn choose_style(&mut self, style: Style) {
         if style != self.style && style.is_glass() {
             self.hide_in_capture = true;
@@ -676,7 +677,7 @@ impl Settings {
         self.style = style;
     }
 
-    /// Los ajustes del cristal de `style`, si es de cristal.
+    /// Cài đặt kính của `style`, nếu là kiểu kính.
     pub fn glass_prefs(&self, style: Style) -> Option<&GlassPrefs> {
         match style {
             Style::Frost => Some(&self.frost_glass),
@@ -693,17 +694,17 @@ impl Settings {
         }
     }
 
-    /// El archivo lo escribió una versión más nueva de la app: se puede leer
-    /// (serde ignora lo que no conoce) pero no debe sobrescribirse.
+    /// Tệp được ghi bởi một phiên bản ứng dụng mới hơn: vẫn đọc được (serde bỏ
+    /// qua trường lạ) nhưng không được ghi đè lên.
     pub fn from_a_newer_version(&self) -> bool {
         self.settings_version > SETTINGS_VERSION
     }
 
-    /// Acota lo que esté fuera de rango y fija la versión del esquema
-    /// (spec de ajustes, 5.4; D103).
+    /// Giới hạn những giá trị vượt ngưỡng và cập nhật phiên bản lược đồ
+    /// (spec cài đặt, 5.4; D103).
     pub fn sanitized(mut self) -> Self {
-        // Hasta la v3 el cristal sacaba el notch de las capturas por su
-        // cuenta; desde la v4 lo decide el interruptor (D118).
+        // Cho tới v3, kiểu kính tự ẩn notch khỏi ảnh chụp màn hình; từ v4 trở
+        // đi, công tắc này quyết định (D118).
         if self.settings_version < 4 && self.style.is_glass() {
             self.hide_in_capture = true;
         }
@@ -806,7 +807,7 @@ mod tests {
         );
         assert_eq!((s.pomodoro.focus_min, s.pomodoro.short_min, s.pomodoro.long_min), (25, 5, 15));
         assert!(s.autostart && s.mascot && s.hide_fullscreen && !s.minimal);
-        assert!(!s.hide_in_capture, "el notch sale en las capturas salvo que se pida");
+        assert!(!s.hide_in_capture, "notch xuất hiện trong ảnh chụp màn hình trừ khi yêu cầu ẩn");
         assert_eq!(s.scale, 1.0);
         assert_eq!(s.monitor, MonitorChoice::Primary);
         assert_eq!(s.language, Language::En);
@@ -826,7 +827,7 @@ mod tests {
         );
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.pages.order, o);
-        // Un archivo de antes, sin orden, tiene el de serie.
+        // Tệp cũ chưa có trường thứ tự sẽ lấy thứ tự mặc định.
         let old: Settings = serde_json::from_str(r#"{"pages": {"music": true}}"#).unwrap();
         assert_eq!(old.pages.order, PageOrder::default());
         let junk: Settings = serde_json::from_str(r#"{"pages": {"order": 7}, "time_format": "Nope"}"#).unwrap();
@@ -855,7 +856,7 @@ b	c"
         s.pomodoro.long_name = "x".repeat(40);
         s.pomodoro.long_every = 99;
         let s = s.sanitized();
-        assert_eq!(s.pomodoro.focus_name, "Descansa la ", "se está escribiendo");
+        assert_eq!(s.pomodoro.focus_name, "Descansa la ", "đang được nhập dở");
         assert_eq!(s.pomodoro.short_name, "abc");
         assert_eq!(s.pomodoro.long_name.chars().count(), PHASE_NAME_MAX);
         assert_eq!(s.pomodoro.long_every, 8);
@@ -877,7 +878,7 @@ b	c"
         s.settings_version = 99;
         let s = s.sanitized();
         assert_eq!(s.scale, 1.6);
-        assert_eq!((s.water.from_hour, s.water.to_hour), (8, 20), "se intercambian");
+        assert_eq!((s.water.from_hour, s.water.to_hour), (8, 20), "hoán đổi cho nhau");
         assert_eq!(s.water.every_min, 15);
         assert_eq!((s.water.goal_ml, s.water.sip_ml), (250, 1000));
         assert_eq!((s.pomodoro.focus_min, s.pomodoro.short_min), (120, 60));
@@ -901,7 +902,7 @@ b	c"
         assert_eq!(s.pages, PageToggles::default());
         assert!(s.pages.music && s.pages.pomodoro && s.pages.water && s.pages.shelf && s.pages.todo);
         assert!(s.pomodoro.auto_breaks && s.pomodoro.open_on_end && s.pomodoro.sound);
-        // Los ajustes del Pomodoro de antes de D126 leen lo de siempre.
+        // Các cài đặt Pomodoro từ trước D126 lấy giá trị mặc định.
         assert_eq!(s.pomodoro.long_every, 4);
         assert!(!s.pomodoro.auto_focus && !s.pomodoro.start_on_launch);
         assert!(s.pomodoro.focus_name.is_empty());
@@ -917,7 +918,7 @@ b	c"
         assert_eq!(s.style, Style::Smoke);
         assert_eq!(s.settings_version, SETTINGS_VERSION);
         let glass: Settings = serde_json::from_str(r#"{"settings_version":2,"style":"Liquid"}"#).unwrap();
-        assert!(glass.sanitized().hide_in_capture, "el cristal ya lo dejaba fuera (D118)");
+        assert!(glass.sanitized().hide_in_capture, "kiểu kính vốn đã ẩn khỏi ảnh chụp (D118)");
         let on: Settings = serde_json::from_str(r#"{"settings_version":3,"hide_in_capture":true}"#).unwrap();
         assert!(on.hide_in_capture);
         let bad: Settings = serde_json::from_str(r#"{"settings_version":3,"hide_in_capture":"x"}"#).unwrap();
@@ -926,15 +927,15 @@ b	c"
 
     #[test]
     fn v3_with_glass_keeps_the_notch_out_of_captures() {
-        // En la beta.3 el cristal sacaba el notch de las capturas por su
-        // cuenta: al pasar a la v4 el interruptor lo dice (D118).
+        // Ở beta.3 kiểu kính tự ẩn notch khỏi ảnh chụp: khi lên v4 thì công tắc
+        // sẽ quyết định (D118).
         let glass: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Liquid","hide_in_capture":false}"#).unwrap();
         let glass = glass.sanitized();
         assert!(glass.hide_in_capture);
         assert_eq!(glass.settings_version, SETTINGS_VERSION);
         let plain: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Smoke"}"#).unwrap();
         assert!(!plain.sanitized().hide_in_capture);
-        // Ya en la v4 manda lo guardado, aunque sea con el cristal.
+        // Từ v4 trở đi, giá trị đã lưu được ưu tiên dù dùng kiểu kính.
         let v4: Settings = serde_json::from_str(r#"{"settings_version":4,"style":"Frost","hide_in_capture":false}"#).unwrap();
         assert!(!v4.sanitized().hide_in_capture);
     }
@@ -963,8 +964,8 @@ b	c"
         assert_eq!(s.liquid_glass.blur, d.blur);
         assert_eq!(s.liquid_glass.mode, d.mode);
         assert_eq!(s.frost_glass.blur, BLUR.max);
-        assert_eq!(s.scale, 1.2, "el resto del archivo no se pierde");
-        // Ni un objeto: los de serie, sin romper la carga.
+        assert_eq!(s.scale, 1.2, "phần còn lại của tệp không bị mất");
+        // Không phải object: dùng mặc định mà không làm hỏng quá trình tải.
         let s: Settings = serde_json::from_str(r#"{"liquid_glass":"x","scale":1.1}"#).unwrap();
         assert_eq!(s.liquid_glass, d);
         assert_eq!(s.scale, 1.1);
@@ -983,7 +984,7 @@ b	c"
         assert!(s.glass_prefs_mut(Style::Smoke).is_none());
         let json = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.liquid_glass.blur, 2.0, "se guarda y se vuelve a leer");
+        assert_eq!(back.liquid_glass.blur, 2.0, "được lưu và đọc lại thành công");
     }
 
     #[test]
@@ -991,10 +992,10 @@ b	c"
         let mut s = Settings::default();
         s.choose_style(Style::Liquid);
         assert!(s.style == Style::Liquid && s.hide_in_capture);
-        // Apagarlo después es cosa del usuario, y volver a otro estilo no lo toca.
+        // Tắt sau đó là quyền của người dùng, chuyển sang kiểu khác không đụng tới nó.
         s.hide_in_capture = false;
         s.choose_style(Style::Liquid);
-        assert!(!s.hide_in_capture, "elegir el que ya está no lo vuelve a encender");
+        assert!(!s.hide_in_capture, "chọn lại kiểu đang dùng thì không tự bật lại");
         s.choose_style(Style::Classic);
         assert!(!s.hide_in_capture);
         s.hide_in_capture = true;
@@ -1034,9 +1035,9 @@ b	c"
         assert_eq!(needs(&Settings::default()), all);
         let mut s = Settings::default();
         s.pages.music = false;
-        assert!(needs(&s).media && !needs(&s).lyrics, "sin Música con el ecualizador");
+        assert!(needs(&s).media && !needs(&s).lyrics, "không có Nhạc nhưng vẫn còn bộ cân bằng");
         s.equalizer = false;
-        assert!(!needs(&s).media, "la miniatura sola no arranca los medios");
+        assert!(!needs(&s).media, "chỉ ảnh thu nhỏ không khởi chạy dịch vụ đa phương tiện");
         assert!(s.video_thumb);
         let mut k = Settings::default();
         k.huds.caps_lock = false;
@@ -1053,9 +1054,9 @@ b	c"
         assert!(!n.lyrics && !n.bluetooth && !n.network && !n.brightness && n.media);
         let mut v = Settings::default();
         v.huds.volume = false;
-        assert!(needs(&v).audio, "la página Música tiene su volumen");
+        assert!(needs(&v).audio, "trang Nhạc có điều khiển âm lượng riêng");
         v.pages.music = false;
-        assert!(!needs(&v).audio, "sin HUD ni Música, sin servicio de volumen");
+        assert!(!needs(&v).audio, "không có HUD và không có Nhạc thì không cần dịch vụ âm lượng");
     }
 
     #[test]
@@ -1077,7 +1078,7 @@ b	c"
         let only_b = [dev("B", r"\.\DISPLAY1", true)];
         assert_eq!(choose_monitor(&want, &only_b).unwrap().0, "B");
         let both = [dev("B", r"\.\DISPLAY1", true), dev("A", r"\.\DISPLAY3", false)];
-        assert_eq!(choose_monitor(&want, &both).unwrap().0, "A", "por id aunque cambie el nombre");
+        assert_eq!(choose_monitor(&want, &both).unwrap().0, "A", "theo id dù tên thay đổi");
         let named = MonitorChoice::Named(r"\.\DISPLAY3".into());
         assert_eq!(choose_monitor(&named, &both).unwrap().0, "A");
         assert_eq!(choose_monitor(&MonitorChoice::Primary, &both).unwrap().0, "B");
@@ -1105,14 +1106,14 @@ b	c"
             id: id.into(),
             name: name.into(),
         };
-        // Desde el principal (o siguiéndolo) pasa al siguiente de la lista.
+        // Từ màn hình chính (hoặc đang theo nó) chuyển sang màn hình tiếp theo trong danh sách.
         assert_eq!(next_monitor(&MonitorChoice::Primary, &three), Some(on("B", r"\.\DISPLAY2")));
         assert_eq!(next_monitor(&on("B", r"\.\DISPLAY2"), &three), Some(on("C", r"\.\DISPLAY3")));
-        // Del último vuelve al primero.
+        // Từ màn hình cuối quay lại màn hình đầu.
         assert_eq!(next_monitor(&on("C", r"\.\DISPLAY3"), &three), Some(on("A", r"\.\DISPLAY1")));
-        // Un monitor que ya no está cuenta como el principal.
+        // Màn hình không còn kết nối được coi như màn hình chính.
         assert_eq!(next_monitor(&on("Z", r"\.\DISPLAY9"), &three), Some(on("B", r"\.\DISPLAY2")));
-        // Con uno solo (o ninguno) no hay adónde ir.
+        // Chỉ có một màn hình (hoặc không có) thì không chuyển đi đâu được.
         assert_eq!(next_monitor(&MonitorChoice::Primary, &three[..1]), None);
         assert_eq!(next_monitor(&MonitorChoice::Primary, &[]), None);
     }
@@ -1135,11 +1136,11 @@ b	c"
         assert!(s.minimal);
         assert_eq!(s.water.goal_ml, 1500);
         assert_eq!(s.monitor, MonitorChoice::Primary);
-        assert!(!s.follow_rusty_skin, "un archivo de antes no sigue la skin de Rusty Files");
+        assert!(!s.follow_rusty_skin, "tệp cũ không tự theo skin của Rusty Files");
         let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":true}"#).unwrap();
         assert!(s.follow_rusty_skin);
         let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":"sí"}"#).unwrap();
-        assert!(!s.follow_rusty_skin, "un valor ilegible toma el de serie");
+        assert!(!s.follow_rusty_skin, "giá trị không hợp lệ thì lấy mặc định");
     }
 
     #[test]
@@ -1167,15 +1168,15 @@ b	c"
 
     #[test]
     fn a_file_from_the_apps_drawer_era_loads_without_it() {
-        // D146: el cajón de aplicaciones se quitó. Su página, su interruptor
-        // y su lista se ignoran al leer y no vuelven a escribirse.
+        // D146: ngăn kéo ứng dụng đã bị gỡ bỏ. Trang, công tắc và danh sách
+        // của nó bị bỏ qua khi đọc và không được ghi lại.
         let s: Settings = serde_json::from_str(
             r#"{"settings_version":6,"pages":{"apps":true,"shelf":false,"order":["apps","todo","music"]},
                 "apps":{"items":[{"path":"C:\\x\\A.lnk","name":"A"}]}}"#,
         )
         .unwrap();
         let s = s.sanitized();
-        assert!(!s.pages.shelf, "lo demás de la página se conserva");
+        assert!(!s.pages.shelf, "các cài đặt trang khác vẫn được giữ lại");
         assert_eq!(s.pages.order.keys()[..2], ["todo", "music"]);
         let json = serde_json::to_string(&s).unwrap();
         assert!(!json.contains("apps"), "{json}");
@@ -1183,8 +1184,8 @@ b	c"
 
     #[test]
     fn a_file_without_the_clipboard_gets_it_on_and_unsaved() {
-        // D142: la página nueva aparece encendida y al final; el historial
-        // no se guarda en disco hasta que se pida.
+        // D142: trang mới mặc định được bật và nằm ở cuối; lịch sử không lưu
+        // xuống đĩa cho đến khi được yêu cầu.
         let s: Settings = serde_json::from_str(r#"{"settings_version":6,"pages":{"music":true}}"#).unwrap();
         let s = s.sanitized();
         assert!(s.pages.clipboard);
@@ -1192,9 +1193,9 @@ b	c"
         assert!(needs(&s).clipboard);
         let mut off = s.clone();
         off.pages.clipboard = false;
-        assert!(!needs(&off).clipboard, "apagada, nadie escucha el portapapeles");
+        assert!(!needs(&off).clipboard, "khi tắt, không có gì lắng nghe bảng nhớ tạm");
         let s: Settings = serde_json::from_str(r#"{"pages":{"clipboard":"x"},"keep_clipboard":3}"#).unwrap();
-        assert!(s.pages.clipboard && !s.keep_clipboard, "lo imposible toma el de serie");
+        assert!(s.pages.clipboard && !s.keep_clipboard, "giá trị không hợp lệ thì lấy mặc định");
     }
 
     #[test]
@@ -1246,7 +1247,7 @@ b	c"
         let s: Settings = serde_json::from_str(r#"{"settings_version":7,"future_field":true}"#).unwrap();
         assert!(s.from_a_newer_version());
         assert!(!Settings::default().from_a_newer_version());
-        // Sanear no borra la evidencia antes de que la app decida no escribir.
+        // Làm sạch không xóa bằng chứng trước khi ứng dụng quyết định không ghi.
         assert!(!s.clone().sanitized().from_a_newer_version());
     }
 }

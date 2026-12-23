@@ -1,8 +1,8 @@
-//! La página Música (sección 5.6 del diseño): carátula, título y artista,
-//! barra de progreso con salto, anterior / pausa / siguiente, botón de
-//! letras y volumen maestro al pasar por el altavoz. Dibuja sobre el cuerpo
-//! entero (la cabecera va encima) con la disposición de
-//! `core::music_layout`; en modo Letras ocupa la columna izquierda.
+//! Trang Nhạc (mục 5.6 của thiết kế): ảnh bìa, tiêu đề và nghệ sĩ, thanh
+//! tiến trình cho phép tua, trước / tạm dừng / tiếp theo, nút lời bài hát và
+//! âm lượng chính khi di chuột qua biểu tượng loa. Vẽ trên toàn bộ phần thân
+//! (phần đầu trang nằm trên) theo bố cục của `core::music_layout`; ở chế độ
+//! Lời bài hát sẽ chiếm cột bên trái.
 
 use crate::commands::{Command, MediaCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -16,27 +16,27 @@ use notchneik_core::nowplaying::video_line;
 use notchneik_core::spring::Spring;
 use notchneik_core::timeline::Timeline;
 
-// Textos de la interfaz (en español, D111).
+// Văn bản giao diện (D111).
 const NOTHING_PLAYING: Text = Text::new("No suena nada", "Nothing playing", "Không có nhạc đang phát");
 
-/// Los botones de saltar dentro de un vídeo, iguales en los dos idiomas.
+/// Các nút tua nhanh/lùi trong video, dùng chung cho mọi ngôn ngữ.
 const BACK: &str = "−10";
 const FORWARD: &str = "+10";
 
-/// Tamaño del texto de artista y álbum.
+/// Cỡ chữ cho tên nghệ sĩ và album.
 const ARTIST_SIZE: f32 = 11.5;
-/// Radio de la carátula y escala en pausa.
+/// Bo góc ảnh bìa và tỷ lệ thu phóng khi tạm dừng.
 const ART_RADIUS: f32 = 10.0;
 const ART_PAUSED_SCALE: f32 = 0.94;
-/// Grosor de la barra de progreso y del deslizador de volumen.
+/// Độ dày của thanh tiến trình và thanh trượt âm lượng.
 const BAR_THICK: f32 = 4.0;
 
-/// Estado animado de la página, dentro de `PageUiState`.
+/// Trạng thái hoạt ảnh của trang, nằm trong `PageUiState`.
 #[derive(Clone, Debug)]
 pub struct MusicUi {
-    /// 0 = altavoz solo, 1 = deslizador de volumen desplegado.
+    /// 0 = chỉ hiện biểu tượng loa, 1 = thanh trượt âm lượng đã mở ra.
     volume_reveal: Spring,
-    /// Escala de la carátula (1 sonando, menor en pausa).
+    /// Tỷ lệ ảnh bìa (1 khi đang phát, nhỏ hơn khi tạm dừng).
     art_scale: Spring,
     last_t: f64,
 }
@@ -51,11 +51,11 @@ impl Default for MusicUi {
     }
 }
 
-/// Dibuja la página sobre `body` y atiende su entrada. `lyrics_mode`: la
-/// columna izquierda del modo Letras.
+/// Vẽ trang trên `body` và xử lý đầu vào. `lyrics_mode`: cột bên trái của
+/// chế độ Lời bài hát.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     let now = ui.now;
-    // En modo Letras no hay sitio para la miniatura entera ni para ±10 s.
+    // Ở chế độ Lời bài hát không đủ chỗ cho ảnh thu nhỏ đầy đủ hoặc nút ±10 s.
     let video = !lyrics_mode && st.media.as_ref().is_some_and(|m| m.is_video());
     let l = if video { video_layout(body) } else { layout(body, lyrics_mode) };
     let mu = &mut st.ui.music;
@@ -74,7 +74,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     };
     let mut cmds = Vec::new();
 
-    // --- carátula
+    // --- ảnh bìa
     mu.art_scale.set_target(if m.is_playing() { 1.0 } else { ART_PAUSED_SCALE });
     mu.art_scale.step(dt);
     if !mu.art_scale.is_settled() {
@@ -96,10 +96,10 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         }
     }
 
-    // --- textos
+    // --- văn bản
     ui.c.text(&m.title, l.title, &TextStyle::headline().color(palette::TEXT));
     let artist_line = if video {
-        // Sin título, el nombre de la app ya está en la primera línea.
+        // Không có tiêu đề, tên ứng dụng đã nằm ở dòng đầu tiên.
         video_line(&m.artist, if m.untitled { "" } else { &m.app_name })
     } else if m.album.trim().is_empty() {
         m.artist.clone()
@@ -108,12 +108,12 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     };
     ui.c.text(&artist_line, l.artist, &TextStyle::new(ARTIST_SIZE).color(palette::TEXT_DIM));
 
-    // --- barra y tiempos (solo con duración conocida)
+    // --- thanh tiến trình và thời gian (chỉ khi biết thời lượng)
     if m.timeline.has_duration() {
         let bar = Rect::new(l.bar.x, l.bar.center().y - BAR_THICK / 2.0, l.bar.w, BAR_THICK);
         let fill = m.art_color.unwrap_or(palette::BLUE);
         let scrub = ui.progress_bar(wid("music.bar"), bar, m.timeline.progress_at(now), fill, m.can_seek);
-        // Mientras se arrastra, los tiempos siguen al pulgar.
+        // Trong khi kéo, thời gian chạy theo vị trí con trỏ kéo.
         let shown = match scrub.held {
             Some(f) => Timeline::new(f as f64 * m.timeline.duration_s, m.timeline.duration_s, now, false),
             None => m.timeline,
@@ -126,13 +126,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
             cmds.push(Command::Media(MediaCmd::Seek(f as f64 * m.timeline.duration_s)));
         }
         if m.is_playing() && scrub.held.is_none() {
-            // Solo los frames que mueven la barra o cambian el segundo (O7).
+            // Chỉ vẽ những khung hình làm thanh di chuyển hoặc đổi giây (O7).
             ui.request_live_fps(notchneik_core::music_layout::progress_fps(bar.w, m.timeline.duration_s));
         }
     }
 
-    // --- transporte: píldoras como las del Pomodoro (D132); reproducir es la
-    // acción principal, en el color de la carátula.
+    // --- điều khiển phát: các nút viên giống Pomodoro (D132); nút phát là
+    // hành động chính, mang màu của ảnh bìa.
     let skip = |on: bool| if on { PillStyle::Neutral } else { PillStyle::Disabled };
     if ui.pill(wid("music.prev"), l.prev, "", Some(Icon::Prev), skip(m.can_prev)).clicked && m.can_prev {
         cmds.push(Command::Media(MediaCmd::Prev));
@@ -146,8 +146,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     if ui.pill(wid("music.play"), l.play, "", Some(play_icon), play_style).clicked && m.can_play_pause {
         cmds.push(Command::Media(MediaCmd::PlayPause));
     }
-    // Con un vídeo, "siguiente" cede su sitio al deslizador del volumen
-    // mientras está desplegado: se desvanece y no se puede pulsar.
+    // Với video, nút "tiếp theo" nhường chỗ cho thanh trượt âm lượng
+    // khi đang mở ra: mờ dần đi và không bấm được.
     let covered = if video && st.volume.known {
         mu.volume_reveal.value.clamp(0.0, 1.0)
     } else {
@@ -172,7 +172,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         }
     }
 
-    // --- ir a la ventana del vídeo
+    // --- mở cửa sổ video
     if video
         && ui
             .pill(wid("music.open"), l.open_btn, "", Some(Icon::Open), PillStyle::Utility)
@@ -181,7 +181,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         cmds.push(Command::ShowMediaWindow);
     }
 
-    // --- letras
+    // --- lời bài hát
     let lyrics_style = if st.settings.lyrics_mode {
         PillStyle::UtilityAccent(palette::BLUE)
     } else {
@@ -194,7 +194,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         cmds.push(Command::ToggleLyricsMode);
     }
 
-    // --- volumen
+    // --- âm lượng
     if l.volume_btn.w > 0.0 {
         draw_volume(ui, st, &l, &mut cmds, dt);
     }
@@ -202,7 +202,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     st.cmds.extend(cmds);
 }
 
-/// El altavoz y, al pasar por él, el deslizador de volumen a su izquierda.
+/// Biểu tượng loa và khi di chuột qua sẽ hiện thanh trượt âm lượng bên trái.
 fn draw_volume(ui: &mut Ui, st: &mut AppState, l: &Layout, cmds: &mut Vec<Command>, dt: f32) {
     let v = st.volume;
     let mu = &mut st.ui.music;
@@ -222,7 +222,7 @@ fn draw_volume(ui: &mut Ui, st: &mut AppState, l: &Layout, cmds: &mut Vec<Comman
         Icon::Volume
     };
     let style = if v.known { PillStyle::Utility } else { PillStyle::Disabled };
-    // Pulsar el altavoz silencia o quita el silencio, como el de Windows.
+    // Nhấp vào loa để tắt hoặc bật lại tiếng, giống trong Windows.
     if ui.pill(wid("music.volume"), l.volume_btn, "", Some(icon), style).clicked {
         if let Some(muted) = mute_command(v.known, v.muted) {
             cmds.push(Command::SetMute(muted));
@@ -237,7 +237,7 @@ fn draw_volume(ui: &mut Ui, st: &mut AppState, l: &Layout, cmds: &mut Vec<Comman
         );
         let prev_alpha = ui.c.alpha();
         ui.c.set_alpha(prev_alpha * reveal);
-        // En silencio el nivel se conserva, atenuado, como en Windows.
+        // Khi tắt tiếng, mức âm lượng vẫn giữ nguyên nhưng mờ đi, giống trong Windows.
         let fill = if v.muted { palette::TEXT_FAINT } else { palette::TEXT };
         let scrub = ui.progress_bar(wid("music.volume.slider"), slider, v.level, fill, true);
         ui.c.set_alpha(prev_alpha);
@@ -247,8 +247,8 @@ fn draw_volume(ui: &mut Ui, st: &mut AppState, l: &Layout, cmds: &mut Vec<Comman
     }
 }
 
-/// Sin reproductor: el icono y "Nothing playing", centrados en el espacio
-/// entre la cabecera y los puntos.
+/// Khi không có trình phát: biểu tượng và "Nothing playing", căn giữa trong
+/// khoảng trống giữa phần đầu trang và hàng chấm.
 fn draw_nothing(ui: &mut Ui, body: Rect, lyrics_mode: bool) {
     let w = if lyrics_mode {
         notchneik_core::music_layout::LYRICS_SPLIT_X

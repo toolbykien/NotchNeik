@@ -1,17 +1,17 @@
-//! El ecualizador del notch cerrado: alturas de las barras en función del
-//! tiempo, deterministas y sin estado (como la animación CSS de la landing
-//! de referencia: tres senos desfasados por barra).
+//! Bộ cân bằng âm thanh (equalizer) khi notch đóng: chiều cao các thanh theo
+//! thời gian, có tính tất định và không lưu trạng thái (giống hoạt ảnh CSS của
+//! trang landing tham chiếu: ba sóng sin lệch pha cho mỗi thanh).
 
-/// Periodo base de la animación, en segundos.
+/// Chu kỳ cơ sở của hoạt ảnh, tính bằng giây.
 pub const PERIOD_S: f64 = 0.9;
-/// Frames por segundo del ecualizador con el notch cerrado (el reloj de
-/// frames redondea al divisor del refresco que quede por encima).
+/// Số khung hình mỗi giây của equalizer khi notch đóng (bộ đếm khung hình
+/// làm tròn lên ước số của tần số quét màn hình ngay phía trên).
 pub const FPS: f64 = 8.0;
-/// Altura (0..=1) de las barras en pausa.
+/// Chiều cao (0..=1) của các thanh khi tạm dừng.
 pub const REST_LEVEL: f32 = 0.3;
 
-/// Alturas (0..=1) de `n` barras en el instante `t` (segundos). Quietas y
-/// bajas (`REST_LEVEL`) si no suena nada.
+/// Chiều cao (0..=1) của `n` thanh tại thời điểm `t` (giây). Đứng yên và
+/// thấp (`REST_LEVEL`) nếu không có âm thanh phát.
 pub fn heights(t: f64, playing: bool, n: usize) -> Vec<f32> {
     if !playing {
         return vec![REST_LEVEL; n];
@@ -20,8 +20,8 @@ pub fn heights(t: f64, playing: bool, n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| {
             let phase = i as f64 * 1.7;
-            // Tres senos de periodos distintos, desfasados por barra, sumados
-            // y llevados a 0,15..1.
+            // Ba sóng sin với chu kỳ khác nhau, lệch pha theo từng thanh, cộng lại
+            // rồi đưa về khoảng 0.15..1.
             let s = (w * t + phase).sin() * 0.5 + (1.9 * w * t + 2.0 * phase).sin() * 0.3 + (0.7 * w * t + 0.5 * phase).sin() * 0.2;
             (0.575 + 0.425 * s as f32).clamp(0.15, 1.0)
         })
@@ -39,9 +39,9 @@ mod tests {
         assert_eq!(a.len(), 5);
         assert!(a.iter().chain(&b).all(|h| (0.0..=1.0).contains(h)));
         assert!(a != b);
-        // Las barras no van todas a la vez.
+        // Các thanh không chuyển động đồng loạt.
         assert!(a.iter().any(|h| (h - a[0]).abs() > 0.05));
-        // Nunca desaparecen del todo.
+        // Không bao giờ biến mất hoàn toàn.
         assert!(a.iter().chain(&b).all(|h| *h >= 0.1));
     }
 

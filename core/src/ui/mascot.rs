@@ -1,14 +1,14 @@
-//! La mascota del notch en reposo y cuándo se entra en reposo
-//! (spec de avisos y HUDs, 5.3 y 6.5; D100).
+//! Linh vật của notch khi nghỉ và điều kiện chuyển sang trạng thái nghỉ
+//! (spec thông báo và HUD, mục 5.3 và 6.5; D100).
 //!
-//! La mascota no tiene estado que avance: sus parpadeos y miradas salen de
-//! una semilla, así que `pose(now)` y `next_change(now)` son funciones puras
-//! y la app solo despierta en los instantes en que algo cambia.
+//! Linh vật không giữ trạng thái tự tiến triển: các lần chớp mắt và liếc nhìn
+//! được tạo từ một hạt giống (seed), nên `pose(now)` và `next_change(now)` là
+//! hàm thuần túy và app chỉ thức dậy tại đúng thời điểm có thay đổi.
 
 use crate::i18n::Text;
 use serde::{Deserialize, Serialize};
 
-/// Tipo de mascota que aparece en el notch en reposo.
+/// Loại linh vật xuất hiện trên notch khi nghỉ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MascotKind {
     #[default]
@@ -39,68 +39,68 @@ impl MascotKind {
     }
 }
 
-/// Reposo tras este tiempo sin tocar el ratón ni el teclado.
+/// Vào trạng thái nghỉ sau khoảng thời gian này không chạm chuột hay bàn phím.
 pub const REST_AFTER_S: f64 = 90.0;
-/// La mascota se duerme a este tiempo de reposo.
+/// Linh vật ngủ sau khoảng thời gian nghỉ này.
 pub const SLEEP_AFTER_S: f64 = 60.0;
-/// En modo "siempre visible", la mascota duerme tras 3 minutos sin actividad.
+/// Ở chế độ "luôn hiển thị", linh vật ngủ sau 3 phút không có hoạt động.
 pub const ALWAYS_SLEEP_AFTER_S: f64 = 180.0;
-/// Un parpadeo, de abierto a abierto.
+/// Một lần chớp mắt, từ lúc mở đến khi mở lại.
 pub const BLINK_S: f64 = 0.15;
-/// Una mirada a un lado, entera.
+/// Một lần liếc sang một bên, trọn vẹn.
 pub const GLANCE_S: f64 = 1.2;
-/// Lo que tardan las pupilas en ir y volver.
+/// Thời gian để đồng tử di chuyển đi và quay về.
 pub const GLANCE_RAMP_S: f64 = 0.12;
-/// El saludo al volver.
+/// Lời chào khi người dùng quay lại.
 pub const GREET_S: f64 = 0.9;
-/// Lo que tardan los ojos en cerrarse al dormirse.
+/// Thời gian mắt khép lại khi đi vào giấc ngủ.
 pub const DOZE_S: f64 = 0.4;
 
-/// Lo que impide entrar en reposo.
+/// Những điều kiện ngăn không cho vào trạng thái nghỉ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RestBlockers {
     pub mascot_on: bool,
     pub minimal: bool,
-    /// Abierto, con un aviso o un HUD, o con un arrastre encima.
+    /// Đang mở, đang có thông báo hay HUD, hoặc đang kéo tệp qua.
     pub busy: bool,
     pub music_playing: bool,
     pub fullscreen: bool,
 }
 
-/// Si se puede entrar en reposo (spec 6.5): con la mascota activada, sin
-/// minimal (no cabe en 6 dp), libre, sin música sonando y sin pantalla
-/// completa.
+/// Có thể vào trạng thái nghỉ hay không (spec 6.5): đã bật linh vật, không ở
+/// chế độ tối giản (không đủ chỗ trong 6 dp), đang rảnh, không phát nhạc và
+/// không ở chế độ toàn màn hình.
 pub fn can_rest(b: &RestBlockers) -> bool {
     b.mascot_on && !b.minimal && !b.busy && !b.music_playing && !b.fullscreen
 }
 
-/// Lo que falta para el reposo tras `idle_s` sin entrada (al menos 0).
+/// Thời gian còn lại trước khi nghỉ sau `idle_s` giây không có thao tác (tối thiểu 0).
 pub fn rest_wait(idle_s: f64, after_s: f64) -> f64 {
     (after_s - idle_s).max(0.0)
 }
 
-/// Cómo está la mascota en un instante.
+/// Tư thế của linh vật tại một thời điểm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
-    /// 1 abiertos, 0 cerrados.
+    /// 1 là mở mắt, 0 là nhắm mắt.
     pub open: f32,
-    /// Hacia dónde miran las pupilas: -1 izquierda, 1 derecha.
+    /// Hướng nhìn của đồng tử: -1 bên trái, 1 bên phải.
     pub look: f32,
-    /// Mirada vertical: -1 arriba, 1 abajo (asomarse a la pantalla).
+    /// Hướng nhìn dọc: -1 lên trên, 1 xuống dưới (ngó xuống màn hình).
     pub look_y: f32,
-    /// Inclinación curiosa de la cabeza: -1 izquierda, 1 derecha.
+    /// Độ nghiêng đầu tò mò: -1 sang trái, 1 sang phải.
     pub tilt: f32,
-    /// Curiosidad / atención (0..1): ojos un poco más abiertos y orejas atentas.
+    /// Độ tò mò / chú ý (0..1): mắt mở to hơn một chút và tai vểnh lên.
     pub curious: f32,
-    /// Guiño: -1 ojo izquierdo, 1 ojo derecho.
+    /// Nháy một mắt: -1 mắt trái, 1 mắt phải.
     pub wink: f32,
-    /// Salto suave: positivo sube, negativo se agacha un poco.
+    /// Nhún nhẹ: dương nhảy lên, âm hơi cúi xuống.
     pub bounce: f32,
-    /// 0 despierta, 1 dormida (ojos en arco).
+    /// 0 thức, 1 ngủ (mắt nhắm hình vòng cung).
     pub asleep: f32,
-    /// 1 mientras saluda (ojos sonrientes).
+    /// 1 khi đang chào (mắt cười).
     pub smile: f32,
-    /// Opacidad de los mofletes.
+    /// Độ rõ của hai má hồng.
     pub cheeks: f32,
 }
 
@@ -121,7 +121,7 @@ impl Default for Pose {
     }
 }
 
-/// Resultado de evaluar un gesto en su instante local `g`.
+/// Kết quả đánh giá một cử chỉ tại thời điểm cục bộ `g`.
 #[derive(Clone, Copy, Debug)]
 struct GestureEval {
     open: f32,
@@ -151,7 +151,7 @@ impl Default for GestureEval {
     }
 }
 
-/// Tiempo de transición suave para los gestos de curiosidad.
+/// Thời gian chuyển tiếp mượt mà cho các cử chỉ tò mò.
 const GESTURE_RAMP_S: f64 = 0.16;
 
 #[derive(Clone, Copy, Debug)]
@@ -351,7 +351,7 @@ struct Gesture {
     kind: GestureKind,
 }
 
-/// La mascota desde que entró en reposo.
+/// Linh vật kể từ khi bắt đầu nghỉ.
 #[derive(Clone, Debug)]
 pub struct Mascot {
     entered: f64,
@@ -370,7 +370,7 @@ impl Mascot {
         }
     }
 
-    /// Cuándo entró en reposo.
+    /// Thời điểm bắt đầu vào trạng thái nghỉ.
     pub fn entered(&self) -> f64 {
         self.entered
     }
@@ -379,8 +379,8 @@ impl Mascot {
         self.entered + self.sleep_after
     }
 
-    /// Aplaza el momento de dormir para mantener a la mascota despierta
-    /// mientras el usuario sigue activo.
+    /// Lùi thời điểm đi ngủ để giữ linh vật thức trong khi người dùng vẫn
+    /// đang thao tác.
     pub fn keep_awake(&mut self, now: f64, sleep_after: f64) {
         if now - self.entered > ALWAYS_SLEEP_AFTER_S && !self.animating(now) {
             let mut rng = self.seed | 1;
@@ -392,8 +392,8 @@ impl Mascot {
         }
     }
 
-    /// Los parpadeos hasta dormirse: cuándo empiezan y, si tras él mira a un
-    /// lado, hacia dónde (más o menos uno de cada tres).
+    /// Các lần chớp mắt cho đến lúc ngủ: thời điểm bắt đầu và, nếu sau đó có
+    /// liếc sang một bên thì hướng nào (khoảng một phần ba số lần).
     pub(crate) fn blinks(&self) -> impl Iterator<Item = (f64, Option<f32>)> + '_ {
         let mut rng = self.seed | 1;
         let mut t = self.entered;
@@ -406,8 +406,8 @@ impl Mascot {
         })
     }
 
-    /// Gestos espontáneos (ngó nghiêng, liếc xuống, nghiêng đầu tò mò)
-    /// que no se solapan con los parpadeos ni sus miradas.
+    /// Các cử chỉ tự phát (ngó nghiêng, liếc xuống, nghiêng đầu tò mò)
+    /// không chồng chéo với các lần chớp mắt hay liếc nhìn.
     fn gestures(&self) -> Vec<Gesture> {
         let mut rng = (self.seed ^ 0x9E37_79B9) | 1;
         let end = self.sleep_at() - 2.0;
@@ -451,7 +451,7 @@ impl Mascot {
         out
     }
 
-    /// La pose en `now`.
+    /// Tư thế tại `now`.
     pub fn pose(&self, now: f64) -> Pose {
         if self.greet_at.is_some_and(|g| now >= g) {
             return Pose {
@@ -470,7 +470,7 @@ impl Mascot {
             }
             let t = (now - b) / BLINK_S;
             if t < 1.0 {
-                // Se cierran hasta la mitad y se vuelven a abrir.
+                // Nhắm lại đến giữa rồi mở ra lại.
                 open = ((t - 0.5).abs() * 2.0) as f32;
             }
             if let Some(dir) = glance {
@@ -509,7 +509,7 @@ impl Mascot {
         }
     }
 
-    /// Los instantes en que la pose empieza o deja de cambiar.
+    /// Các thời điểm mà tư thế bắt đầu hoặc ngừng thay đổi.
     fn changes(&self) -> Vec<f64> {
         if let Some(g) = self.greet_at {
             return vec![g, g + GREET_S];
@@ -529,14 +529,14 @@ impl Mascot {
         v
     }
 
-    /// El siguiente instante tras `now` en que la pose cambia, o `None` si
-    /// ya no cambiará (dormida y quieta).
+    /// Thời điểm kế tiếp sau `now` mà tư thế thay đổi, hoặc `None` nếu sẽ
+    /// không đổi nữa (đang ngủ yên).
     pub fn next_change(&self, now: f64) -> Option<f64> {
         self.changes().into_iter().filter(|t| *t > now).reduce(f64::min)
     }
 
-    /// Si en `now` la pose se está moviendo (hay que pedir frames): un
-    /// parpadeo, las pupilas yendo o volviendo, un gesto o los ojos cerrándose.
+    /// Tư thế tại `now` có đang chuyển động không (cần yêu cầu vẽ khung hình):
+    /// một lần chớp mắt, đồng tử đang đi hoặc về, một cử chỉ, hay mắt đang khép lại.
     pub fn animating(&self, now: f64) -> bool {
         if self.greet_at.is_some() {
             return false;
@@ -555,18 +555,18 @@ impl Mascot {
             })
     }
 
-    /// Volvió el usuario: saluda.
+    /// Người dùng đã quay lại: chào.
     pub fn greet(&mut self, now: f64) {
         self.greet_at = Some(now);
     }
 
-    /// El saludo terminó.
+    /// Lời chào đã kết thúc.
     pub fn greeting_done(&self, now: f64) -> bool {
         self.greet_at.is_some_and(|g| now >= g + GREET_S)
     }
 }
 
-/// Xorshift32: los intervalos de los parpadeos, sin dependencias.
+/// Xorshift32: tạo khoảng cách giữa các lần chớp mắt, không cần thư viện ngoài.
 fn xorshift(s: &mut u32) -> u32 {
     let mut x = *s;
     x ^= x << 13;

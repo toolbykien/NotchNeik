@@ -1,4 +1,4 @@
-//! Estado compartido entre la app, las páginas y las actividades (sección 5.4 del diseño).
+//! Trạng thái dùng chung giữa ứng dụng, các trang và các hoạt động (mục 5.4 của thiết kế).
 
 use crate::commands::Command;
 use crate::events::LyricsResult;
@@ -13,43 +13,43 @@ use notchneik_core::settings::Settings;
 use notchneik_core::store::Store;
 use notchneik_core::timeline::Timeline;
 
-/// Lo que el notch muestra ahora mismo.
+/// Trạng thái notch đang hiển thị ngay lúc này.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // Rest y Hud llegan en planes posteriores
+#[allow(dead_code)] // Rest và Hud sẽ có trong các kế hoạch tiếp theo
 pub enum Mode {
-    /// Reposo: la mascota "Bolitas" en vez del cerrado (D101).
+    /// Nghỉ: hiển thị linh vật "Bolitas" thay cho trạng thái đóng (D101).
     Rest,
-    /// Cerrado: reloj, batería, ecualizador.
+    /// Đóng: đồng hồ, pin, bộ cân bằng âm thanh.
     Closed,
-    /// Abierto en una página.
+    /// Mở tại một trang.
     Open(PageKind),
-    /// Letras: submodo de Música a 520 dp (plan posterior).
+    /// Lời bài hát: chế độ phụ của Âm nhạc ở 520 dp (kế hoạch sau).
     Lyrics,
-    /// Un aviso breve: de momento, el recordatorio de agua.
+    /// Thông báo ngắn: hiện tại là lời nhắc uống nước.
     Peek(PeekKind),
-    /// Un HUD de teclado (plan posterior).
+    /// HUD bàn phím (kế hoạch sau).
     Hud(HudKind),
-    /// El planificador: el notch crece hasta `AppState::planner_size` y la
-    /// ventana se agranda mientras está abierto (D62).
+    /// Trình lập kế hoạch: notch phóng to tới `AppState::planner_size` và
+    /// cửa sổ mở rộng khi đang mở (D62).
     Planner,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeekKind {
-    /// Toca beber (D52): con botón Drink, dura `PEEK_S`.
+    /// Đến giờ uống nước (D52): kèm nút Drink, kéo dài `PEEK_S`.
     Water,
-    /// "Time's up" de una tarea (spec 6.4, D75): Snooze y Done.
+    /// "Time's up" của một tác vụ (đặc tả 6.4, D75): Snooze và Done.
     Task(u64),
-    /// "¿Iniciar NotchNeik con Windows?", una vez, como complemento de Rusty
-    /// Files (D148): No y Sí.
+    /// "Khởi động NotchNeik cùng Windows?", hỏi một lần, với tư cách tiện ích của
+    /// Rusty Files (D148): No và Yes.
     AskAutostart,
-    /// El cargador entró (`charging`) o salió, con el porcentaje si se sabe.
+    /// Bộ sạc vừa cắm (`charging`) hoặc rút ra, kèm phần trăm pin nếu biết.
     Charger { charging: bool, percent: Option<u8> },
-    /// Unos auriculares Bluetooth se conectaron.
+    /// Tai nghe Bluetooth vừa kết nối.
     Headphones { name: String, battery: Option<u8> },
-    /// Internet se perdió o volvió (`name`: la Wi-Fi; None con cable).
+    /// Mạng Internet bị mất hoặc có lại (`name`: tên Wi-Fi; None nếu dùng cáp).
     Network { online: bool, name: Option<String> },
-    /// Un dispositivo bajó del umbral de batería (spec de dispositivos, 6.4).
+    /// Một thiết bị xuống dưới ngưỡng pin (đặc tả thiết bị, mục 6.4).
     LowBattery {
         name: String,
         kind: notchneik_core::devices::DeviceKind,
@@ -57,7 +57,7 @@ pub enum PeekKind {
     },
 }
 
-/// Un HUD compacto de 220×36 (spec de avisos y HUDs, 5.2; D92).
+/// Một HUD nhỏ gọn kích thước 220×36 (đặc tả thông báo và HUD, mục 5.2; D92).
 #[derive(Clone, Debug, PartialEq)]
 pub enum HudKind {
     Volume {
@@ -66,60 +66,60 @@ pub enum HudKind {
     },
     Brightness(u8),
     CapsLock(bool),
-    /// El nombre corto ("SPA") y el de la distribución ("Spanish").
+    /// Tên ngắn ("SPA") và tên bố cục bàn phím ("Spanish").
     Language {
         short: String,
         layout: String,
     },
 }
 
-/// Estado de energía del PC (batería y cargador).
+/// Trạng thái năng lượng của PC (pin và bộ sạc).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PowerState {
     pub percent: Option<u8>,
-    /// La batería se está cargando (el rayo del anillo).
+    /// Pin đang được sạc (hình tia sét trong vòng tròn).
     pub charging: bool,
     pub has_battery: bool,
-    /// El cargador está enchufado (`ACLineStatus`), cargue o no: con la
-    /// batería llena o un límite de carga, `charging` se apaga (D89).
+    /// Bộ sạc đang cắm (`ACLineStatus`), bất kể có đang sạc hay không: khi pin đầy
+    /// hoặc bị giới hạn mức sạc, `charging` sẽ tắt (D89).
     pub ac_online: bool,
 }
 
-/// La sesión multimedia que el notch muestra (sección 5.7 del diseño).
+/// Phiên đa phương tiện mà notch hiển thị (mục 5.7 của thiết kế).
 #[derive(Clone, Debug)]
 pub struct MediaSession {
-    /// AUMID o nombre del exe que informa a los controles multimedia.
+    /// AUMID hoặc tên tệp exe báo cáo lên trình điều khiển đa phương tiện.
     pub app_id: String,
-    /// Nombre legible del reproductor ("Spotify", "YouTube").
+    /// Tên dễ đọc của trình phát ("Spotify", "YouTube").
     pub app_name: String,
     pub title: String,
     pub artist: String,
     pub album: String,
     pub art: Option<Image>,
-    /// Color de acento sacado de la carátula.
+    /// Màu nhấn trích xuất từ ảnh bìa.
     pub art_color: Option<Color>,
     pub timeline: Timeline,
     pub can_prev: bool,
     pub can_next: bool,
     pub can_play_pause: bool,
     pub can_seek: bool,
-    /// La app informa que es un vídeo (los navegadores Chromium no lo hacen).
+    /// Ứng dụng tự báo là video (các trình duyệt Chromium không làm điều này).
     pub reported_video: bool,
-    /// Suena sin título: `title` es el nombre de la app (D160).
+    /// Đang phát không có tiêu đề: `title` lấy theo tên ứng dụng (D160).
     pub untitled: bool,
-    /// Viene detrás de un vídeo de la misma app y aún no se sabe su miniatura:
-    /// mientras, se enseña como vídeo, para no cambiar dos veces de disposición.
+    /// Tiếp nối ngay sau một video từ cùng ứng dụng và chưa có ảnh thu nhỏ:
+    /// tạm thời hiển thị như video để không đổi bố cục hai lần.
     pub video_pending: bool,
-    /// Identifica la canción: carátulas y letras que lleguen tarde para otra
-    /// clave se descartan.
+    /// Định danh bài hát: ảnh bìa và lời bài hát đến muộn cho khóa khác
+    /// sẽ bị loại bỏ.
     pub track_key: String,
 }
 
 impl MediaSession {
-    /// La identidad de una canción: título y artista. El álbum no cuenta
-    /// (O28, D122): YouTube Music lo publica un momento después, y con él en
-    /// la clave la canción "cambiaba" (carátula decodificada dos veces, la
-    /// letra pedida de nuevo).
+    /// Danh tính của một bài hát: tiêu đề và nghệ sĩ. Album không tính
+    /// (O28, D122): YouTube Music công bố album trễ một chút, nếu tính vào
+    /// khóa thì bài hát bị coi là "đổi" (giải mã ảnh bìa hai lần, tải lại
+    /// lời bài hát).
     pub fn make_track_key(title: &str, artist: &str, _album: &str) -> String {
         format!("{}\u{1}{}", title.trim(), artist.trim())
     }
@@ -128,15 +128,15 @@ impl MediaSession {
         self.timeline.playing
     }
 
-    /// Si se enseña como un vídeo (D156). La miniatura llega después que el
-    /// título, y con ella puede pasar de canción a vídeo.
+    /// Kiểm tra xem có hiển thị như video không (D156). Ảnh thu nhỏ đến sau
+    /// tiêu đề, và dựa vào nó có thể chuyển từ bài hát sang video.
     pub fn is_video(&self) -> bool {
         let art = self.art.as_ref().map(|a| (a.width, a.height));
         self.video_pending || media_kind(self.reported_video, art) == MediaKind::Video
     }
 }
 
-/// En qué punto está la búsqueda de la letra de la canción actual.
+/// Trạng thái tìm kiếm lời của bài hát hiện tại.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum LyricsStatus {
     #[default]
@@ -148,30 +148,30 @@ pub enum LyricsStatus {
     Error(String),
 }
 
-/// La letra de la canción actual (sección 5.8 del diseño).
+/// Lời của bài hát hiện tại (mục 5.8 của thiết kế).
 #[derive(Clone, Debug, Default)]
 pub struct LyricsState {
     pub track_key: String,
     pub status: LyricsStatus,
     pub lyrics: Option<Lyrics>,
-    /// De dónde salió ("LRCLIB").
-    #[allow(dead_code)] // va en el `Debug` del log; la interfaz aún no lo muestra (D23)
+    /// Nguồn tìm được ("LRCLIB").
+    #[allow(dead_code)] // xuất hiện trong `Debug` của nhật ký; giao diện chưa hiển thị (D23)
     pub source: String,
 }
 
-/// Volumen maestro de Windows.
+/// Âm lượng chính của Windows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VolumeState {
     /// 0..=1.
     pub level: f32,
     pub muted: bool,
-    /// Ya se recibió un primer informe.
+    /// Đã nhận được báo cáo đầu tiên.
     pub known: bool,
 }
 
-/// Aplica un informe de la sesión multimedia. Devuelve `true` si cambió la
-/// canción (o apareció o desapareció la sesión): entonces la letra se
-/// reinicia; la carátula se conserva solo si es la misma canción.
+/// Áp dụng báo cáo phiên đa phương tiện. Trả về `true` nếu bài hát thay đổi
+/// (hoặc phiên xuất hiện hay biến mất): khi đó lời bài hát được đặt lại;
+/// ảnh bìa chỉ được giữ lại nếu vẫn là cùng một bài hát.
 pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
     let changed = match (&st.media, &session) {
         (None, None) => false,
@@ -188,7 +188,7 @@ pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
             st.media = Some(new);
         }
         (Some(old), Some(mut new)) => {
-            // Solo si había una miniatura a la vista (o ya se le guardaba el sitio).
+            // Chỉ khi trước đó có ảnh thu nhỏ đang hiển thị (hoặc đang giữ chỗ sẵn cho nó).
             let held = old.is_video() && (old.art.is_some() || old.video_pending);
             new.video_pending = new.art.is_none() && old.app_id == new.app_id && held;
             st.media = Some(new);
@@ -201,7 +201,7 @@ pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
     changed
 }
 
-/// Carátula para `track_key`: solo entra si sigue siendo la canción actual.
+/// Ảnh bìa cho `track_key`: chỉ áp dụng nếu vẫn là bài hát hiện tại.
 pub fn apply_art(st: &mut AppState, track_key: &str, art: Option<Image>) {
     if let Some(m) = st.media.as_mut().filter(|m| m.track_key == track_key) {
         m.art_color = art.as_ref().map(|a| a.accent_color().for_island_accent());
@@ -210,8 +210,8 @@ pub fn apply_art(st: &mut AppState, track_key: &str, art: Option<Image>) {
     }
 }
 
-/// Resultado de la búsqueda de letra para `track_key`: solo entra si sigue
-/// siendo la canción actual.
+/// Kết quả tìm kiếm lời bài hát cho `track_key`: chỉ áp dụng nếu vẫn
+/// là bài hát hiện tại.
 pub fn apply_lyrics(st: &mut AppState, track_key: &str, result: LyricsResult) {
     if st.media.as_ref().is_none_or(|m| m.track_key != track_key) {
         return;
@@ -230,7 +230,7 @@ pub fn apply_lyrics(st: &mut AppState, track_key: &str, result: LyricsResult) {
     };
 }
 
-/// Estado transitorio de las páginas (desplazamientos, campos de texto…).
+/// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
 #[derive(Debug, Default)]
 pub struct PageUiState {
     pub header: crate::pages::header::HeaderUi,
@@ -249,57 +249,57 @@ pub struct AppState {
     pub page: PageKind,
     pub ui: PageUiState,
     pub cmds: Vec<Command>,
-    /// Sube con cada cambio de `store` que se guarda: las vistas calculadas
-    /// de las tareas se rehacen solo entonces (O25).
+    /// Tăng mỗi khi có thay đổi của `store` được lưu: các khung nhìn tính toán
+    /// của tác vụ chỉ được tạo lại khi đó (O25).
     pub store_rev: u64,
-    /// Lo que mide el texto del notch cerrado con la fecha (D126): lo apunta
-    /// el dibujo y lo usa la geometría del frame siguiente.
+    /// Độ rộng đo được của văn bản notch khi đóng kèm ngày (D126): phần vẽ ghi
+    /// lại và hình học của khung hình kế tiếp dùng nó.
     pub closed_text_w: f32,
-    /// Segundos monotónicos del frame actual.
+    /// Số giây đơn điệu của khung hình hiện tại.
     pub now: f64,
-    /// Hora local del frame actual.
+    /// Giờ địa phương của khung hình hiện tại.
     pub local: LocalDateTime,
-    /// Reloj de pared del frame actual (segundos Unix), el del Pomodoro.
+    /// Đồng hồ hệ thống của khung hình hiện tại (giây Unix), dùng cho Pomodoro.
     pub wall: f64,
-    /// El Pomodoro (no se guarda entre arranques, D43).
+    /// Pomodoro (không lưu giữa các lần khởi động, D43).
     pub pomodoro: Pomodoro,
-    /// Lo que dice la clave Run (None hasta que se lee).
+    /// Giá trị đọc từ khóa Run (None cho tới khi đọc xong).
     pub autostart: Option<bool>,
-    /// La sesión multimedia activa, si hay.
+    /// Phiên đa phương tiện đang hoạt động, nếu có.
     pub media: Option<MediaSession>,
     pub lyrics: LyricsState,
     pub volume: VolumeState,
-    /// Tamaño del planificador en dp: 760×460, o menos si no cabe en el área
-    /// de trabajo del monitor (lo calcula `layout_surface`).
+    /// Kích thước trình lập kế hoạch theo dp: 760×460, hoặc nhỏ hơn nếu không vừa
+    /// vùng làm việc của màn hình (do `layout_surface` tính).
     pub planner_size: (f32, f32),
-    /// Lo que se sabe de cada ruta del Shelf (tamaño, carpeta, si falta),
-    /// por ruta tal como está guardada; vacío hasta que el trabajador
-    /// contesta.
+    /// Thông tin đã biết của từng đường dẫn trên Shelf (kích thước, thư mục,
+    /// có bị thiếu không), theo đường dẫn đã lưu; trống cho tới khi worker
+    /// trả lời.
     pub shelf_info: std::collections::HashMap<String, notchneik_core::shelf::PathInfo>,
-    /// Un arrastre de archivos está sobre el notch: lo que pasaría al
-    /// soltarlo (la página Shelf enseña la zona de soltar, D83).
+    /// Đang kéo tệp qua notch: kết quả sẽ xảy ra nếu thả vào
+    /// (trang Shelf hiển thị vùng thả, D83).
     pub drop_zone: Option<notchneik_core::shelf::DropVerdict>,
-    /// La mascota, mientras el notch está en reposo (D101).
+    /// Linh vật, khi notch đang ở trạng thái nghỉ (D101).
     pub mascot: Option<notchneik_core::mascot::Mascot>,
-    /// La batería de los dispositivos, unidas sus fuentes.
+    /// Pin của các thiết bị, gộp từ các nguồn của chúng.
     pub devices: notchneik_core::devices::DeviceBook,
-    /// Qué dispositivos ya avisaron de batería baja.
+    /// Những thiết bị đã thông báo pin yếu.
     pub low_battery: notchneik_core::devices::alert::LowBatteryWatch,
-    /// Cuándo se pidió la última ronda de lecturas (segundos monótonos).
+    /// Thời điểm yêu cầu lượt đọc pin gần nhất (giây đơn điệu).
     pub devices_round_s: Option<f64>,
-    /// Miniaturas del Shelf por ruta: la ruta está desde que se pide, con
-    /// None mientras se espera o si no hay miniatura (D84).
+    /// Ảnh thu nhỏ của Shelf theo đường dẫn: đường dẫn có mặt ngay từ khi yêu cầu,
+    /// mang giá trị None trong lúc chờ hoặc nếu không có ảnh thu nhỏ (D84).
     pub shelf_thumbs: std::collections::HashMap<String, Option<Image>>,
-    /// El historial del portapapeles (D142): en memoria; en `clipboard.json`
-    /// solo con `keep_clipboard`.
+    /// Lịch sử clipboard (D142): nằm trong bộ nhớ; chỉ lưu vào `clipboard.json`
+    /// khi bật `keep_clipboard`.
     pub clips: notchneik_core::cliphist::ClipHistory,
-    /// Mantiene el notch abierto aunque el ratón se aparte, hasta volver a pulsar el pin.
+    /// Giữ notch luôn mở kể cả khi chuột rời đi, cho tới khi bấm ghim lại.
     pub pinned: bool,
 }
 
 impl AppState {
-    /// Olvida los dispositivos (al apagar su batería): sin anillos fantasma
-    /// al volver a encenderla.
+    /// Quên toàn bộ thiết bị (khi tắt hiển thị pin thiết bị): tránh vòng pin ma
+    /// khi bật lại.
     pub fn forget_devices(&mut self) {
         self.devices.clear();
         self.low_battery = Default::default();
@@ -308,7 +308,7 @@ impl AppState {
 
     pub fn new(settings: Settings, store: Store) -> Self {
         let page = PageKind::from_key(&store.last_page).unwrap_or(PageKind::Music);
-        // La página guardada puede estar apagada (D104).
+        // Trang đã lưu có thể đã bị tắt (D104).
         let page = crate::pages::next_enabled_page(page, &settings.pages);
         let pomodoro = Pomodoro::new(settings.pomodoro.clone());
         Self {
@@ -345,8 +345,8 @@ impl AppState {
         self.cmds.push(c);
     }
 
-    /// Guardar los datos pronto (con debounce).
-    #[allow(dead_code)] // usado por To-do, Agua y Shelf
+    /// Lưu dữ liệu sớm (có debounce).
+    #[allow(dead_code)] // được sử dụng bởi To-do, Nước và Shelf
     pub fn save(&mut self) {
         self.cmds.push(Command::SaveStore);
     }
@@ -391,7 +391,7 @@ mod tests {
         }
     }
 
-    /// Una imagen negra de `w`×`h`.
+    /// Một ảnh đen kích thước `w`×`h`.
     fn art(w: u32, h: u32) -> Option<Image> {
         Some(ImageData::new(w, h, vec![0; (w * h * 4) as usize]))
     }
@@ -404,7 +404,7 @@ mod tests {
         assert!(!st.media.as_ref().unwrap().is_video());
         apply_art(&mut st, &a.track_key, art(110, 62));
         assert!(st.media.as_ref().unwrap().is_video());
-        // Un informe nuevo de la misma pista no lo devuelve a música.
+        // Báo cáo mới của cùng một bài hát không chuyển nó ngược về nhạc.
         apply_media(&mut st, Some(a));
         assert!(st.media.as_ref().unwrap().is_video());
     }
@@ -414,13 +414,13 @@ mod tests {
         let mut st = AppState::new(Settings::default(), Store::default());
         apply_media(&mut st, Some(session("A", "X")));
         apply_art(&mut st, &session("A", "X").track_key, art(110, 62));
-        // La siguiente de la misma app sigue como vídeo hasta saberse...
+        // Bài tiếp theo của cùng ứng dụng vẫn coi như video cho đến khi xác định được...
         let b = session("B", "X");
         apply_media(&mut st, Some(b.clone()));
         assert!(st.media.as_ref().unwrap().is_video());
         apply_media(&mut st, Some(b.clone()));
-        assert!(st.media.as_ref().unwrap().is_video(), "otro informe de la misma");
-        // ...y con su carátula cuadrada es una canción.
+        assert!(st.media.as_ref().unwrap().is_video(), "một báo cáo khác của cùng bài hát");
+        // ...và nếu ảnh bìa hình vuông thì đó là bài hát.
         apply_art(&mut st, &b.track_key, art(62, 62));
         assert!(!st.media.as_ref().unwrap().is_video());
     }
@@ -431,7 +431,7 @@ mod tests {
         let mut a = session("A", "X");
         a.reported_video = true;
         apply_media(&mut st, Some(a));
-        // La anterior no enseñaba miniatura: no hay sitio que guardar.
+        // Bài trước không hiện ảnh thu nhỏ: không cần giữ chỗ.
         apply_media(&mut st, Some(session("B", "X")));
         assert!(!st.media.as_ref().unwrap().video_pending);
     }
@@ -445,7 +445,7 @@ mod tests {
         apply_media(&mut st, Some(b.clone()));
         apply_art(&mut st, &b.track_key, None);
         assert!(!st.media.as_ref().unwrap().is_video());
-        // Y la de otra app nunca hereda.
+        // Và bài từ ứng dụng khác không bao giờ kế thừa.
         apply_art(&mut st, &b.track_key, art(110, 62));
         let mut c = session("C", "X");
         c.app_id = "otra.exe".into();
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_song_with_the_last_videos_thumbnail_is_corrected() {
-        // Algunos reproductores publican primero la miniatura anterior.
+        // Một số trình phát công bố ảnh thu nhỏ của bài trước đó trước tiên.
         let mut st = AppState::new(Settings::default(), Store::default());
         let a = session("A", "X");
         apply_media(&mut st, Some(a.clone()));
@@ -480,10 +480,10 @@ mod tests {
         assert!(apply_media(&mut st, Some(a.clone())));
         apply_art(&mut st, &a.track_key, Some(ImageData::new(1, 1, vec![0, 0, 0, 255])));
         assert!(st.media.as_ref().unwrap().art.is_some());
-        // Misma canción, informe nuevo sin carátula: la conserva.
+        // Cùng bài hát, báo cáo mới không có ảnh bìa: giữ nguyên ảnh bìa cũ.
         assert!(!apply_media(&mut st, Some(session("A", "X"))));
         assert!(st.media.as_ref().unwrap().art.is_some());
-        // Otra canción: carátula y letra fuera.
+        // Bài hát khác: xóa ảnh bìa và lời bài hát.
         st.lyrics.status = LyricsStatus::Found;
         assert!(apply_media(&mut st, Some(session("B", "X"))));
         assert!(st.media.as_ref().unwrap().art.is_none());
@@ -518,7 +518,7 @@ mod tests {
             },
         );
         assert_eq!(st.lyrics.status, LyricsStatus::Idle);
-        // Para la canción actual sí entra.
+        // Đối với bài hát hiện tại thì được chấp nhận.
         let cur = st.media.as_ref().unwrap().track_key.clone();
         apply_lyrics(&mut st, &cur, LyricsResult::Instrumental);
         assert_eq!(st.lyrics.status, LyricsStatus::Instrumental);

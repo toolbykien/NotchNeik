@@ -1,6 +1,6 @@
-//! Las tareas (spec del planificador, 6.5): el modelo de `data.json` v4,
-//! con día, hora, lista, nota y repetición, y lo que se hace con ellas.
-//! Un valor imposible escrito a mano se lee como su valor por defecto (D66).
+//! Tác vụ (spec trình lập lịch, 6.5): mô hình dữ liệu của `data.json` v4,
+//! gồm ngày, giờ, danh sách, ghi chú và lặp lại, cùng các thao tác xử lý.
+//! Giá trị bất hợp lệ khi sửa thủ công sẽ được đọc thành giá trị mặc định (D66).
 
 use crate::datetime::{at_minute, Date, LocalDateTime};
 use crate::geom::{palette, Color};
@@ -9,20 +9,20 @@ use crate::textedit::clean;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Largo máximo del título y de la nota, en caracteres.
+/// Độ dài tối đa của tiêu đề và ghi chú, tính theo ký tự.
 pub const MAX_TITLE: usize = 200;
 pub const MAX_NOTE: usize = 300;
-/// Tareas abiertas como mucho; las hechas no cuentan ni se borran.
+/// Số tác vụ đang mở tối đa; tác vụ đã xong không tính và không bị xóa.
 pub const MAX_OPEN: usize = 200;
-/// Listas como mucho, y largo máximo de su nombre (D67).
+/// Số danh sách tối đa và độ dài tối đa của tên danh sách (D67).
 pub const MAX_LISTS: usize = 8;
 pub const MAX_LIST_NAME: usize = 30;
-/// Cuánto aplaza Snooze el aviso "Time's up" (spec 6.4).
+/// Thời gian hoãn (Snooze) của thông báo "Time's up" (spec 6.4).
 pub const SNOOZE_MIN: i64 = 10;
 
-/// Lee un campo y, si su valor es imposible (una fecha que no existe, un
-/// número enorme, un nombre desconocido), usa su valor por defecto en vez de
-/// rechazar el archivo entero (D66).
+/// Đọc một trường và nếu giá trị không hợp lệ (ngày không tồn tại, số
+/// quá lớn, tên không nhận dạng được), dùng giá trị mặc định thay vì
+/// từ chối cả tệp (D66).
 pub(crate) fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -32,9 +32,9 @@ where
     Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
-/// Una lista en la que cada elemento se lee por su cuenta: los que no se
-/// pueden leer se pierden solos, no la lista entera; lo que no es una lista
-/// queda vacío (D77).
+/// Danh sách mà từng phần tử được đọc độc lập: phần tử lỗi
+/// tự bị bỏ qua chứ không làm hỏng cả danh sách; giá trị không phải mảng
+/// sẽ thành rỗng (D77).
 pub(crate) fn lenient_list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -47,7 +47,7 @@ where
     })
 }
 
-/// Cada cuánto se repite una tarea (spec 6.3, plan B).
+/// Tần suất lặp lại của một tác vụ (spec 6.3, kế hoạch B).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Repeat {
@@ -62,7 +62,7 @@ pub enum Repeat {
 impl Repeat {
     pub const ALL: [Repeat; 5] = [Repeat::Never, Repeat::Daily, Repeat::Weekdays, Repeat::Weekly, Repeat::Monthly];
 
-    /// Cómo se llama en el editor.
+    /// Tên hiển thị trong trình chỉnh sửa.
     pub fn label(self) -> &'static str {
         match self {
             Repeat::Never => crate::t!("Nunca", "Never", "Không lặp"),
@@ -74,7 +74,7 @@ impl Repeat {
     }
 }
 
-/// Los colores de las listas.
+/// Màu sắc của các danh sách.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ListColor {
@@ -100,7 +100,7 @@ impl ListColor {
     }
 }
 
-/// Una lista de tareas (Personal, Trabajo…).
+/// Một danh sách tác vụ (Cá nhân, Công việc…).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TodoList {
@@ -110,7 +110,7 @@ pub struct TodoList {
     pub color: ListColor,
 }
 
-/// Una tarea. Sin día va a "No date"; con hora avisará (plan B).
+/// Một tác vụ. Không có ngày sẽ vào "No date"; có giờ sẽ phát thông báo (kế hoạch B).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
@@ -119,7 +119,7 @@ pub struct Task {
     pub title: String,
     #[serde(deserialize_with = "lenient")]
     pub date: Option<Date>,
-    /// Minutos desde medianoche.
+    /// Số phút tính từ nửa đêm.
     #[serde(deserialize_with = "lenient")]
     pub time: Option<u16>,
     #[serde(deserialize_with = "lenient")]
@@ -127,20 +127,20 @@ pub struct Task {
     pub note: String,
     #[serde(deserialize_with = "lenient")]
     pub repeat: Repeat,
-    /// El día del mes al que vuelve "Every month" (los meses cortos usan el
-    /// último); sin él, el día de `date` (D66).
+    /// Ngày trong tháng mà "Every month" quay về (tháng ngắn ngày dùng ngày
+    /// cuối tháng); nếu thiếu, lấy theo ngày của `date` (D66).
     #[serde(deserialize_with = "lenient")]
     pub repeat_day: Option<u8>,
     #[serde(deserialize_with = "lenient")]
     pub done: bool,
     #[serde(deserialize_with = "lenient")]
     pub done_at: Option<LocalDateTime>,
-    /// Los días en que se hizo una tarea repetida.
+    /// Những ngày mà tác vụ lặp lại đã được hoàn thành.
     #[serde(deserialize_with = "lenient_list")]
     pub completions: Vec<Date>,
     #[serde(deserialize_with = "lenient")]
     pub snoozed_until: Option<LocalDateTime>,
-    /// El momento de aviso que ya avisó.
+    /// Thời điểm thông báo đã phát.
     #[serde(deserialize_with = "lenient")]
     pub alerted: Option<LocalDateTime>,
     #[serde(deserialize_with = "lenient")]
@@ -148,13 +148,13 @@ pub struct Task {
 }
 
 impl Task {
-    /// Cuándo avisa "Time's up": al final del aplazamiento si lo hay; si no,
-    /// a su día y su hora (D70).
+    /// Thời điểm báo "Time's up": cuối khoảng hoãn nếu đang hoãn; nếu không,
+    /// đúng ngày và giờ của tác vụ (D70).
     pub fn alert_moment(&self) -> Option<LocalDateTime> {
         self.snoozed_until.or_else(|| Some(at_minute(self.date?, self.time?)))
     }
 
-    /// Su regla de repetición, si se repite y tiene día.
+    /// Quy tắc lặp lại của tác vụ, nếu có lặp và có ngày.
     pub fn rule(&self) -> Option<Rule> {
         let anchor = self.date.filter(|_| self.repeat != Repeat::Never)?;
         Some(Rule {
@@ -165,7 +165,7 @@ impl Task {
     }
 }
 
-/// Todas las tareas y sus listas.
+/// Toàn bộ tác vụ và danh sách.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Todo {
@@ -184,7 +184,7 @@ impl Default for Todo {
     }
 }
 
-/// La lista que siempre hay: Personal, en violeta.
+/// Danh sách luôn tồn tại: Personal, màu tím.
 fn personal() -> TodoList {
     TodoList {
         id: 1,
@@ -193,11 +193,11 @@ fn personal() -> TodoList {
     }
 }
 
-/// Minutos de un día: una hora válida es menor.
+/// Số phút trong một ngày: giờ hợp lệ phải nhỏ hơn giá trị này.
 const DAY_MINUTES: u16 = 24 * 60;
 
-/// Un título como se guarda: en una línea, sin espacios repetidos ni en los
-/// extremos, y cortado a `MAX_TITLE` (D57).
+/// Tiêu đề chuẩn hóa để lưu: một dòng, không khoảng trắng thừa liên tiếp hay ở
+/// hai đầu, cắt tối đa `MAX_TITLE` ký tự (D57).
 fn tidy_title(s: &str) -> String {
     clean(s)
         .split_whitespace()
@@ -208,21 +208,21 @@ fn tidy_title(s: &str) -> String {
         .collect()
 }
 
-/// Una nota como se guarda: en una línea, sin espacios en los extremos y
-/// cortada a `MAX_NOTE`.
+/// Ghi chú chuẩn hóa để lưu: một dòng, bỏ khoảng trắng hai đầu và
+/// cắt tối đa `MAX_NOTE` ký tự.
 fn tidy_note(s: &str) -> String {
     clean(s).trim().chars().take(MAX_NOTE).collect()
 }
 
-/// El nombre de una lista: como un título, cortado a `MAX_LIST_NAME`.
+/// Tên danh sách: xử lý như tiêu đề, cắt tối đa `MAX_LIST_NAME` ký tự.
 fn tidy_list_name(s: &str) -> String {
     tidy_title(s).chars().take(MAX_LIST_NAME).collect()
 }
 
 impl Todo {
-    /// Repara lo que un `data.json` editado a mano pueda traer: al menos una
-    /// lista, tareas en listas que existen, títulos y notas dentro de sus
-    /// límites, horas válidas y un `next_id` por encima de todos los ids.
+    /// Sửa dữ liệu từ `data.json` chỉnh sửa thủ công: có ít nhất một
+    /// danh sách, tác vụ thuộc danh sách tồn tại, tiêu đề và ghi chú trong
+    /// giới hạn, giờ hợp lệ và `next_id` lớn hơn mọi id hiện có.
     pub fn sanitize(&mut self) {
         if self.lists.is_empty() {
             self.lists.push(personal());
@@ -241,8 +241,8 @@ impl Todo {
             if t.repeat_day.is_some_and(|d| !(1..=31).contains(&d)) {
                 t.repeat_day = None;
             }
-            // Una mensual sin su día del mes (v3 o editada a mano) lo toma de
-            // su fecha: si no, se correría tras el primer mes corto (D77).
+            // Tác vụ hằng tháng chưa có ngày trong tháng (v3 hoặc sửa tay) sẽ lấy từ
+            // ngày của nó: nếu không, sẽ bị lệch sau tháng ngắn đầu tiên (D77).
             if t.repeat == Repeat::Monthly && t.repeat_day.is_none() {
                 t.repeat_day = t.date.map(|d| d.day);
             }
@@ -252,7 +252,7 @@ impl Todo {
                 }
             }
         }
-        // Ids repetidos o a 0: los siguientes libres, en orden (D66).
+        // Id trùng hoặc bằng 0: gán các id trống tiếp theo theo thứ tự (D66).
         let mut next = self.tasks.iter().map(|t| t.id).max().unwrap_or(0) + 1;
         let mut seen = std::collections::HashSet::new();
         for t in &mut self.tasks {
@@ -265,7 +265,7 @@ impl Todo {
         self.next_id = self.next_id.max(next).max(1);
     }
 
-    /// Una lista nueva. `None` si el nombre queda vacío o ya hay `MAX_LISTS`.
+    /// Tạo danh sách mới. `None` nếu tên rỗng hoặc đã đủ `MAX_LISTS`.
     pub fn add_list(&mut self, name: &str, color: ListColor) -> Option<u32> {
         let name = tidy_list_name(name);
         if name.is_empty() || self.lists.len() >= MAX_LISTS {
@@ -276,7 +276,7 @@ impl Todo {
         Some(id)
     }
 
-    /// Cambia el nombre de una lista; uno vacío no se aplica.
+    /// Đổi tên danh sách; tên rỗng sẽ bị bỏ qua.
     pub fn rename_list(&mut self, id: u32, name: &str) -> bool {
         let name = tidy_list_name(name);
         match self.lists.iter_mut().find(|l| l.id == id) {
@@ -292,12 +292,12 @@ impl Todo {
         self.lists.iter_mut().find(|l| l.id == id).map(|l| l.color = color).is_some()
     }
 
-    /// Se puede borrar toda lista que exista salvo la de por defecto (D67).
+    /// Có thể xóa mọi danh sách đang có trừ danh sách mặc định (D67).
     pub fn can_delete_list(&self, id: u32) -> bool {
         id != self.default_list() && self.lists.iter().any(|l| l.id == id)
     }
 
-    /// Borra una lista; sus tareas pasan a la de por defecto.
+    /// Xóa danh sách; các tác vụ trong đó được chuyển về danh sách mặc định.
     pub fn delete_list(&mut self, id: u32) -> bool {
         if !self.can_delete_list(id) {
             return false;
@@ -310,7 +310,7 @@ impl Todo {
         true
     }
 
-    /// Pone la tarea en una lista que exista.
+    /// Chuyển tác vụ sang một danh sách tồn tại.
     pub fn set_list(&mut self, task: u64, list: u32) -> bool {
         if !self.lists.iter().any(|l| l.id == list) {
             return false;
@@ -318,8 +318,8 @@ impl Todo {
         self.task_mut(task).map(|t| t.list = list).is_some()
     }
 
-    /// El color de una lista nueva: el primero que no use ninguna; si están
-    /// todos, el siguiente por turno.
+    /// Màu cho danh sách mới: chọn màu đầu tiên chưa danh sách nào dùng; nếu
+    /// đã dùng hết, lấy màu kế tiếp theo vòng.
     pub fn next_free_color(&self) -> ListColor {
         ListColor::ALL
             .into_iter()
@@ -327,12 +327,12 @@ impl Todo {
             .unwrap_or(ListColor::ALL[self.lists.len() % ListColor::ALL.len()])
     }
 
-    /// La lista por defecto: la primera.
+    /// Danh sách mặc định: danh sách đầu tiên.
     pub fn default_list(&self) -> u32 {
         self.lists.first().map_or(1, |l| l.id)
     }
 
-    /// La lista `id`, o la primera si no existe.
+    /// Danh sách `id`, hoặc danh sách đầu tiên nếu không tồn tại.
     pub fn list(&self, id: u32) -> &TodoList {
         static FALLBACK: std::sync::OnceLock<TodoList> = std::sync::OnceLock::new();
         self.lists
@@ -350,13 +350,13 @@ impl Todo {
         self.tasks.iter_mut().find(|t| t.id == id)
     }
 
-    /// Las tareas sin hacer.
+    /// Số tác vụ chưa hoàn thành.
     pub fn open_count(&self) -> usize {
         self.tasks.iter().filter(|t| !t.done).count()
     }
 
-    /// Una tarea nueva en la lista por defecto. `None` si el título queda
-    /// vacío o ya hay `MAX_OPEN` abiertas.
+    /// Tạo tác vụ mới trong danh sách mặc định. `None` nếu tiêu đề
+    /// rỗng hoặc đã có đủ `MAX_OPEN` tác vụ đang mở.
     pub fn add(&mut self, title: &str, date: Option<Date>, now: LocalDateTime) -> Option<u64> {
         let title = tidy_title(title);
         if title.is_empty() || self.open_count() >= MAX_OPEN {
@@ -376,9 +376,9 @@ impl Todo {
         Some(id)
     }
 
-    /// Marca la tarea como hecha `now`. Una repetida apunta hoy en
-    /// `completions` y pasa a su siguiente ocurrencia después de lo más tarde
-    /// entre su día y hoy (spec 6.3, D68).
+    /// Đánh dấu tác vụ hoàn thành tại `now`. Tác vụ lặp sẽ ghi nhận hôm nay vào
+    /// `completions` và chuyển sang lần xuất hiện tiếp theo sau ngày muộn hơn
+    /// giữa ngày của nó và hôm nay (spec 6.3, D68).
     pub fn check(&mut self, id: u64, now: LocalDateTime) -> bool {
         let today = Date::of(&now);
         let Some(t) = self.task_mut(id) else {
@@ -399,12 +399,12 @@ impl Todo {
         true
     }
 
-    /// Reabre la tarea. Una hecha (aunque luego se le pusiera repetición)
-    /// vuelve a estar abierta. En una repetida quita la marca de `day` (false
-    /// si no había); si era la última, deshace su paso y la tarea vuelve a la
-    /// ocurrencia anterior; si no, solo corrige el historial (D76). Reabrir
-    /// (o volver a la ocurrencia anterior) quita el aplazamiento; corregir el
-    /// historial, no (D77).
+    /// Mở lại tác vụ. Tác vụ đã xong (kể cả khi đặt lặp sau đó) sẽ
+    /// trở lại trạng thái mở. Với tác vụ lặp, bỏ dấu hoàn thành của `day` (`false`
+    /// nếu không có); nếu đó là lần cuối, hoàn tác bước nhảy và đưa tác vụ về
+    /// lần xuất hiện trước; nếu không, chỉ sửa lịch sử (D76). Mở lại
+    /// (hoặc quay về lần xuất hiện trước) sẽ xóa hoãn; chỉ sửa lịch sử
+    /// thì không (D77).
     pub fn uncheck(&mut self, id: u64, day: Date) -> bool {
         let Some(t) = self.task_mut(id) else {
             return false;
@@ -423,22 +423,22 @@ impl Todo {
         if let (Some(rule), Some(date)) = (rule, t.date) {
             if t.completions.iter().all(|d| *d <= day) {
                 t.date = Some(rule.prev_before(date));
-                // Vuelve a otra ocurrencia: su aplazamiento ya no vale. Si solo
-                // se corrige el historial, el de hoy sigue (D77).
+                // Quay về lần xuất hiện khác: thời gian hoãn cũ không còn giá trị. Nếu chỉ
+                // sửa lịch sử, lần hoãn hôm nay vẫn giữ nguyên (D77).
                 t.snoozed_until = None;
             }
         }
         true
     }
 
-    /// Pone una repetición. Sin día, el día pasa a ser hoy; una mensual
-    /// recuerda el día del mes; si el día no es una ocurrencia ("Weekdays" en
-    /// fin de semana), pasa a la siguiente (spec 6.3, D68).
+    /// Đặt lặp lại. Nếu chưa có ngày, ngày sẽ là hôm nay; lặp hằng tháng
+    /// ghi nhớ ngày trong tháng; nếu ngày không khớp quy tắc ("Weekdays" vào
+    /// cuối tuần), chuyển sang lần xuất hiện kế tiếp (spec 6.3, D68).
     pub fn set_repeat(&mut self, id: u64, repeat: Repeat, today: Date) -> bool {
         let Some(t) = self.task_mut(id) else {
             return false;
         };
-        // La misma: nada cambia (un mensual del 31 no baja al 30, D77).
+        // Giữ nguyên kiểu lặp: không đổi gì (ngày 31 hằng tháng không tụt xuống 30, D77).
         if t.repeat == repeat {
             return true;
         }
@@ -455,7 +455,7 @@ impl Todo {
         true
     }
 
-    /// Cambia el título; uno que queda vacío no se aplica.
+    /// Đổi tiêu đề; nếu sau khi chuẩn hóa bị rỗng thì không áp dụng.
     pub fn set_title(&mut self, id: u64, title: &str) -> bool {
         let title = tidy_title(title);
         match self.task_mut(id) {
@@ -467,13 +467,13 @@ impl Todo {
         }
     }
 
-    /// Cambia el día. Una mensual pasa a volver a ese día del mes; sin día,
-    /// una repetida deja de repetirse (D68). Quita el aplazamiento (D70).
+    /// Đổi ngày. Tác vụ hằng tháng sẽ quay về ngày đó trong tháng; bỏ ngày thì
+    /// tác vụ lặp sẽ ngừng lặp (D68). Xóa trạng thái hoãn (D70).
     pub fn set_date(&mut self, id: u64, date: Option<Date>) -> bool {
         let Some(t) = self.task_mut(id) else {
             return false;
         };
-        // El mismo día: nada cambia (D77).
+        // Cùng một ngày: không đổi gì (D77).
         if t.date == date {
             return true;
         }
@@ -490,8 +490,8 @@ impl Todo {
         true
     }
 
-    /// Cambia la hora (minutos desde medianoche); una hora imposible la quita.
-    /// Quita el aplazamiento (D70).
+    /// Đổi giờ (số phút tính từ nửa đêm); giờ không hợp lệ sẽ bị xóa.
+    /// Xóa trạng thái hoãn (D70).
     pub fn set_time(&mut self, id: u64, time: Option<u16>) -> bool {
         let Some(t) = self.task_mut(id) else {
             return false;
@@ -501,9 +501,9 @@ impl Todo {
         true
     }
 
-    /// Las tareas a las que toca avisar `now` (spec 6.4, D70): abiertas, con
-    /// un momento de aviso de hoy que ya llegó y del que no se avisó aún; las
-    /// de otro día no avisan. En el orden en que vencieron.
+    /// Các tác vụ đến hạn báo tại `now` (spec 6.4, D70): đang mở, có
+    /// thời điểm báo trong hôm nay đã tới và chưa từng báo; tác vụ
+    /// ngày khác không báo. Xếp theo thứ tự quá hạn.
     pub fn due_alerts(&self, now: &LocalDateTime) -> Vec<(u64, LocalDateTime)> {
         let today = Date::of(now);
         let mut v: Vec<(u64, LocalDateTime)> = self
@@ -518,35 +518,35 @@ impl Todo {
         v
     }
 
-    /// Si el aviso apuntado de `id` sigue valiendo (D76): la tarea sigue
-    /// abierta y su momento de aviso es el que se apuntó. Marcarla (también
-    /// una repetida, que pasa a otro día), cambiarle el día o la hora, o
-    /// borrarla lo anulan.
+    /// Kiểm tra thông báo đang chờ của `id` còn hiệu lực không (D76): tác vụ
+    /// vẫn mở và thời điểm báo khớp với lần đã báo. Đánh dấu xong (kể cả
+    /// tác vụ lặp nhảy sang ngày khác), đổi ngày hay giờ, hoặc xóa
+    /// tác vụ đều làm mất hiệu lực.
     pub fn alert_pending(&self, id: u64) -> bool {
         self.task(id)
             .is_some_and(|t| !t.done && t.alerted.is_some() && t.alert_moment() == t.alerted)
     }
 
-    /// Apunta que ya se avisó del momento `at`: un reinicio no lo repite.
+    /// Ghi nhận đã báo cho thời điểm `at`: khởi động lại sẽ không báo lặp lại.
     pub fn mark_alerted(&mut self, id: u64, at: LocalDateTime) -> bool {
         self.task_mut(id).map(|t| t.alerted = Some(at)).is_some()
     }
 
-    /// Snooze: el aviso vuelve `SNOOZE_MIN` minutos después de `now` (en
-    /// punto de minuto).
+    /// Snooze: thông báo quay lại sau `now` đúng `SNOOZE_MIN` phút (tròn
+    /// phút).
     pub fn snooze(&mut self, id: u64, now: &LocalDateTime) -> bool {
         self.snooze_for(id, now, SNOOZE_MIN)
     }
 
-    /// Snooze de `minutes` minutos (ajuste "Snooze", D105).
+    /// Snooze trong `minutes` phút (cài đặt "Snooze", D105).
     pub fn snooze_for(&mut self, id: u64, now: &LocalDateTime, minutes: i64) -> bool {
         let mut at = now.add_minutes(minutes);
         at.second = 0;
         self.task_mut(id).map(|t| t.snoozed_until = Some(at)).is_some()
     }
 
-    /// Tras cambiar el día, la hora o la repetición: si el momento de aviso
-    /// ya pasó, se da por avisado; poner una hora pasada no avisa (D70).
+    /// Sau khi đổi ngày, giờ hoặc lặp lại: nếu thời điểm báo đã qua
+    /// thì coi như đã báo; đặt một giờ trong quá khứ sẽ không báo (D70).
     pub fn settle_alert(&mut self, id: u64, now: &LocalDateTime) {
         if let Some(t) = self.task_mut(id) {
             if let Some(m) = t.alert_moment().filter(|m| m <= now) {
@@ -567,8 +567,8 @@ impl Todo {
     }
 }
 
-/// Lo que se escribe en el campo de la página To-do (spec 6.1): el título y
-/// si va a "No date", que se pide empezando por `-`. `None` si no queda título.
+/// Phân tích chuỗi nhập ở ô trang To-do (spec 6.1): trả về tiêu đề và
+/// cờ vào "No date" nếu bắt đầu bằng `-`. `None` nếu không còn tiêu đề.
 pub fn parse_quick_add(s: &str) -> Option<(String, bool)> {
     let s = s.trim();
     let (rest, no_date) = match s.strip_prefix('-') {
@@ -579,10 +579,10 @@ pub fn parse_quick_add(s: &str) -> Option<(String, bool)> {
     (!title.is_empty()).then_some((title, no_date))
 }
 
-// ---------------------------------------------------------------- vistas
+// ---------------------------------------------------------------- chế độ xem
 
-/// De dónde sale una cosa del día. Las citas de calendarios de otras apps
-/// (fase 6 de la hoja de ruta) entrarán como otra fuente.
+/// Nguồn tạo ra một mục trong ngày. Lịch hẹn từ các ứng dụng khác
+/// (giai đoạn 6 của lộ trình) sẽ được thêm vào như một nguồn khác.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntrySource {
     Task(u64),
@@ -591,14 +591,14 @@ pub enum EntrySource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryState {
     Open,
-    /// Abierta y con fecha de un día anterior al de la vista.
+    /// Đang mở và có ngày trước ngày đang xem.
     Overdue(Date),
     Done,
-    /// Una ocurrencia futura de una repetida, calculada (D69).
+    /// Một lần xuất hiện tương lai của tác vụ lặp, được suy ra (D69).
     Projected,
 }
 
-/// Una fila de una lista del día, lista para dibujar.
+/// Một hàng trong danh sách ngày, sẵn sàng để vẽ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DayEntry<'a> {
     pub source: EntrySource,
@@ -608,25 +608,25 @@ pub struct DayEntry<'a> {
     pub state: EntryState,
 }
 
-/// Lo que el calendario marca en un día.
+/// Dấu hiệu lịch đánh dấu trên một ngày.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DayMark {
-    /// El color de la primera tarea abierta con fecha de ese día.
+    /// Màu của tác vụ mở đầu tiên có ngày đó.
     pub dot: Option<ListColor>,
-    /// Sin `dot`: el color de la primera ocurrencia futura de ese día (D69).
+    /// Nếu không có `dot`: màu của lần xuất hiện tương lai đầu tiên trong ngày đó (D69).
     pub ghost: Option<ListColor>,
-    /// Ese día se hizo algo.
+    /// Ngày đó có việc đã hoàn thành.
     pub did: bool,
 }
 
-/// Si la tarea se hizo el día `day`: hecha ese día, o marcada ese día si se
-/// repite.
+/// Kiểm tra tác vụ có hoàn thành vào ngày `day` không: xong vào ngày đó,
+/// hoặc được đánh dấu hoàn thành ngày đó nếu có lặp.
 fn did_on(t: &Task, day: Date) -> bool {
     (t.done && t.done_at.as_ref().map(Date::of) == Some(day)) || t.completions.contains(&day)
 }
 
-/// Orden dentro de un día: primero las que tienen hora (por hora), después
-/// las demás, por id (el orden en que se crearon).
+/// Thứ tự trong một ngày: ưu tiên tác vụ có giờ (theo giờ), sau đó
+/// các tác vụ còn lại theo id (thứ tự tạo).
 fn in_day_order(t: &Task) -> (u16, u64) {
     (t.time.unwrap_or(u16::MAX), t.id)
 }
@@ -642,23 +642,23 @@ impl Todo {
         }
     }
 
-    /// Las abiertas con fecha `day`, en el orden del día.
+    /// Các tác vụ mở có ngày `day`, theo thứ tự trong ngày.
     fn open_on(&self, day: Date) -> Vec<&Task> {
         let mut v: Vec<&Task> = self.tasks.iter().filter(|t| !t.done && t.date == Some(day)).collect();
         v.sort_by_key(|t| in_day_order(t));
         v
     }
 
-    /// Las hechas el día `day`, una vez cada una: las que tienen hora de
-    /// hecho, la última primero; después las repetidas marcadas ese día, por id.
+    /// Các tác vụ hoàn thành vào ngày `day`, mỗi tác vụ một lần: tác vụ có giờ
+    /// hoàn thành xếp mới nhất trước; sau đó là tác vụ lặp đánh dấu ngày đó, theo id.
     fn done_on(&self, day: Date) -> Vec<&Task> {
         let mut v: Vec<&Task> = self.tasks.iter().filter(|t| did_on(t, day)).collect();
         v.sort_by_key(|t| (std::cmp::Reverse(t.done_at.filter(|_| t.done)), t.id));
         v
     }
 
-    /// Las repetidas abiertas con una ocurrencia calculada en `day`, posterior
-    /// a su día, en el orden del día.
+    /// Các tác vụ lặp đang mở có lần xuất hiện suy ra vào `day`, sau
+    /// ngày hiện tại của chúng, theo thứ tự trong ngày.
     fn projected_on(&self, day: Date) -> Vec<&Task> {
         let mut v: Vec<&Task> = self
             .tasks
@@ -669,8 +669,8 @@ impl Todo {
         v
     }
 
-    /// Lo de hoy (spec 6.1): atrasadas (por día, hora e id), las de hoy con
-    /// hora, las de hoy sin hora y lo hecho hoy, lo último primero.
+    /// Danh sách hôm nay (spec 6.1): quá hạn (theo ngày, giờ và id), việc hôm nay có
+    /// giờ, việc hôm nay không giờ và việc đã xong hôm nay, mới nhất trước.
     pub fn today_view(&self, today: Date) -> Vec<DayEntry<'_>> {
         let mut overdue: Vec<&Task> = self.tasks.iter().filter(|t| !t.done && t.date.is_some_and(|d| d < today)).collect();
         overdue.sort_by_key(|t| (t.date, in_day_order(t)));
@@ -683,10 +683,10 @@ impl Todo {
         out
     }
 
-    /// La lista de un día del planificador: hoy, como `today_view`; un día
-    /// futuro, sus abiertas y después las ocurrencias calculadas de las
-    /// repetidas (D69); uno pasado, sus abiertas (atrasadas) y después su
-    /// historial, lo último primero.
+    /// Danh sách của một ngày trong trình lập lịch: hôm nay dùng `today_view`; ngày
+    /// tương lai gồm việc mở rồi đến các lần xuất hiện suy ra của tác vụ
+    /// lặp (D69); ngày quá khứ gồm việc mở (quá hạn) rồi đến
+    /// lịch sử hoàn thành, mới nhất trước.
     pub fn day_view(&self, day: Date, today: Date) -> Vec<DayEntry<'_>> {
         if day == today {
             return self.today_view(today);
@@ -701,7 +701,7 @@ impl Todo {
         out
     }
 
-    /// "Next 7 days": `day_view` de cada día desde hoy, sin los días vacíos.
+    /// "Next 7 days": `day_view` của từng ngày từ hôm nay, bỏ qua ngày trống.
     pub fn agenda(&self, today: Date, days: usize) -> Vec<(Date, Vec<DayEntry<'_>>)> {
         (0..days as i64)
             .map(|n| today.add_days(n))
@@ -710,25 +710,25 @@ impl Todo {
             .collect()
     }
 
-    /// "No date": las abiertas sin día, por id.
+    /// "No date": các tác vụ mở không có ngày, theo id.
     pub fn no_date_view(&self) -> Vec<DayEntry<'_>> {
         let mut v: Vec<&Task> = self.tasks.iter().filter(|t| !t.done && t.date.is_none()).collect();
         v.sort_by_key(|t| t.id);
         v.into_iter().map(|t| self.entry(t, EntryState::Open)).collect()
     }
 
-    /// El contador de la página To-do: (hechas hoy, hechas hoy + abiertas de
-    /// hoy y atrasadas). Cada tarea cuenta una vez, aunque se marque dos (D69).
+    /// Bộ đếm của trang To-do: (xong hôm nay, xong hôm nay + việc mở hôm nay
+    /// và quá hạn). Mỗi tác vụ chỉ tính một lần dù được đánh dấu hai lần (D69).
     pub fn counter(&self, today: Date) -> (usize, usize) {
         let done = self.tasks.iter().filter(|t| did_on(t, today)).count();
         let open = self.tasks.iter().filter(|t| !t.done && t.date.is_some_and(|d| d <= today)).count();
         (done, done + open)
     }
 
-    /// Lo que el calendario marca en los `n` días desde `first` (D59): el
-    /// punto de la primera abierta de cada día, el atenuado de la primera
-    /// ocurrencia de las repetidas en los días después de hoy y de su día
-    /// (D69, D76) y si ese día se hizo algo.
+    /// Các dấu hiệu lịch hiển thị cho `n` ngày tính từ `first` (D59): chấm
+    /// của tác vụ mở đầu tiên mỗi ngày, chấm mờ của lần xuất hiện đầu tiên
+    /// của tác vụ lặp vào những ngày sau hôm nay và sau ngày của nó
+    /// (D69, D76) và liệu ngày đó có việc đã làm không.
     pub fn marks(&self, first: Date, n: usize, today: Date) -> Vec<DayMark> {
         let start = first.days();
         let mut out = vec![
@@ -740,7 +740,7 @@ impl Todo {
             n
         ];
         let slot = |d: Date| usize::try_from(d.days() - start).ok().filter(|i| *i < n);
-        // La primera abierta (y la primera proyectada) de cada día, en el orden del día.
+        // Tác vụ mở đầu tiên (và tác vụ dự kiến đầu tiên) của mỗi ngày, theo thứ tự trong ngày.
         let mut best: Vec<Option<(u16, u64)>> = vec![None; n];
         let mut best_ghost: Vec<Option<(u16, u64)>> = vec![None; n];
         for t in &self.tasks {
@@ -783,9 +783,9 @@ impl Todo {
     }
 }
 
-// Los nombres en español (D111), en minúscula como se escriben a media
-// frase; las abreviaturas, de tabla: cortar bytes partiría la "é" de "mié".
-// Los ingleses (D147) llevan mayúscula siempre, como se escriben en inglés.
+// Tên tiếng Tây Ban Nha (D111), viết thường như khi dùng giữa
+// câu; chữ viết tắt lấy từ bảng để không cắt nhầm ký tự có dấu như "é" trong "mié".
+// Tên tiếng Anh (D147) luôn viết hoa chữ cái đầu theo quy tắc tiếng Anh.
 const WEEKDAYS: [&str; 7] = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const WEEKDAYS_SHORT: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MONTHS: [&str; 12] = [
@@ -849,14 +849,14 @@ fn month_name(month: u8) -> &'static str {
     }
 }
 
-/// Una hora como `"09:05"` (24 h, D59).
+/// Định dạng giờ như `"09:05"` (24 giờ, D59).
 pub fn fmt_time(min: u16) -> String {
     format!("{:02}:{:02}", min / 60, min % 60)
 }
 
-/// La fecha de una atrasada: `"ayer"`, `"lun 26"` en la última semana,
-/// si no `"12 oct"` (con el año si es otro). En inglés, `"yesterday"`,
-/// `"Mon 26"`, `"Oct 12"` y `"Oct 12, 2025"`.
+/// Ngày của một tác vụ quá hạn: `"ayer"`, `"lun 26"` trong tuần gần nhất,
+/// nếu không là `"12 oct"` (kèm năm nếu khác năm). Tiếng Anh: `"yesterday"`,
+/// `"Mon 26"`, `"Oct 12"` và `"Oct 12, 2025"`.
 pub fn fmt_due(date: Date, today: Date) -> String {
     let ago = today.days() - date.days();
     let (d, m) = (date.day, month_short(date.month));
@@ -872,9 +872,9 @@ pub fn fmt_due(date: Date, today: Date) -> String {
     }
 }
 
-/// El día de una tarea en el editor: `"Hoy"`, `"Mañana"`, `"Ayer"`, si no
-/// `"vie 30 oct"` (con el año si es otro). En inglés, `"Today"`,
-/// `"Tomorrow"`, `"Yesterday"` y `"Fri, Oct 30"` (`"Fri, Oct 30, 2025"`).
+/// Ngày của một tác vụ trong trình chỉnh sửa: `"Hoy"`, `"Mañana"`, `"Ayer"`, nếu không
+/// là `"vie 30 oct"` (kèm năm nếu khác năm). Tiếng Anh: `"Today"`,
+/// `"Tomorrow"`, `"Yesterday"` và `"Fri, Oct 30"` (`"Fri, Oct 30, 2025"`).
 pub fn fmt_day(date: Date, today: Date) -> String {
     match date.days() - today.days() {
         0 => crate::t!("Hoy", "Today", "Hôm nay").into(),
@@ -893,18 +893,18 @@ pub fn fmt_day(date: Date, today: Date) -> String {
     }
 }
 
-/// El encabezado del día elegido: `"Miércoles 28"`.
+/// Tiêu đề của ngày đang chọn: `"Miércoles 28"`.
 pub fn fmt_heading(date: Date) -> String {
     format!("{} {}", capitalized(weekday_name(date)), date.day)
 }
 
-/// El título del calendario: `"Octubre de 2026"` (`"October 2026"`).
+/// Tiêu đề của lịch: `"Octubre de 2026"` (`"October 2026"`).
 pub fn fmt_month(year: i32, month: u8) -> String {
     let m = capitalized(month_name(month));
     crate::tf!("{m} de {year}", "{m} {year}", "{m}, {year}")
 }
 
-/// La abreviatura de un día: `"mié"` (`"Wed"`).
+/// Tên viết tắt của một thứ: `"mié"` (`"Wed"`).
 pub fn weekday_short(date: Date) -> &'static str {
     let i = date.weekday() as usize % 7;
     match crate::i18n::lang() {
@@ -914,7 +914,7 @@ pub fn weekday_short(date: Date) -> &'static str {
     }
 }
 
-/// La abreviatura de un mes (1 a 12): `"oct"` (`"Oct"`).
+/// Tên viết tắt của một tháng (1 đến 12): `"oct"` (`"Oct"`).
 pub fn month_short(month: u8) -> &'static str {
     let i = (month.clamp(1, 12) - 1) as usize;
     match crate::i18n::lang() {
@@ -924,7 +924,7 @@ pub fn month_short(month: u8) -> &'static str {
     }
 }
 
-/// La primera letra en mayúscula, por caracteres: `"Miércoles"`.
+/// Viết hoa chữ cái đầu tiên theo ký tự: `"Miércoles"`.
 pub fn capitalized(s: &str) -> String {
     let mut chars = s.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
@@ -940,13 +940,13 @@ pub fn weekday_name(date: Date) -> &'static str {
     }
 }
 
-/// Paso del − y el + de la hora del editor.
+/// Bước nhảy của nút − và + cho giờ trong trình chỉnh sửa.
 const TIME_STEP: u16 = 15;
-/// La última hora que se puede poner con + (23:45).
+/// Giờ muộn nhất có thể đặt bằng nút + (23:45).
 const LAST_TIME: u16 = DAY_MINUTES - TIME_STEP;
 
-/// La hora tras pulsar − o + `steps` veces: al cuarto de hora anterior o
-/// siguiente, entre 00:00 y 23:45. Sin hora, `start` (D65).
+/// Giờ sau khi bấm − hoặc + `steps` lần: về mốc 15 phút trước hoặc
+/// sau, trong khoảng 00:00 đến 23:45. Nếu chưa có giờ thì dùng `start` (D65).
 pub fn step_time(cur: Option<u16>, steps: i32, start: u16) -> u16 {
     let Some(mut m) = cur else {
         return start;
@@ -963,8 +963,8 @@ pub fn step_time(cur: Option<u16>, steps: i32, start: u16) -> u16 {
     m.min(LAST_TIME)
 }
 
-/// La primera hora que se le pone a una tarea: el siguiente cuarto de hora
-/// si es de hoy, si no las 9:00 (D65).
+/// Giờ mặc định đặt cho một tác vụ: mốc 15 phút kế tiếp
+/// nếu là hôm nay, ngược lại là 9:00 (D65).
 pub fn default_time(now: &LocalDateTime, date: Option<Date>) -> u16 {
     if date == Some(Date::of(now)) {
         let m = now.minute_of_day() as u16;
@@ -1239,7 +1239,7 @@ mod tests {
         assert_eq!(ListColor::Coral.color(), palette::TASK_CORAL);
     }
 
-    // ------------------------------------------------------------ vistas
+    // ------------------------------------------------------------ chế độ xem
 
     const A: u64 = 1;
     const B: u64 = 2;
@@ -1268,7 +1268,7 @@ mod tests {
         }
     }
 
-    /// Hoy es el miércoles 2026-10-28. Lista 1 violeta, lista 2 coral.
+    /// Hôm nay là thứ Tư 2026-10-28. Danh sách 1 màu tím, danh sách 2 màu san hô.
     fn sample() -> Todo {
         let t = Some(today());
         let past = Some(day(2026, 10, 26));
@@ -1454,7 +1454,7 @@ mod tests {
         assert_eq!(default_time(&now, None), 540);
         assert_eq!(default_time(&at(2026, 10, 28, 23, 50), Some(today())), 1425);
     }
-    // ------------------------------------------------------------ repetición
+    // ------------------------------------------------------------ lặp lại
 
     fn repeating(t: &mut Todo, date: Option<Date>, repeat: Repeat) -> u64 {
         let id = t.add("r", date, at(2026, 10, 20, 8, 0)).unwrap();
@@ -1544,7 +1544,7 @@ mod tests {
         assert_eq!(t.task(id).unwrap().date, Some(day(2026, 11, 6)));
         assert!(t.uncheck(id, day(2026, 10, 28)));
         assert_eq!(t.task(id).unwrap().date, Some(day(2026, 10, 30)));
-        // Sigue cayendo en viernes.
+        // Vẫn rơi vào thứ Sáu.
         assert_eq!(t.task(id).unwrap().rule().unwrap().next_after(day(2026, 10, 30)), day(2026, 11, 6));
     }
 
@@ -1559,7 +1559,7 @@ mod tests {
         assert_eq!(t.task(id).unwrap().date, Some(day(2026, 10, 30)));
         assert!(t.uncheck(id, today));
         assert_eq!(t.task(id).unwrap().date, Some(day(2026, 10, 29)));
-        // Hoy sale una vez, hecha, sin la abierta repetida al lado.
+        // Hôm nay hiển thị một lần ở trạng thái hoàn thành, không hiện tác vụ lặp đang mở bên cạnh.
         assert_eq!(entry_ids(&t.today_view(today)), vec![(id, EntryState::Done)]);
         assert!(t.uncheck(id, today));
         assert_eq!(t.task(id).unwrap().date, Some(today));
@@ -1624,7 +1624,7 @@ mod tests {
         assert_eq!(t.task(id).unwrap().snoozed_until, None);
     }
 
-    // ------------------------------------------------------------ vistas con repetición
+    // ------------------------------------------------------------ chế độ xem có lặp
 
     fn entry_ids(v: &[DayEntry]) -> Vec<(u64, EntryState)> {
         v.iter()
@@ -1655,7 +1655,7 @@ mod tests {
         assert_eq!(entry_ids(&t.day_view(day(2026, 10, 30), today)), vec![(fri, EntryState::Open)]);
         let rent = repeating(&mut t, Some(day(2026, 11, 1)), Repeat::Monthly);
         assert_eq!(entry_ids(&t.day_view(day(2026, 12, 1), today)), vec![(rent, EntryState::Projected)]);
-        // Las abiertas de ese día van antes que las proyectadas.
+        // Các tác vụ mở của ngày hôm đó đứng trước các tác vụ dự kiến.
         let real = t.add("dentist", Some(day(2026, 11, 6)), at(2026, 10, 28, 9, 0)).unwrap();
         assert_eq!(
             entry_ids(&t.day_view(day(2026, 11, 6), today)),
@@ -1706,7 +1706,7 @@ mod tests {
         let m = t.marks(day(2026, 10, 26), 4, day(2026, 10, 28));
         let ghosts: Vec<bool> = m.iter().map(|m| m.ghost.is_some()).collect();
         assert_eq!(ghosts, vec![false, false, false, true]);
-        // El punto de lo hecho el 27 se ve.
+        // Chấm hoàn thành của ngày 27 vẫn hiển thị.
         assert!(m[1].did);
         assert!(t
             .day_view(day(2026, 10, 27), day(2026, 10, 28))
@@ -1729,7 +1729,7 @@ mod tests {
         assert_eq!(t.agenda(today, 7).len(), 7);
     }
 
-    // ------------------------------------------------------------ avisos
+    // ------------------------------------------------------------ thông báo
 
     fn timed(t: &mut Todo, date: Date, time: u16) -> u64 {
         let id = t.add("call", Some(date), at(2026, 10, 27, 8, 0)).unwrap();
@@ -1836,8 +1836,8 @@ mod tests {
             t.mark_alerted(id, m);
         }
         assert!([daily, once, moved, gone, kept].iter().all(|id| t.alert_pending(*id)));
-        // Marcada desde la lista mientras esperaba: una repetida no queda
-        // "hecha", pero su aviso ya no vale.
+        // Được đánh dấu từ danh sách trong lúc chờ: tác vụ lặp không giữ trạng thái
+        // "đã xong", nhưng thông báo của nó không còn hiệu lực.
         t.check(daily, later);
         t.check(once, later);
         t.set_time(moved, Some(11 * 60));
@@ -1852,13 +1852,13 @@ mod tests {
         assert!(!t.alert_pending(fresh));
     }
 
-    // ------------------------------------------------------------ limpieza (D77)
+    // ------------------------------------------------------------ dọn dẹp (D77)
 
     #[test]
     fn a_monthly_without_its_day_takes_it_from_its_date() {
         let mut t = Todo::default();
         let id = repeating(&mut t, Some(day(2026, 10, 31)), Repeat::Monthly);
-        t.tasks[0].repeat_day = None; // como un data.json v3 o editado a mano
+        t.tasks[0].repeat_day = None; // như data.json v3 hoặc sửa thủ công
         t.sanitize();
         assert_eq!(t.task(id).unwrap().repeat_day, Some(31));
         t.check(id, at(2026, 10, 31, 9, 0));
@@ -1871,7 +1871,7 @@ mod tests {
     fn choosing_the_same_repeat_or_day_changes_nothing() {
         let mut t = Todo::default();
         let id = repeating(&mut t, Some(day(2026, 10, 31)), Repeat::Monthly);
-        t.check(id, at(2026, 10, 31, 9, 0)); // pasa al 30 de noviembre
+        t.check(id, at(2026, 10, 31, 9, 0)); // chuyển sang ngày 30 tháng 11
         t.tasks[0].snoozed_until = Some(at(2026, 11, 30, 9, 10));
         assert!(t.set_repeat(id, Repeat::Monthly, day(2026, 11, 2)));
         assert!(t.set_date(id, Some(day(2026, 11, 30))));
@@ -1893,7 +1893,7 @@ mod tests {
         let now = at(2026, 10, 28, 16, 0);
         t.settle_alert(once, &now);
         assert!(t.due_alerts(&now).is_empty());
-        // Una repetida aplazada, igual.
+        // Tác vụ lặp bị hoãn cũng tương tự.
         let daily = repeating(&mut t, Some(day(2026, 10, 28)), Repeat::Daily);
         t.check(daily, at(2026, 10, 28, 10, 0));
         t.tasks.iter_mut().find(|x| x.id == daily).unwrap().snoozed_until = Some(at(2026, 10, 29, 9, 10));
@@ -1909,8 +1909,8 @@ mod tests {
         t.check(id, at(2026, 10, 27, 10, 0));
         let snoozed = Some(at(2026, 10, 28, 9, 10));
         t.tasks[0].snoozed_until = snoozed;
-        // Quitar la marca del 26 solo corrige el historial: el aviso
-        // aplazado de hoy sigue en pie.
+        // Bỏ đánh dấu ngày 26 chỉ sửa lịch sử: thông báo
+        // hoãn của hôm nay vẫn còn hiệu lực.
         assert!(t.uncheck(id, day(2026, 10, 26)));
         assert_eq!(t.task(id).unwrap().date, Some(day(2026, 10, 28)));
         assert_eq!(t.task(id).unwrap().snoozed_until, snoozed);

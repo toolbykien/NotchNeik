@@ -1,4 +1,4 @@
-//! Secciones de la ventana de configuración organizadas por dominio.
+//! Các mục của cửa sổ cài đặt được tổ chức theo từng nhóm chức năng.
 
 use super::controls::{
     card, card_box, choice_tile, dropdown, link_button, row, segmented, slider, stepper, toggle_switch, Ctl, SWITCH_LABEL_W,
@@ -162,7 +162,7 @@ pub fn draw(
     ((s != *settings).then_some(s), content_h)
 }
 
-/// Una fila con un interruptor que cambia `value`.
+/// Một hàng có công tắc giúp thay đổi `value`.
 #[allow(clippy::too_many_arguments)]
 fn switch_row(
     ui: &mut Ui,
@@ -180,7 +180,7 @@ fn switch_row(
     }
 }
 
-/// Una fila con un contador − +.
+/// Một hàng có bộ đếm bước − +.
 #[allow(clippy::too_many_arguments)]
 fn stepper_row(ui: &mut Ui, ctl: &mut Ctl, r: Rect, key: &str, title: &str, value: &mut u32, range: (u32, u32, u32), label: &str) {
     let slot = row(ui, r, None, title, None, STEPPER_W, ctl.c());
@@ -189,7 +189,7 @@ fn stepper_row(ui: &mut Ui, ctl: &mut Ctl, r: Rect, key: &str, title: &str, valu
     }
 }
 
-/// Los colores de un campo de texto en Ajustes, con su tema (D126).
+/// Màu sắc của ô nhập văn bản trong Cài đặt theo chủ đề hiện tại (D126).
 fn field_look(ctl: &Ctl) -> FieldLook {
     let c = ctl.c();
     FieldLook {

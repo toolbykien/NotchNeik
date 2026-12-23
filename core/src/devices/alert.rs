@@ -1,10 +1,10 @@
-//! El aviso de batería baja (spec 6.4): una vez por bajada, rearmado al
-//! cargar por encima del umbral más `REARM_MARGIN`.
+//! Cảnh báo pin yếu (spec 6.4): báo một lần mỗi đợt tụt pin, nạp lại trạng thái
+//! khi sạc vượt ngưỡng cộng thêm `REARM_MARGIN`.
 
 use super::{Device, DeviceId};
 use std::collections::BTreeSet;
 
-/// Puntos por encima del umbral que hay que subir para volver a avisar.
+/// Số điểm phần trăm cần vượt trên ngưỡng để kích hoạt lại cảnh báo.
 pub const REARM_MARGIN: u8 = 5;
 
 #[derive(Default)]
@@ -13,7 +13,7 @@ pub struct LowBatteryWatch {
 }
 
 impl LowBatteryWatch {
-    /// true = sacar el aviso ahora. `quiet`: la calma tras suspensión.
+    /// `true` = phát cảnh báo ngay. `quiet`: khoảng lặng sau khi ngủ/tạm ngưng.
     pub fn observe(&mut self, d: &Device, threshold: u8, quiet: bool) -> bool {
         let Some(b) = d.battery else {
             return false;

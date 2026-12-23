@@ -1,9 +1,9 @@
-//! Quién ocupa el notch cerrado cuando coinciden un recordatorio (agua,
-//! "Time's up"), un aviso del sistema (cargador, auriculares, red) y un HUD
-//! (volumen, brillo, Bloq Mayús, idioma). Es la tabla de la sección 6.1 del
-//! diseño de avisos y HUDs (D88).
+//! Ai chiếm notch đóng khi trùng nhau giữa lời nhắc (uống nước,
+//! "Time's up"), thông báo hệ thống (sạc, tai nghe, mạng) và một HUD
+//! (âm lượng, độ sáng, Caps Lock, ngôn ngữ). Đây là bảng ở mục 6.1 của
+//! thiết kế thông báo và HUD (D88).
 
-/// De qué es un HUD: dos del mismo tipo se funden en uno que se reinicia.
+/// Loại HUD: hai HUD cùng loại sẽ gộp thành một và đặt lại bộ đếm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudTag {
     Volume,
@@ -12,7 +12,7 @@ pub enum HudTag {
     Language,
 }
 
-/// Lo que se ve ahora con el notch cerrado.
+/// Nội dung đang hiển thị khi notch đóng.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Showing {
     Nothing,
@@ -21,7 +21,7 @@ pub enum Showing {
     Hud(HudTag),
 }
 
-/// Lo que llega.
+/// Sự kiện vừa tới.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Incoming {
     Reminder,
@@ -29,22 +29,22 @@ pub enum Incoming {
     Hud(HudTag),
 }
 
-/// Qué hacer con lo que llega.
+/// Cách xử lý sự kiện vừa tới.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// Sale ya; si había un aviso del sistema o un HUD, lo sustituye.
+    /// Hiển thị ngay; nếu đang có thông báo hệ thống hoặc HUD thì thay thế.
     Show,
-    /// Espera en su cola (solo los recordatorios).
+    /// Chờ trong hàng đợi (chỉ dành cho lời nhắc).
     Wait,
-    /// Se pierde: es una noticia del instante.
+    /// Bỏ qua: chỉ là tin tức tức thời.
     Drop,
-    /// Es el mismo HUD que se ve: nuevo valor y sus 1,5 s otra vez.
+    /// Là cùng HUD đang hiển thị: cập nhật giá trị mới và chạy lại 1,5 giây.
     Restart,
 }
 
-/// La regla de 6.1. `blocked` es "notch abierto (página, Letras o
-/// planificador) o en pantalla completa": en los dos casos los
-/// recordatorios esperan y lo demás se pierde.
+/// Quy tắc ở mục 6.1. `blocked` nghĩa là "notch đang mở (trang, Lời bài hát
+/// hoặc trình lập lịch) hoặc đang toàn màn hình": trong cả hai trường hợp,
+/// lời nhắc sẽ chờ và các sự kiện khác bị bỏ qua.
 pub fn arrive(blocked: bool, showing: Showing, incoming: Incoming) -> Verdict {
     match (incoming, showing) {
         (Incoming::Reminder, Showing::Nothing) if !blocked => Verdict::Show,

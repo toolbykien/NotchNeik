@@ -1,8 +1,8 @@
-//! Las fases del Pomodoro (sección 5.6 del diseño): concentración, descanso
-//! corto y, cada `long_every` concentraciones (o nunca), descanso largo. El
-//! tiempo son segundos de reloj de pared que pasa quien llama: si el PC
-//! duerme, el tiempo dormido cuenta (D44). Los nombres, el ritmo y lo que
-//! arranca solo vienen de los ajustes, con preajustes ([`Preset`], D126).
+//! Các pha của Pomodoro (mục 5.6 của thiết kế): tập trung, nghỉ
+//! ngắn và cứ mỗi `long_every` phiên tập trung (hoặc không bao giờ) thì nghỉ dài.
+//! Thời gian tính bằng giây đồng hồ thực do bên gọi truyền vào: nếu PC
+//! ngủ, thời gian ngủ vẫn được tính (D44). Tên pha, nhịp độ và chế độ tự động
+//! chạy lấy từ cài đặt, kèm các thiết lập sẵn ([`Preset`], D126).
 
 use crate::settings::PomodoroSettings;
 
@@ -24,7 +24,7 @@ pub enum RunState {
 pub struct PhaseEnded {
     pub ended: Phase,
     pub next: Phase,
-    /// Si la fase siguiente arrancó sola.
+    /// Pha tiếp theo có tự động bắt đầu không.
     pub auto_started: bool,
 }
 
@@ -33,12 +33,12 @@ pub struct Pomodoro {
     pub cfg: PomodoroSettings,
     pub phase: Phase,
     pub run: RunState,
-    /// Concentraciones completadas en el ciclo actual (hasta el descanso largo).
+    /// Số phiên tập trung đã hoàn thành trong chu kỳ hiện tại (đến kỳ nghỉ dài).
     pub cycle_done: u32,
 }
 
 impl Phase {
-    /// El nombre de siempre (el de un ajuste vacío).
+    /// Tên mặc định (khi cài đặt để trống).
     pub fn label(self) -> &'static str {
         match self {
             Phase::Focus => crate::t!("Concentración", "Focus", "Tập trung"),
@@ -52,8 +52,8 @@ impl Phase {
     }
 }
 
-/// El nombre de `phase` con estos ajustes: el puesto por el usuario o el de
-/// siempre.
+/// Tên của `phase` với cài đặt hiện tại: tên do người dùng đặt hoặc tên
+/// mặc định.
 pub fn phase_name(cfg: &PomodoroSettings, phase: Phase) -> &str {
     let custom = match phase {
         Phase::Focus => &cfg.focus_name,
@@ -66,16 +66,16 @@ pub fn phase_name(cfg: &PomodoroSettings, phase: Phase) -> &str {
     }
 }
 
-/// Los preajustes de Ajustes > Pomodoro. Rellenan todo menos el sonido y el
-/// abrir al terminar; no se guardan: [`Preset::of`] los reconoce en los valores.
+/// Các thiết lập sẵn trong Cài đặt > Pomodoro. Điền toàn bộ trừ âm thanh và
+/// tự mở khi kết thúc; không được lưu riêng: [`Preset::of`] nhận diện từ các giá trị.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
-    /// 25/5/15 con un descanso largo cada 4 (el de siempre).
+    /// 25/5/15 với nghỉ dài sau mỗi 4 phiên (mặc định quen thuộc).
     Classic,
-    /// 50/10, sin descanso largo.
+    /// 50/10, không nghỉ dài.
     LongBlocks,
-    /// 55 de trabajo y 5 para descansar la vista, en bucle desde que arranca
-    /// NotchNeik (el caso del propietario).
+    /// 55 phút làm việc và 5 phút nghỉ mắt, lặp liên tục ngay khi mở
+    /// NotchNeik (trường hợp riêng của tác giả).
     ScreenBreak,
 }
 
@@ -120,7 +120,7 @@ impl Preset {
         c.long_name = names[2].into();
     }
 
-    /// El preajuste que dan estos ajustes, o `None` ("Personalizado").
+    /// Thiết lập sẵn khớp với cài đặt này, hoặc `None` ("Tùy chỉnh").
     pub fn of(c: &PomodoroSettings) -> Option<Preset> {
         Self::ALL.into_iter().find(|p| {
             let mut x = c.clone();
@@ -157,7 +157,7 @@ impl Pomodoro {
         }
     }
 
-    /// Fracción transcurrida (0..=1) de la fase actual.
+    /// Tỷ lệ đã trôi qua (0..=1) của pha hiện tại.
     pub fn progress(&self, now: f64) -> f32 {
         let total = self.phase_duration(self.phase);
         (1.0 - self.remaining(now) / total).clamp(0.0, 1.0) as f32
@@ -193,14 +193,14 @@ impl Pomodoro {
         }
     }
 
-    /// Para y vuelve al principio de la fase actual.
+    /// Dừng và quay lại đầu pha hiện tại.
     pub fn reset(&mut self) {
         self.run = RunState::Idle;
     }
 
-    /// Cambia a `phase` (elegida por el usuario), parada al principio.
-    /// Elegir otra cosa que el descanso largo cuando toca cuenta como
-    /// saltárselo: el ciclo vuelve a empezar, como al terminar uno.
+    /// Chuyển sang `phase` (do người dùng chọn), dừng ở đầu pha.
+    /// Chọn pha khác ngoài nghỉ dài khi đang tới lượt nghỉ dài được tính là
+    /// bỏ qua nó: chu kỳ bắt đầu lại, giống như khi kết thúc một kỳ nghỉ dài.
     pub fn set_phase(&mut self, phase: Phase) {
         self.phase = phase;
         self.run = RunState::Idle;
@@ -209,8 +209,8 @@ impl Pomodoro {
         }
     }
 
-    /// Ajusta la duración de la fase actual en `delta_s` segundos.
-    /// En `Idle` cambia los minutos configurados; en marcha o en pausa ajusta el tiempo restante.
+    /// Điều chỉnh thời lượng của pha hiện tại thêm `delta_s` giây.
+    /// Ở trạng thái `Idle` sẽ đổi số phút cấu hình; khi đang chạy hoặc tạm dừng sẽ chỉnh thời gian còn lại.
     pub fn adjust(&mut self, delta_s: f64, now: f64) {
         match self.run {
             RunState::Idle => {
@@ -236,13 +236,13 @@ impl Pomodoro {
         }
     }
 
-    /// El nombre de una fase con estos ajustes.
+    /// Tên của một pha theo cài đặt hiện tại.
     pub fn name(&self, phase: Phase) -> &str {
         phase_name(&self.cfg, phase)
     }
 
-    /// La sesión de concentración en curso dentro del ciclo y cuántas tiene
-    /// (1..=`long_every`), o `None` sin descanso largo.
+    /// Phiên tập trung hiện tại trong chu kỳ và tổng số phiên mỗi chu kỳ
+    /// (1..=`long_every`), hoặc `None` nếu không có nghỉ dài.
     pub fn cycle_position(&self) -> Option<(u32, u32)> {
         let every = self.cfg.long_every;
         (every > 0).then(|| (self.cycle_done.min(every - 1) + 1, every))
@@ -285,8 +285,8 @@ impl Pomodoro {
         }
     }
 
-    /// Termina todas las fases vencidas a `now` y devuelve la última (una
-    /// sola, aunque el PC haya dormido varias fases: un solo aviso).
+    /// Kết thúc mọi pha đã quá hạn tại `now` và trả về pha cuối cùng (chỉ một
+    /// thông báo duy nhất, ngay cả khi PC đã ngủ qua nhiều pha).
     pub fn tick(&mut self, now: f64) -> Option<PhaseEnded> {
         let mut last = None;
         while let RunState::Running { ends_at } = self.run {
@@ -298,9 +298,9 @@ impl Pomodoro {
         last
     }
 
-    /// Segundos hasta el próximo momento en que hace falta despertar: el
-    /// final de la fase y, si la cuenta atrás se ve, el próximo cambio de
-    /// segundo. `None` si no corre.
+    /// Số giây tới lần đánh thức tiếp theo: thời điểm
+    /// kết thúc pha và, nếu bộ đếm ngược đang hiển thị, lần chuyển
+    /// giây kế tiếp. `None` nếu không chạy.
     pub fn next_wake(&self, now: f64, visible: bool) -> Option<f64> {
         let RunState::Running { ends_at } = self.run else {
             return None;
@@ -387,7 +387,7 @@ mod tests {
             p.start(t);
             let e = p.tick(t + 1500.0).unwrap();
             if i < 3 {
-                assert_eq!(e.next, Phase::ShortBreak, "concentración {i}");
+                assert_eq!(e.next, Phase::ShortBreak, "tập trung {i}");
                 assert_eq!(p.tick(t + 1800.0).unwrap().next, Phase::Focus);
                 t += 1800.0;
             } else {
@@ -466,7 +466,7 @@ mod tests {
         c.focus_name = "Trabajo".into();
         c.short_name = "  ".into();
         assert_eq!(phase_name(&c, Phase::Focus), "Trabajo");
-        assert_eq!(phase_name(&c, Phase::ShortBreak), "Descanso", "en blanco es el de siempre");
+        assert_eq!(phase_name(&c, Phase::ShortBreak), "Descanso", "để trống thì dùng tên mặc định");
     }
 
     #[test]
@@ -514,27 +514,27 @@ mod tests {
         assert_eq!(p.name(Phase::Focus), "Trabajo");
         assert_eq!(p.name(Phase::ShortBreak), "Descanse la vista");
         p.start(0.0);
-        // Diez horas sin tocar nada: sigue en bucle, 55 + 5.
+        // Mười giờ không chạm gì: vẫn lặp liên tục 55 + 5.
         let e = p.tick(55.0 * 60.0).unwrap();
         assert_eq!((e.next, e.auto_started), (Phase::ShortBreak, true));
         let e = p.tick(60.0 * 60.0).unwrap();
         assert_eq!((e.next, e.auto_started), (Phase::Focus, true));
         p.tick(10.0 * 3600.0);
         assert!(p.is_running());
-        assert_eq!(p.phase, Phase::Focus, "a las 10 h justas empieza otra hora de trabajo");
+        assert_eq!(p.phase, Phase::Focus, "đúng 10 giờ sẽ bắt đầu một giờ làm việc mới");
     }
 
     #[test]
     fn presets_are_recognised_and_any_change_is_custom() {
         let mut c = PomodoroSettings::default();
-        assert_eq!(Preset::of(&c), Some(Preset::Classic), "lo de serie es el clásico");
+        assert_eq!(Preset::of(&c), Some(Preset::Classic), "mặc định là kiểu cổ điển");
         for p in Preset::ALL {
             p.apply(&mut c);
             assert_eq!(Preset::of(&c), Some(p));
         }
         c.short_min += 1;
         assert_eq!(Preset::of(&c), None);
-        // El sonido y el abrir al terminar no cuentan.
+        // Âm thanh và tự mở khi kết thúc không được tính.
         let mut c = PomodoroSettings::default();
         c.sound = false;
         c.open_on_end = false;

@@ -5,7 +5,7 @@ use super::*;
 impl App {
     pub(super) fn apply_settings(&mut self, new: Settings) {
         let new = new.sanitized();
-        // Lo que se arrastraba ya es de verdad (o se soltó): sin vista previa.
+        // Thứ đang kéo đã trở thành thật (hoặc đã thả): tắt xem trước.
         self.glass_preview = None;
         let old = std::mem::replace(&mut self.st.settings, new.clone());
         if old == new {
@@ -14,8 +14,8 @@ impl App {
         for field in changed_fields(&old, &new) {
             pinfo!("settings: {field} changed");
         }
-        // Otro idioma: los textos ya calculados (las vistas de las tareas) se
-        // rehacen; el resto se pinta con el nuevo en el frame siguiente (D147).
+        // Ngôn ngữ khác: các văn bản đã tính sẵn (khung nhìn công việc) được
+        // dựng lại; phần còn lại vẽ bằng ngôn ngữ mới ở khung hình tiếp theo (D147).
         if (old.language_chosen, old.language) != (new.language_chosen, new.language) {
             self.reapply_language();
         }
@@ -26,7 +26,7 @@ impl App {
         if old.devices.enabled && !new.devices.enabled {
             self.st.forget_devices();
         }
-        // Lo que se ve y se acaba de apagar se quita.
+        // Thứ đang hiển thị nhưng vừa bị tắt thì ẩn đi ngay.
         if self.hud.as_ref().is_some_and(|h| !hud_allowed(h, &new)) {
             self.dismiss_hud();
         }
@@ -47,8 +47,8 @@ impl App {
         if e.task_alerts_off {
             self.task_alerts = TaskAlerts::default();
         }
-        // Sin el servicio de medios nadie dirá que la música paró: se olvida
-        // la sesión (si no, "sonando" impediría el reposo para siempre).
+        // Không có dịch vụ media thì không ai báo nhạc đã dừng: xóa phiên
+        // phát hiện tại (nếu không trạng thái "đang phát" sẽ chặn chế độ nghỉ mãi mãi).
         if e.media_off {
             state::apply_media(&mut self.st, None);
         }
@@ -93,9 +93,9 @@ impl App {
             window::hide_in_capture(self.hwnd, new.hide_in_capture);
         }
         if (old.style != new.style || old.hide_in_capture != new.hide_in_capture) && !self.glass_wanted() {
-            // Fuera del cristal se para al momento: sin copia de la pantalla y
-            // el notch otra vez en las capturas. Al entrar, arranca en el
-            // frame siguiente (D113).
+            // Thoát khỏi chế độ kính thì dừng ngay: không chụp màn hình nữa và
+            // notch xuất hiện lại trong ảnh chụp màn hình. Khi bật lại sẽ chạy ở
+            // khung hình tiếp theo (D113).
             self.glass.stop(self.hwnd, &mut self.gfx);
         }
         if e.monitor_changed {
@@ -121,15 +121,15 @@ impl App {
         self.refresh_settings_window();
     }
 
-    /// La ventana de ajustes, si está abierta, vuelve a pintarse con lo de
-    /// ahora (un cambio desde la bandeja, la clave Run leída).
+    /// Cửa sổ cài đặt (nếu đang mở) vẽ lại theo giá trị hiện tại (ví dụ đổi
+    /// từ khay hệ thống hoặc đọc được khóa Run).
     pub(super) fn refresh_settings_window(&self) {
         if let Some(w) = &self.settings_win {
             w.invalidate();
         }
     }
 
-    /// Lo que impide entrar en reposo ahora (D101).
+    /// Những điều kiện đang chặn việc chuyển sang chế độ nghỉ (D101).
     pub(super) fn rest_blockers(&self) -> RestBlockers {
         RestBlockers {
             mascot_on: self.st.settings.mascot,
@@ -140,9 +140,9 @@ impl App {
         }
     }
 
-    /// Pone `TIMER_REST` a lo que falta para los 90 s sin entrada, o lo
-    /// quita si no se puede entrar en reposo. Un solo temporizador: mientras
-    /// el usuario usa el PC despierta como mucho una vez cada 90 s (D101).
+    /// Đặt `TIMER_REST` cho thời gian còn lại tới 90 s không thao tác, hoặc hủy
+    /// nếu chưa thể nghỉ. Chỉ dùng một bộ đếm: khi người dùng dùng máy tính,
+    /// chỉ đánh thức tối đa mỗi 90 s một lần (D101).
     pub(super) fn schedule_rest(&mut self) {
         if self.st.mascot.is_some() {
             return;
@@ -166,8 +166,8 @@ impl App {
         }
     }
 
-    /// Activa la mascota en modo siempre visible: duerme tras 3 min sin actividad,
-    /// y se oculta mientras suena música para mostrar la barra de música por defecto.
+    /// Bật linh vật ở chế độ luôn hiển thị: ngủ sau 3 phút không hoạt động,
+    /// và ẩn đi khi đang phát nhạc để nhường chỗ cho thanh nhạc mặc định.
     pub(super) fn enter_always_mascot(&mut self) {
         let playing = self.st.media.as_ref().is_some_and(|m| m.is_playing());
         if self.expanded || self.fullscreen || self.st.settings.minimal || playing {
@@ -183,10 +183,10 @@ impl App {
         self.request_frame();
     }
 
-    /// Entra en reposo: la mascota y Raw Input para enterarse del primer
-    /// movimiento o tecla (D101).
+    /// Vào chế độ nghỉ: hiện linh vật và bật Raw Input để phát hiện thao tác
+    /// chuột hoặc phím đầu tiên (D101).
     pub(super) fn enter_rest(&mut self) {
-        // Sin Raw Input no se sabría cuándo vuelve el usuario: sin reposo.
+        // Không có Raw Input thì không biết khi nào người dùng quay lại: không nghỉ.
         if !raw_input_sink(self.helper, true) {
             return;
         }
@@ -199,7 +199,7 @@ impl App {
         self.request_frame();
     }
 
-    /// Muestra temporalmente la mascota elegida en Ajustes sobre el notch cerrado.
+    /// Hiển thị tạm thời linh vật vừa chọn trong Cài đặt trên notch đang đóng.
     pub(super) fn start_mascot_preview(&mut self) {
         if self.expanded || self.fullscreen || self.st.settings.minimal {
             return;
@@ -217,7 +217,7 @@ impl App {
         self.request_frame();
     }
 
-    /// Termina la vista previa de mascota y vuelve al notch cerrado normal.
+    /// Kết thúc xem trước linh vật và quay lại notch đóng bình thường.
     pub(super) fn stop_mascot_preview(&mut self) {
         if !self.mascot_preview {
             return;
@@ -232,8 +232,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Sale del reposo. Con `Input` saluda (la mascota se quita al acabar);
-    /// con lo demás se quita ya, sin saludo (D101).
+    /// Thoát chế độ nghỉ. Với `Input`, linh vật vẫy chào (xong mới biến mất);
+    /// với các lý do khác, tắt ngay không chào (D101).
     pub(super) fn leave_rest(&mut self, why: RestExit) {
         if why != RestExit::Input && self.mascot_preview {
             self.mascot_preview = false;
@@ -263,8 +263,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Sale del reposo si algo lo pide: música, el notch abierto, la
-    /// pantalla completa o la bandeja (D101).
+    /// Thoát chế độ nghỉ nếu có điều kiện yêu cầu: nhạc, notch mở, toàn màn
+    /// hình hoặc tùy chọn từ khay hệ thống (D101).
     pub(super) fn check_rest(&mut self) {
         if self.mascot_preview {
             if self.expanded || self.fullscreen || self.st.settings.minimal {
@@ -299,7 +299,7 @@ impl App {
         }
     }
 
-    /// `TIMER_MASCOT` al siguiente cambio de la mascota; dormida y quieta, nada.
+    /// Đặt `TIMER_MASCOT` tới lần chuyển trạng thái tiếp theo của linh vật; nếu đã ngủ yên thì thôi.
     pub(super) fn arm_mascot(&mut self) {
         let now = clock::mono();
         let Some(m) = self.st.mascot.as_ref() else { return };
@@ -320,7 +320,7 @@ impl App {
         self.request_frame();
     }
 
-    /// El siguiente vistazo a la pantalla completa, si quedan (D93).
+    /// Lần kiểm tra lại toàn màn hình tiếp theo, nếu vẫn còn lượt (D93).
     pub(super) fn arm_fullscreen_recheck(&self) {
         if let Some(ms) = fullscreen_recheck_ms(self.fullscreen_rechecks) {
             unsafe {
@@ -329,11 +329,11 @@ impl App {
         }
     }
 
-    /// Vuelve a poner el notch (y su ventana visual) encima de las demás
-    /// "siempre encima", sin activarlo (spec 6.3, D94).
+    /// Đặt lại notch (và cửa sổ visual của nó) lên trên các cửa sổ "luôn ở trên"
+    /// khác mà không kích hoạt tiêu điểm (spec 6.3, D94).
     pub(super) fn raise(&self) {
-        // O20: solo si algo tapa el notch; SetWindowPos con nada encima hace
-        // que DWM recomponga sin motivo en cada cambio de primer plano.
+        // O20: chỉ gọi khi có cửa sổ che mất notch; gọi SetWindowPos khi không có
+        // gì ở trên sẽ khiến DWM tổng hợp lại vô ích mỗi lần đổi cửa sổ nền trước.
         let Some(class) = services::fullscreen::window_above(self.hwnd) else {
             return;
         };
@@ -347,15 +347,15 @@ impl App {
         }
     }
 
-    /// Un recordatorio que vence ahora espera su turno (D75, D88).
+    /// Lời nhắc đến hạn lúc này phải chờ tới lượt (D75, D88).
     pub(super) fn alert_must_wait(&self) -> bool {
         arrive(self.blocked(), self.showing(), Incoming::Reminder) == Verdict::Wait
     }
 
-    /// Un aviso del sistema: sale ya, sustituyendo a otro del sistema, o se
-    /// pierde (D88, D91). No suena.
-    /// El aviso de batería baja de un dispositivo que acaba de cambiar
-    /// (spec de dispositivos, 6.4): no si está oculto.
+    /// Thông báo hệ thống: hiện ngay (thay thế thông báo hệ thống khác) hoặc
+    /// bị bỏ qua (D88, D91). Không phát âm thanh.
+    /// Cảnh báo pin yếu của một thiết bị vừa thay đổi (spec thiết bị, 6.4):
+    /// bỏ qua nếu thiết bị đang bị ẩn.
     pub(super) fn check_low_battery(&mut self, id: &notchneik_core::devices::DeviceId, now: f64) {
         let s = &self.st.settings.devices;
         if s.hidden.contains(&id.0) {
@@ -388,8 +388,7 @@ impl App {
         }
     }
 
-    /// Muestra un aviso con el notch cerrado, con su caducidad y, si `sound`,
-    /// el sonido de aviso.
+    /// Hiện một thông báo khi notch đóng, kèm thời hạn và phát chuông nếu `sound`.
     pub(super) fn show_peek(&mut self, kind: PeekKind, sound: bool) {
         let secs = peek_secs(&kind);
         self.peek = Some(kind);
@@ -404,10 +403,9 @@ impl App {
         self.request_frame();
     }
 
-    /// Un aviso termina sin abrir el notch (caduca, Drink, Done, Snooze): el
-    /// hover vuelve a empezar con el próximo movimiento del puntero, que puede
-    /// haberse quedado fuera de lo que queda, y sale el siguiente aviso (D75,
-    /// D78).
+    /// Thông báo kết thúc mà không mở notch (hết hạn, Drink, Done, Snooze):
+    /// việc hover chỉ bắt đầu lại ở lần di chuột tiếp theo (có thể con trỏ đã
+    /// ra ngoài phần còn lại), và hiện thông báo tiếp theo (D75, D78).
     pub(super) fn end_peek(&mut self) {
         self.dismiss_peek();
         if self.hovering {
@@ -418,14 +416,14 @@ impl App {
         self.schedule_rest();
     }
 
-    /// Donde cogerá el ratón el notch cuando termine de moverse: el cuerpo de
-    /// su modo objetivo con las orejas (D78).
+    /// Vùng nơi notch sẽ bắt chuột sau khi di chuyển xong: phần thân ở chế độ
+    /// đích kèm hai vai (D78).
     pub(super) fn target_hover_rect(&self) -> Rect {
         let g = self.geom_for(&self.target_mode());
         Rect::new(self.cx - g.w / 2.0, 0.0, g.w, g.h + 2.0).inset(-shoulder_for(g.r) - 2.0, 0.0)
     }
 
-    /// Pide `WM_MOUSELEAVE` cuando el puntero deje la ventana.
+    /// Yêu cầu gửi `WM_MOUSELEAVE` khi con trỏ rời khỏi cửa sổ.
     pub(super) fn track_leave(&self) {
         unsafe {
             let mut tme = TRACKMOUSEEVENT {
@@ -438,7 +436,7 @@ impl App {
         }
     }
 
-    /// Dónde está el puntero, en dp de la ventana.
+    /// Vị trí hiện tại của con trỏ, tính theo dp của cửa sổ.
     pub(super) fn cursor_dip(&self) -> Option<Point> {
         let mut pt = POINT::default();
         unsafe {
@@ -450,8 +448,8 @@ impl App {
         Some(Point::new(pt.x as f32 / s, pt.y as f32 / s))
     }
 
-    /// Si el puntero está sobre el cuerpo que el notch tiene en su modo
-    /// objetivo, no sobre el contorno que aún se anima (D78).
+    /// Con trỏ có đang nằm trên phần thân của chế độ đích hay không, chứ không
+    /// phải phần viền đang chuyển động dở (D78).
     pub(super) fn cursor_on_target(&self) -> bool {
         let g = self.geom_for(&self.target_mode());
         self.cursor_dip()
@@ -468,13 +466,13 @@ impl App {
         }
     }
 
-    /// Pone `TIMER_POMODORO` donde haga falta, o lo quita si la cuenta no corre.
+    /// Đặt `TIMER_POMODORO` đúng lúc cần thiết, hoặc hủy nếu đồng hồ không chạy.
     pub(super) fn schedule_pomodoro(&mut self) {
         let visible = self.expanded && self.st.page == PageKind::Pomodoro;
         let now = clock::wall();
         let wake = self.st.pomodoro.next_wake(now, visible);
-        // Se llama en cada frame: el temporizador solo se toca si cambia el
-        // momento en que tiene que sonar (O32).
+        // Được gọi ở mỗi khung hình: chỉ chạm vào bộ đếm khi thời điểm báo thức
+        // tiếp theo thực sự thay đổi (O32).
         let due = wake.map(|w| now + w);
         if same_due(due, self.pomodoro_due) {
             return;
@@ -492,8 +490,8 @@ impl App {
         }
     }
 
-    /// Cierra las fases vencidas; si alguna terminó, avisa (D47, D48), o lo
-    /// deja para cuando acabe la pantalla completa (D93).
+    /// Đóng các pha đã hết giờ; nếu có pha vừa kết thúc thì báo (D47, D48) hoặc
+    /// hoãn lại tới khi thoát toàn màn hình (D93).
     pub(super) fn pomodoro_tick(&mut self) {
         let Some(e) = self.st.pomodoro.tick(clock::wall()) else {
             return;
@@ -510,15 +508,15 @@ impl App {
         }
     }
 
-    /// El aviso de fin de fase: suena y, con el notch cerrado, se abre 3 s
-    /// en la página Pomodoro (D47).
+    /// Thông báo hết pha: phát âm thanh và nếu notch đang đóng thì mở trong 3 s
+    /// tại trang Pomodoro (D47).
     pub(super) fn pomodoro_alert(&mut self) {
         if self.st.settings.pomodoro.sound {
             services::sound::chime();
         }
-        // Abierto, el usuario ya lo está mirando: solo suena.
+        // Khi đã mở, người dùng đang nhìn sẵn rồi: chỉ phát chuông.
         if !self.expanded && self.st.settings.pomodoro.open_on_end {
-            // El aviso que se veía vuelve a salir al cerrar, sin sonar (D53, D75).
+            // Thông báo đang hiện lúc đó sẽ hiện lại khi đóng, không phát chuông (D53, D75).
             match self.peek {
                 Some(PeekKind::Water) => self.water_queue.hidden_by_auto_open(),
                 Some(PeekKind::Task(id)) => self.task_alerts.requeue_front(id),
@@ -541,15 +539,15 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ comandos
+    // ------------------------------------------------------------ lệnh
 
     pub(super) fn set_page(&mut self, p: PageKind) {
         if p != self.st.page {
             self.st.page = p;
-            // Viaja con el siguiente guardado o al salir: cambiar de página
-            // no reescribe data.json (O16).
+            // Đi kèm lần lưu kế tiếp hoặc lúc thoát: chuyển trang không ghi lại
+            // `data.json` ngay lập tức (O16).
             self.st.store.last_page = p.key().to_string();
-            // Para tools/verify.py, que ya no lo puede leer de data.json.
+            // Cho tools/verify.py, vì không thể đọc từ data.json được nữa.
             pdebug!("page: {}", p.key());
             if self.text_focus {
                 self.blur_text();
@@ -565,7 +563,7 @@ impl App {
                 Command::Clip(c) => self.clip_cmd(c),
                 Command::SaveStore => self.store_changed(),
                 Command::SetAutostart(on) => {
-                    // Cambiarlo a mano también es contestar (D148).
+                    // Đổi thủ công cũng được tính là đã trả lời (D148).
                     if !self.st.settings.autostart_asked {
                         self.st.settings.autostart_asked = true;
                         self.save_settings();
@@ -600,7 +598,7 @@ impl App {
                 Command::Shelf(c) => self.shelf_cmd(c),
                 Command::OpenPlanner(task) => self.open_planner(task),
                 Command::OpenSettings => {
-                    // Desde el engranaje: el notch se cierra y sale la ventana.
+                    // Từ biểu tượng bánh răng: đóng notch và mở cửa sổ cài đặt.
                     self.collapse();
                     self.open_settings();
                 }
@@ -627,8 +625,8 @@ impl App {
                     }
                 }
                 Command::Media(cmd) => {
-                    // Respuesta optimista: el botón cambia ya; el informe del
-                    // reproductor lo confirma o lo corrige.
+                    // Phản hồi lạc quan: nút đổi trạng thái ngay; báo cáo từ trình phát
+                    // sẽ xác nhận hoặc chỉnh lại sau.
                     let now = self.st.now;
                     match (cmd, self.st.media.as_mut()) {
                         (MediaCmd::PlayPause, Some(m)) => {
@@ -640,7 +638,7 @@ impl App {
                                 ..m.timeline
                             };
                         }
-                        // La barra se queda donde se soltó hasta que el reproductor confirme.
+                        // Thanh trượt giữ nguyên vị trí vừa thả tới khi trình phát xác nhận.
                         (MediaCmd::Seek(s), Some(m)) => {
                             m.timeline = Timeline {
                                 position_s: s.max(0.0),
@@ -668,7 +666,7 @@ impl App {
                     }
                 }
                 Command::SetMute(muted) => {
-                    // Se ve al momento; el aviso de Windows lo confirma.
+                    // Hiển thị ngay lập tức; thông báo từ Windows sẽ xác nhận sau.
                     self.st.volume.muted = muted;
                     if let Some(s) = &self.services {
                         s.set_mute(muted);
@@ -677,7 +675,7 @@ impl App {
                 Command::ToggleLyricsMode => {
                     self.st.settings.lyrics_mode = !self.st.settings.lyrics_mode;
                     self.save_settings();
-                    // La letra se pide al poder verse (O3).
+                    // Chỉ tải lời bài hát khi có thể hiển thị được (O3).
                     if self.st.settings.lyrics_mode {
                         self.request_lyrics();
                     }
@@ -695,7 +693,7 @@ impl App {
         }
     }
 
-    #[allow(dead_code)] // usado por planes posteriores
+    #[allow(dead_code)] // dùng cho các kế hoạch sau
     pub fn hwnd(&self) -> HWND {
         self.hwnd
     }

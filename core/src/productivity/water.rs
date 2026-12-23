@@ -1,19 +1,19 @@
-//! El registro de agua (sección 5.6 del diseño): lo que se bebe hoy, por
-//! horas, y cuándo toca recordar beber (D46). Los tragos se guardan en
-//! `data.json` (`Store::water`) durante `KEEP_DAYS` días (D45).
+//! Nhật ký uống nước (mục 5.6 của thiết kế): lượng đã uống hôm nay, theo
+//! từng giờ và thời điểm cần nhắc uống nước (D46). Dữ liệu được lưu trong
+//! `data.json` (`Store::water`) trong `KEEP_DAYS` ngày (D45).
 
 use crate::datetime::{days_from_civil, LocalDateTime};
 use crate::settings::WaterSettings;
 use serde::{Deserialize, Serialize};
 
-/// Un trago: cuándo (hora local) y cuánto.
+/// Một lần uống: thời điểm (giờ địa phương) và lượng.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WaterEntry {
     pub at: LocalDateTime,
     pub ml: u32,
 }
 
-/// Días de registro que se guardan; lo anterior se poda.
+/// Số ngày nhật ký được giữ lại; dữ liệu cũ hơn sẽ bị tỉa bỏ.
 pub const KEEP_DAYS: i64 = 30;
 
 fn same_day(a: &LocalDateTime, b: &LocalDateTime) -> bool {
@@ -24,12 +24,12 @@ fn day_number(t: &LocalDateTime) -> i64 {
     days_from_civil(t.year, t.month, t.day)
 }
 
-/// Mililitros bebidos el día de `today`.
+/// Lượng mililit đã uống trong ngày `today`.
 pub fn today_ml(entries: &[WaterEntry], today: &LocalDateTime) -> u32 {
     entries.iter().filter(|e| same_day(&e.at, today)).map(|e| e.ml).sum()
 }
 
-/// Mililitros bebidos en cada hora del día de `today`.
+/// Lượng mililit đã uống trong từng giờ của ngày `today`.
 pub fn by_hour(entries: &[WaterEntry], today: &LocalDateTime) -> [u32; 24] {
     let mut h = [0u32; 24];
     for e in entries.iter().filter(|e| same_day(&e.at, today)) {
@@ -38,7 +38,7 @@ pub fn by_hour(entries: &[WaterEntry], today: &LocalDateTime) -> [u32; 24] {
     h
 }
 
-/// Porcentaje del objetivo, de 0 a 100 (lo bebido de más no pasa de 100).
+/// Phần trăm mục tiêu, từ 0 đến 100 (uống vượt mức cũng không quá 100).
 pub fn percent(ml: u32, goal_ml: u32) -> u32 {
     if goal_ml == 0 {
         return 0;
@@ -46,8 +46,8 @@ pub fn percent(ml: u32, goal_ml: u32) -> u32 {
     ((ml as u64 * 100 / goal_ml as u64) as u32).min(100)
 }
 
-/// Quita hasta `sip_ml` de las entradas de hoy, empezando por la más reciente
-/// (sin tocar días anteriores). Devuelve los ml quitados.
+/// Trừ tối đa `sip_ml` từ các lần uống hôm nay, bắt đầu từ lần gần nhất
+/// (không chạm vào các ngày trước). Trả về số ml đã trừ.
 pub fn remove_sip(entries: &mut Vec<WaterEntry>, today: &LocalDateTime, sip_ml: u32) -> u32 {
     let mut left = sip_ml;
     let mut removed = 0u32;
@@ -70,16 +70,16 @@ pub fn remove_sip(entries: &mut Vec<WaterEntry>, today: &LocalDateTime, sip_ml: 
     removed
 }
 
-/// Quita los tragos de hace más de `KEEP_DAYS` días.
+/// Xóa các lần uống cách đây hơn `KEEP_DAYS` ngày.
 pub fn prune(entries: &mut Vec<WaterEntry>, today: &LocalDateTime) {
     let oldest = day_number(today) - KEEP_DAYS;
     entries.retain(|e| day_number(&e.at) >= oldest);
 }
 
-/// Si toca recordar beber a la hora `now` (D46): con los recordatorios
-/// activados, dentro de la franja y sin el objetivo de hoy cumplido, cuando
-/// han pasado `every_min` minutos desde lo más reciente de hoy entre el
-/// inicio de la franja, el último trago y el último recordatorio.
+/// Kiểm tra có đến lúc nhắc uống nước tại `now` không (D46): khi bật nhắc nhở,
+/// đang trong khung giờ và chưa đạt mục tiêu hôm nay, đồng thời đã trôi qua
+/// `every_min` phút kể từ mốc gần nhất trong ngày giữa giờ bắt đầu
+/// khung giờ, lần uống cuối và lần nhắc cuối.
 pub fn reminder_due(now: &LocalDateTime, entries: &[WaterEntry], last_reminder: Option<LocalDateTime>, cfg: &WaterSettings) -> bool {
     if !reminders_apply(now, entries, cfg) {
         return false;
@@ -96,15 +96,15 @@ pub fn reminder_due(now: &LocalDateTime, entries: &[WaterEntry], last_reminder: 
     m >= anchor + cfg.every_min.max(1)
 }
 
-/// Recordatorios activados, dentro de la franja y sin el objetivo de hoy cumplido.
+/// Nhắc nhở đang bật, nằm trong khung giờ và chưa đạt mục tiêu hôm nay.
 fn reminders_apply(now: &LocalDateTime, entries: &[WaterEntry], cfg: &WaterSettings) -> bool {
     let m = now.minute_of_day();
     let (from, to) = (cfg.from_hour as u32 * 60, cfg.to_hour as u32 * 60);
     cfg.reminders && m >= from && m < to && today_ml(entries, now) < cfg.goal_ml
 }
 
-/// Si un recordatorio que venció con el notch abierto sigue haciendo falta al
-/// cerrarlo: lo mismo que para avisar, y sin tragos desde ese recordatorio.
+/// Kiểm tra xem một lời nhắc đến hạn khi notch mở có còn cần thiết khi
+/// đóng lại không: điều kiện giống lúc báo, và chưa uống lần nào từ lời nhắc đó.
 pub fn reminder_still_wanted(
     now: &LocalDateTime,
     entries: &[WaterEntry],
@@ -118,18 +118,18 @@ pub fn reminder_still_wanted(
     since.is_none_or(|r| !entries.iter().any(|e| same_day(&e.at, now) && e.at.minute_of_day() >= r))
 }
 
-/// Qué hacer con un recordatorio de agua según lo que pasa en el notch (D52):
-/// se ve al vencer si el notch está cerrado; si está abierto, o si una
-/// apertura automática lo tapa, espera al cierre; beber o apagar los
-/// recordatorios lo anula. `Some(sonido)` = mostrarlo ahora.
+/// Xử lý lời nhắc uống nước theo trạng thái của notch (D52):
+/// hiển thị ngay khi đến hạn nếu notch đóng; nếu đang mở, hoặc bị
+/// lần tự mở khác che mất, thì đợi khi đóng lại; uống nước hoặc tắt
+/// nhắc nhở sẽ hủy lời nhắc. `Some(âm_thanh)` = hiển thị ngay.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReminderQueue {
-    /// Uno pendiente de mostrar al cerrar, y si debe sonar.
+    /// Lời nhắc đang chờ hiển thị khi đóng, kèm cờ phát âm thanh.
     pending: Option<bool>,
 }
 
 impl ReminderQueue {
-    /// Venció un recordatorio; `open`: el notch está abierto.
+    /// Một lời nhắc đến hạn; `open`: notch đang mở.
     pub fn due(&mut self, open: bool) -> Option<bool> {
         if open {
             self.pending = Some(true);
@@ -139,18 +139,18 @@ impl ReminderQueue {
         }
     }
 
-    /// El notch se abre solo (fin de una fase) con el recordatorio a la vista:
-    /// vuelve a salir al cerrar, ya sin sonar.
+    /// Notch tự mở (kết thúc một pha) khi lời nhắc đang hiện:
+    /// hiện lại khi đóng, nhưng không phát âm thanh nữa.
     pub fn hidden_by_auto_open(&mut self) {
         self.pending = Some(false);
     }
 
-    /// El notch se cerró: el pendiente sale una vez, si aún hace falta.
+    /// Notch đã đóng: lời nhắc đang chờ xuất hiện một lần nếu vẫn còn cần.
     pub fn on_collapse(&mut self, still_wanted: bool) -> Option<bool> {
         self.pending.take().filter(|_| still_wanted)
     }
 
-    /// Un trago o los recordatorios apagados: lo pendiente ya no vale.
+    /// Vừa uống nước hoặc đã tắt nhắc nhở: lời nhắc đang chờ không còn giá trị.
     pub fn clear(&mut self) {
         self.pending = None;
     }
@@ -160,7 +160,7 @@ impl ReminderQueue {
 pub fn fmt_liters(ml: u32) -> String {
     let s = format!("{:.2}", ml as f64 / 1000.0);
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    // Coma decimal en español, punto en inglés (D111, D147).
+    // Dấu phẩy thập phân ở tiếng Tây Ban Nha, dấu chấm ở tiếng Anh (D111, D147).
     if crate::i18n::is_en() {
         format!("{s} L")
     } else {
@@ -288,11 +288,11 @@ mod tests {
     fn pending_reminder_still_wanted_only_if_nothing_changed() {
         let last = Some(at(28, 10, 0));
         assert!(reminder_still_wanted(&at(28, 10, 40), &[], last, &cfg()));
-        // Bebió después del recordatorio.
+        // Đã uống sau lần nhắc.
         assert!(!reminder_still_wanted(&at(28, 10, 40), &[drink(28, 10, 20, 250)], last, &cfg()));
-        // Un trago de antes del recordatorio no cuenta.
+        // Lần uống trước lời nhắc không tính.
         assert!(reminder_still_wanted(&at(28, 10, 40), &[drink(28, 9, 50, 250)], last, &cfg()));
-        // Apagó los recordatorios, se salió de la franja o llegó al objetivo.
+        // Đã tắt nhắc nhở, ra ngoài khung giờ hoặc đã đạt mục tiêu.
         let off = WaterSettings { reminders: false, ..cfg() };
         assert!(!reminder_still_wanted(&at(28, 10, 40), &[], last, &off));
         assert!(!reminder_still_wanted(&at(28, 18, 5), &[], Some(at(28, 17, 30)), &cfg()));

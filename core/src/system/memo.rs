@@ -1,8 +1,8 @@
-//! Un valor calculado que se guarda con la clave de lo que lo decide (O25):
-//! el calendario del planificador y el contador de To-do recorren todas las
-//! tareas, y en un frame de animación no cambia ninguna.
+//! Giá trị được tính toán và lưu kèm khóa quyết định nó (O25): lịch của trình
+//! lập lịch và bộ đếm To-do duyệt toàn bộ tác vụ, và trong một khung hình hoạt
+//! ảnh thì không có tác vụ nào thay đổi.
 
-/// El último valor y su clave. Con la misma clave no se vuelve a calcular.
+/// Giá trị gần nhất cùng khóa của nó. Cùng khóa sẽ không tính lại.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Memo<K, V> {
     last: Option<(K, V)>,
@@ -15,12 +15,12 @@ impl<K, V> Default for Memo<K, V> {
 }
 
 impl<K: PartialEq, V> Memo<K, V> {
-    /// El valor para `key`: el guardado si la clave es la misma, si no `make()`.
+    /// Giá trị cho `key`: dùng giá trị đã lưu nếu khóa giống nhau, nếu không gọi `make()`.
     pub fn get(&mut self, key: K, make: impl FnOnce() -> V) -> &V {
         if !self.last.as_ref().is_some_and(|(k, _)| *k == key) {
             self.last = Some((key, make()));
         }
-        &self.last.as_ref().expect("se acaba de poner").1
+        &self.last.as_ref().expect("vừa mới gán xong").1
     }
 }
 

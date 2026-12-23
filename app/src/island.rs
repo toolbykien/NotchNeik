@@ -1,43 +1,42 @@
-//! Geometría del notch y su animación con muelles.
-// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+//! Hình học của notch và chuyển động bằng lò xo.
+// Những phần chưa dùng sẽ được dùng trong các kế hoạch tiếp theo (Âm nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
 use notchneik_core::geom::Rect;
 use notchneik_core::spring::Spring;
 
-/// Oreja cóncava donde el notch se funde con el borde superior de la
-/// pantalla: crece con el radio de las esquinas (cerrado r14 → 10, página
-/// r32 → 22, peek r19 → 13, sección 5.5 del diseño).
+/// Tai lõm nơi notch hòa vào cạnh trên của màn hình: lớn dần theo
+/// bán kính góc bo (đóng r14 → 10, trang r32 → 22, thông báo nhanh r19 → 13, mục 5.5 của thiết kế).
 pub fn shoulder_for(radius: f32) -> f32 {
     (radius * 0.7).round().clamp(2.0, MAX_SHOULDER)
 }
-/// La oreja más grande que se dibuja (la de una página).
+/// Tai lõm lớn nhất được vẽ (của một trang).
 pub const MAX_SHOULDER: f32 = 22.0;
-/// Espacio alrededor del notch en el lienzo. Abierto, se rellena con alfa
-/// 1/255 para que siga cogiendo el ratón (un margen tolerante para el panel
-/// grande); cerrado, queda transparente del todo y los clics pasan.
-/// MAX_SHOULDER + HIT_MARGIN se mantiene par (34) para que el borde del
-/// cuerpo caiga en un píxel entero al 150 % de escala.
+/// Khoảng trống xung quanh notch trên khung vẽ. Khi mở, được tô với alpha
+/// 1/255 để vẫn bắt chuột (lề rộng rãi cho bảng lớn); khi đóng, trong suốt
+/// hoàn toàn và thao tác nhấp chuột xuyên qua.
+/// MAX_SHOULDER + HIT_MARGIN giữ chẵn (34) để cạnh thân rơi đúng vào
+/// số nguyên pixel ở tỷ lệ 150%.
 pub const HIT_MARGIN: f32 = 12.0;
-/// Espacio reservado bajo el notch para la barra de pestañas flotante separada
-/// y su etiqueta tooltip al pasar el ratón (7 hueco + 28 dock + 5 hueco + 20 tooltip + 4 margen).
+/// Khoảng trống dành dưới notch cho thanh tab nổi tách rời và nhãn chú giải
+/// khi di chuột (7 khe hở + 28 dock + 5 khe hở + 20 tooltip + 4 lề).
 pub const DETACHED_DOCK_ROOM: f32 = 64.0;
 
-/// Afinado de los muelles (rigidez, amortiguación). Al crecer, primero
-/// ensancha y luego baja: la altura va un poco por detrás del ancho. Al
-/// encoger es casi críticamente amortiguado, para que la píldora pequeña no
-/// se aplaste por debajo de su tamaño. Las esquinas nunca oscilan.
+/// Tinh chỉnh các lò xo (độ cứng, độ giảm chấn). Khi mở rộng, mở ngang trước
+/// rồi mới hạ xuống: chiều cao đi sau chiều rộng một chút. Khi thu nhỏ thì
+/// giảm chấn gần tới hạn, để viên thuốc nhỏ không bị bẹp quá kích thước của nó.
+/// Các góc bo không bao giờ dao động.
 const GROW_W: (f32, f32) = (420.0, 30.0); // zeta 0.73
 const GROW_H: (f32, f32) = (300.0, 26.0); // zeta 0.75
 const SHRINK_W: (f32, f32) = (330.0, 33.0); // zeta 0.91
 const SHRINK_H: (f32, f32) = (420.0, 38.0); // zeta 0.93
-const RADIUS: (f32, f32) = (420.0, 41.0); // crítico
-/// Opacidad del contenido: críticamente amortiguado, tau de unos 38 ms.
+const RADIUS: (f32, f32) = (420.0, 41.0); // tới hạn
+/// Độ mờ đục nội dung: giảm chấn tới hạn, tau khoảng 38 ms.
 const CONTENT: (f32, f32) = (700.0, 52.9);
-/// El "tragar" del Shelf: empujón hacia dentro a los muelles de ancho y
-/// alto, en dp/s; rebotan solos (D83).
+/// Hiệu ứng "nuốt" của Shelf: cú đẩy vào trong cho các lò xo rộng và cao,
+/// tính theo dp/s; chúng tự bật nảy lại (D83).
 const GULP_KICK: (f32, f32) = (-240.0, -180.0);
-/// Retardo antes de que el contenido nuevo empiece a aparecer (segundos).
+/// Độ trễ trước khi nội dung mới bắt đầu hiện ra (giây).
 const FADE_DELAY_GROW: f64 = 0.03;
 const FADE_DELAY_SHRINK: f64 = 0.05;
 
@@ -45,7 +44,7 @@ const FADE_DELAY_SHRINK: f64 = 0.05;
 pub struct Geom {
     pub w: f32,
     pub h: f32,
-    /// Radio de las esquinas inferiores.
+    /// Bán kính của các góc dưới.
     pub r: f32,
 }
 
@@ -60,7 +59,7 @@ pub struct Island {
     h: Spring,
     r: Spring,
     content: Spring,
-    /// Si está puesto, el contenido aparece cuando `now` pasa este instante.
+    /// Khi đặt giá trị, nội dung hiện ra khi `now` vượt qua thời điểm này.
     fade_in_at: Option<f64>,
     target: Geom,
 }
@@ -81,11 +80,11 @@ impl Island {
         self.target
     }
 
-    /// Animar hacia `g`. Con `new_content` el contenido hace un fundido
-    /// cruzado: el nuevo parte de transparente y aparece poco después de que
-    /// el contorno empiece a moverse (la app funde el viejo mientras tanto).
-    /// Los muelles conservan valor y velocidad; solo cambia su afinado según
-    /// la dirección del cambio.
+    /// Chuyển động tới `g`. Với `new_content`, nội dung sẽ chuyển mờ chéo:
+    /// nội dung mới bắt đầu từ trong suốt và hiện ra ngay sau khi đường viền
+    /// bắt đầu di chuyển (trong lúc đó ứng dụng làm mờ nội dung cũ).
+    /// Các lò xo giữ nguyên giá trị và vận tốc; chỉ thay đổi độ tinh chỉnh
+    /// theo hướng của sự thay đổi.
     pub fn set_target(&mut self, g: Geom, now: f64, new_content: bool) {
         self.target = g;
         let growing = self.tune();
@@ -96,8 +95,8 @@ impl Island {
         }
     }
 
-    /// Afina los muelles para ir al objetivo desde donde está ahora el
-    /// contorno (conservan valor y velocidad). Devuelve si crece.
+    /// Tinh chỉnh các lò xo để đi tới mục tiêu từ vị trí hiện tại của đường viền
+    /// (giữ nguyên giá trị và vận tốc). Trả về true nếu đang mở rộng.
     fn tune(&mut self) -> bool {
         let g = self.target;
         let growing = g.w * g.h > self.w.value * self.h.value;
@@ -108,7 +107,7 @@ impl Island {
         growing
     }
 
-    /// Apunta cada muelle al objetivo.
+    /// Hướng từng lò xo về mục tiêu.
     fn aim(&mut self) {
         let g = self.target;
         self.w.set_target(g.w);
@@ -116,16 +115,15 @@ impl Island {
         self.r.set_target(g.r);
     }
 
-    /// El contenido nuevo aparece desde `alpha` al instante (el mismo
-    /// contenido que vuelve a medio fundido), en vez de desde transparente
-    /// tras el retardo habitual.
+    /// Nội dung mới hiện ra từ `alpha` ngay lập tức (cùng một nội dung quay
+    /// lại giữa chừng chuyển mờ), thay vì từ trong suốt sau độ trễ thường lệ.
     pub fn resume_content(&mut self, alpha: f32) {
         self.content.snap(alpha.clamp(0.0, 1.0));
         self.content.set_target(1.0);
         self.fade_in_at = None;
     }
 
-    /// Saltar directamente a `g` sin animar.
+    /// Nhảy thẳng tới `g` không cần hoạt ảnh.
     pub fn snap(&mut self, g: Geom) {
         self.target = g;
         self.w.snap(g.w);
@@ -148,7 +146,7 @@ impl Island {
         self.content.step(dt);
     }
 
-    /// El contorno cede un poco y rebota, al soltar algo en el Shelf (D83).
+    /// Đường viền thụt vào một chút rồi bật lại, khi thả vật gì vào Shelf (D83).
     pub fn gulp(&mut self) {
         self.w.kick(GULP_KICK.0);
         self.h.kick(GULP_KICK.1);
@@ -170,30 +168,30 @@ impl Island {
         self.content.value.clamp(0.0, 1.0)
     }
 
-    /// El cuerpo del notch, colgando del borde superior, centrado en `cx` (dp).
+    /// Phần thân của notch, treo từ cạnh trên, căn giữa tại `cx` (dp).
     pub fn body_rect_at(&self, cx: f32) -> Rect {
         let g = self.current();
         Rect::new(cx - g.w / 2.0, 0.0, g.w, g.h)
     }
 
-    /// El notch más sus orejas y el margen de clics, centrado en `cx` (dp).
+    /// Notch kèm theo tai lõm và vùng lề nhận nhấp chuột, căn giữa tại `cx` (dp).
     pub fn canvas_rect_at(&self, cx: f32) -> Rect {
         let g = self.current();
         let side = self.side_room();
         Rect::new(cx - g.w / 2.0 - side, 0.0, g.w + 2.0 * side, g.h + self.bottom_room())
     }
 
-    /// Espacio que la ventana guarda a cada lado del cuerpo: orejas y margen.
+    /// Khoảng trống cửa sổ chừa ở mỗi bên phần thân: tai lõm và lề.
     pub fn side_room(&self) -> f32 {
         MAX_SHOULDER + HIT_MARGIN
     }
 
-    /// Espacio que la ventana guarda bajo el cuerpo (para el dock flotante de pestañas).
+    /// Khoảng trống cửa sổ chừa bên dưới phần thân (cho thanh dock tab nổi).
     pub fn bottom_room(&self) -> f32 {
         DETACHED_DOCK_ROOM
     }
 
-    /// Dónde coge el ratón el notch en reposo: su cuerpo.
+    /// Vùng nhận chuột của notch ở trạng thái nghỉ: phần thân của nó.
     pub fn hover_rect_at(&self, cx: f32) -> Rect {
         self.body_rect_at(cx)
     }
@@ -206,7 +204,7 @@ mod tests {
     const CLOSED: Geom = Geom::new(150.0, 30.0, 14.0);
     const PAGE: Geom = Geom::new(420.0, 140.0, 32.0);
 
-    /// Avanza a `hz` hasta asentarse (o `max_s`); llama a `each` tras cada frame.
+    /// Chạy ở tần số `hz` cho đến khi ổn định (hoặc `max_s`); gọi `each` sau mỗi khung hình.
     fn run(i: &mut Island, hz: f32, max_s: f32, mut each: impl FnMut(&Island)) -> f32 {
         let dt = 1.0 / hz;
         let mut t = 0.0;
@@ -228,7 +226,7 @@ mod tests {
         let g = i.current();
         assert!(g.w < PAGE.w && g.h < PAGE.h, "{g:?}");
         let t = run(&mut i, 60.0, 1.5, |_| {});
-        assert!(i.settled(), "sin asentarse en {t} s");
+        assert!(i.settled(), "chưa ổn định sau {t} giây");
         assert_eq!(i.current(), PAGE);
     }
 

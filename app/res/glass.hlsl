@@ -1,23 +1,21 @@
-// El cristal del notch (estilos Esmerilado y Líquido, D113).
+// Kính của notch (kiểu Mờ và Lỏng, D113).
 //
-// Un triángulo cubre el lienzo del notch. Cada píxel calcula a qué distancia
-// está dentro del contorno del notch (el de gfx::notch_segments: arriba
-// plano contra el borde de la pantalla, hombros cóncavos, esquinas de abajo
-// redondeadas) y entonces:
-//   borde   dobla la copia de la pantalla hacia dentro como una lente
-//           convexa: el filo aumenta lo que tiene debajo (core::glass::rim_offset)
-//   centro  enseña la copia esmerilada (dos desenfoques, mezclados por grosor)
-//   tinte   oscurece hacia negro solo lo que pide el texto blanco, o aclara
-//           hacia blanco lo que pide el texto oscuro del cristal claro (D133;
-//           los dos elegidos en la CPU y mezclados por `lite.x`)
-//   luz     corre por el filo, más brillante donde el borde mira a la luz
-//   sombra  cae bajo el notch, más honda sobre fondos movidos
-// El esmerilado es lo mismo sin lupa, sin dispersión y sin la parte nítida
-// junto al borde. Sin copia de la pantalla el cuerpo es el fondo ahumado,
-// translúcido, con la misma luz y sombra (la app normalmente dibuja entonces
-// el estilo Ahumado sin pasar por aquí). La salida es BGRA premultiplicado.
-// Sobre lo claro el cristal se vuelve blanquecino y la app pinta encima con
-// la tinta oscura.
+// Một tam giác phủ toàn bộ canvas của notch. Mỗi pixel tính khoảng cách vào
+// bên trong viền notch (của `gfx::notch_segments`: cạnh trên phẳng sát mép
+// màn hình, hai vai lõm, hai góc dưới bo tròn) rồi thực hiện:
+//   viền    bẻ cong bản sao màn hình vào trong như thấu kính lồi: mép ngoài
+//           phóng đại phần bên dưới (`core::glass::rim_offset`)
+//   giữa    hiển thị bản sao đã làm mờ (hai mức mờ, pha trộn theo độ dày)
+//   sắc độ  làm tối về đen vừa đủ cho chữ trắng, hoặc làm sáng về trắng vừa
+//           đủ cho chữ tối trên kính sáng (D133; cả hai được chọn trên CPU và
+//           pha trộn theo `lite.x`)
+//   ánh sáng chạy dọc mép viền, sáng hơn ở phía cạnh hướng về nguồn sáng
+//   bóng đổ  rơi bên dưới notch, sâu hơn trên các nền chuyển động
+// Kiểu Mờ giống hệt nhưng không có thấu kính phóng đại, không tán sắc và
+// không có vùng sắc nét sát mép. Khi không có bản sao màn hình, thân notch là
+// nền khói bán trong suốt với cùng ánh sáng và bóng đổ (ứng dụng thường vẽ
+// bằng kiểu Khói mà không qua shader này). Đầu ra là BGRA premultiplied.
+// Trên nền sáng, kính chuyển sang hơi trắng và ứng dụng vẽ chữ tối lên trên.
 
 Texture2D sharpTex : register(t0);
 Texture2D frostLo : register(t1);
@@ -26,16 +24,16 @@ SamplerState samp : register(s0);
 
 cbuffer Glass : register(b0)
 {
-    float4 body;      // izquierda, arriba, derecha, abajo (px)
-    float4 shape;     // radio de las esquinas, hombro, px por DIP, 1 = muestrear la copia
-    float4 lens;      // bisel (px), lupa (px), potencia del borde, mezcla del esmerilado (0 fino .. 1 grueso)
-    float4 tint;      // rgb: fondo ahumado; a: tinte hacia negro
-    float4 light;     // xy: dirección de la luz; z: brillo del filo; w: resplandor
-    float4 shadow;    // alfa, alcance (px), caída (px), opacidad del ahumado
-    float4 copy;      // ancho y alto de la copia (px), saturación, dispersión
-    float4 probe;     // x del primer píxel de la sonda, 1 = dibujar la sonda, fuerza de la lupa, nitidez junto al borde
-    float4 origin;    // xy: dónde cae la esquina de la copia, en píxeles de esta ventana
-    float4 lite;      // x: mezcla hacia el claro (0..1), y: tinte hacia blanco
+    float4 body;      // trái, trên, phải, dưới (px)
+    float4 shape;     // bán kính góc bo, độ rộng vai, px mỗi DIP, 1 = lấy mẫu từ bản sao
+    float4 lens;      // vát mép (px), phóng đại (px), lũy thừa viền, độ pha trộn mờ (0 mịn .. 1 dày)
+    float4 tint;      // rgb: nền khói; a: mức nhuộm về đen
+    float4 light;     // xy: hướng ánh sáng; z: độ sáng mép; w: quầng sáng
+    float4 shadow;    // alpha, tầm tỏa (px), độ rủ xuống (px), độ đục nền khói
+    float4 copy;      // chiều rộng và cao bản sao (px), độ bão hòa, độ tán sắc
+    float4 probe;     // x của pixel đầu tiên của đầu dò, 1 = vẽ đầu dò, lực phóng đại, độ sắc nét sát mép
+    float4 origin;    // xy: tọa độ góc bản sao trong hệ pixel của cửa sổ này
+    float4 lite;      // x: mức pha trộn về nền sáng (0..1), y: mức nhuộm về trắng
 };
 
 struct VsOut
@@ -51,8 +49,8 @@ VsOut vs_main(uint id : SV_VertexID)
     return o;
 }
 
-// Distancia (px) de p al borde del notch, positiva dentro. Arriba está el
-// borde de la pantalla, no cristal, así que no tiene filo.
+// Khoảng cách (px) từ p tới mép notch, dương nếu nằm bên trong. Cạnh trên
+// là mép màn hình chứ không phải kính, nên không có viền.
 float inside(float2 p)
 {
     float x0 = body.x, y0 = body.y, x1 = body.z, y1 = body.w;
@@ -62,8 +60,8 @@ float inside(float2 p)
     if (p.y > y1 - r && p.x > x1 - r)
         return r - length(p - float2(x1 - r, y1 - r));
     float d = y1 - p.y;
-    // Junto al cuerpo cerca de arriba, el borde es el arco cóncavo del
-    // hombro; más allá de su punta no hay notch.
+    // Cạnh thân gần phía trên, mép là cung lõm của vai; ra ngoài mũi vai
+    // thì không còn notch.
     float dl = p.x - x0;
     float dr = x1 - p.x;
     if (p.y < y0 + s)
@@ -74,10 +72,10 @@ float inside(float2 p)
     return min(d, min(dl, dr));
 }
 
-// La sonda: cuatro píxeles de la fila de arriba, todos del color del cristal
-// del primero, movidos estos pasos (1/255 cada uno). Demasiado poco para
-// verse; tan exactos que si aparecen en la copia de la pantalla es que
-// Windows metió el notch en su propia copia (glass.rs `probe_in`).
+// Đầu dò: bốn pixel ở hàng trên cùng, đều mang màu kính của pixel đầu
+// tiên, dịch chuyển theo các bước này (mỗi bước 1/255). Quá nhỏ để nhìn thấy,
+// nhưng đủ chính xác để nếu xuất hiện trong bản sao màn hình thì biết Windows
+// đã chụp cả notch vào bản sao của chính nó (glass.rs `probe_in`).
 float3 probeStep(int k)
 {
     if (k == 1) return float3(2.0, -1.0, 1.0);
@@ -98,7 +96,7 @@ float4 ps_main(VsOut i) : SV_Target
     float d = inside(p);
     float cov = saturate(d + 0.5);
 
-    // Sombra: el contorno un poco más abajo, apagándose en `alcance`.
+    // Bóng đổ: đường viền dịch xuống dưới một chút, mờ dần trong phạm vi `shadow.y`.
     float ds = inside(p - float2(0.0, shadow.z));
     float fall = 1.0 - saturate(-ds / max(shadow.y, 1.0));
     float sh = shadow.x * (ds >= 0.0 ? 1.0 : fall * fall);
@@ -136,15 +134,15 @@ float4 ps_main(VsOut i) : SV_Target
     }
     else
     {
-        // Algo más claro hacia arriba, como la luz sobre el cristal.
+        // Sáng hơn một chút về phía trên, như ánh sáng hắt lên mặt kính.
         col = tint.rgb;
         float sheen = saturate(1.0 - (p.y - body.y) / max(body.w - body.y, 1.0));
         col = lerp(col, float3(1.0, 1.0, 1.0), 0.07 * sheen);
         bodyA = shadow.w;
     }
 
-    // Luz por el filo (el lado iluminado y el reflejo de dentro enfrente) y un
-    // resplandor suave justo dentro del borde.
+    // Ánh sáng dọc mép viền (cạnh được chiếu sáng và phản xạ đối diện bên
+    // trong) cùng quầng sáng dịu ngay sát bên trong viền.
     float2 nout = -nin;
     float dl = dot(nout, light.xy);
     float facing = pow(max(dl, 0.0), 2.0) + 0.85 * pow(max(-dl, 0.0), 2.0);
@@ -155,12 +153,12 @@ float4 ps_main(VsOut i) : SV_Target
 
     if (k >= 0)
     {
-        // Primero a pasos enteros de 8 bits, para que cada empujón caiga exacto.
+        // Làm tròn về bậc nguyên 8-bit trước để mỗi bước dịch rơi vào đúng mức.
         col = col * (1.0 - la) + la;
         col = (round(saturate(col) * 255.0) + probeStep(k)) / 255.0;
         return float4(col, 1.0);
     }
-    // El cuerpo (translúcido si es ahumado) y la luz encima.
+    // Thân notch (bán trong suốt nếu là nền khói) và lớp ánh sáng phủ lên trên.
     float a = (bodyA * (1.0 - la) + la) * cov;
     float3 pm = (col * bodyA * (1.0 - la) + la) * cov;
     return float4(pm, a + sh * (1.0 - a));

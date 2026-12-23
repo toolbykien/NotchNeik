@@ -1,8 +1,8 @@
-//! Eventos de prueba (D90): con `NOTCHNEIK_SIMULATE=1` al arrancar, la ventana
-//! auxiliar acepta un `WM_COPYDATA` con `dwData == COPYDATA_TAG` y un JSON
-//! que se convierte en el mismo `AppEvent` que mandaría el servicio real.
-//! Sirve para lo que este PC no puede dar: cargador, auriculares, red,
-//! brillo y volver de suspensión. Sin la variable, el mensaje se ignora.
+//! Sự kiện kiểm thử (D90): khi chạy với `NOTCHNEIK_SIMULATE=1`, cửa sổ phụ
+//! chấp nhận `WM_COPYDATA` có `dwData == COPYDATA_TAG` và một chuỗi JSON được
+//! chuyển thành chính `AppEvent` mà dịch vụ thật sẽ gửi.
+//! Dùng để mô phỏng những thứ PC này không có sẵn: bộ sạc, tai nghe, mạng,
+//! độ sáng và thức dậy sau chế độ ngủ. Không có biến này thì thông điệp bị bỏ qua.
 
 use crate::events::AppEvent;
 use crate::gfx::{Image, ImageData};
@@ -11,10 +11,10 @@ use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Sour
 use notchneik_core::timeline::Timeline;
 use serde_json::Value;
 
-/// "STAB": la etiqueta del `COPYDATASTRUCT` de una simulación.
+/// "STAB": thẻ nhận diện `COPYDATASTRUCT` của một lượt mô phỏng.
 pub const COPYDATA_TAG: usize = 0x5354_4142;
 
-/// El evento que describe `json`, o `None` si no es ninguno conocido.
+/// Sự kiện được mô tả trong `json`, hoặc `None` nếu không khớp loại nào đã biết.
 pub fn parse(json: &str) -> Option<AppEvent> {
     let v: Value = serde_json::from_str(json).ok()?;
     let byte = |v: &Value| v.as_u64().filter(|n| *n <= 100).map(|n| n as u8);
@@ -69,7 +69,7 @@ pub fn parse(json: &str) -> Option<AppEvent> {
 }
 
 /// `{"title","artist","app","duration","position","playing","video","art"}`;
-/// `art` es `"wide"` (miniatura de vídeo) o `"square"` (carátula).
+/// `art` là `"wide"` (ảnh thu nhỏ video) hoặc `"square"` (ảnh bìa).
 fn media(m: &Value) -> Option<AppEvent> {
     let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let secs = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
@@ -102,14 +102,14 @@ fn media(m: &Value) -> Option<AppEvent> {
     })))
 }
 
-/// Una imagen de prueba: cielo azul arriba y campo verde abajo.
+/// Ảnh mẫu: bầu trời xanh bên trên và cánh đồng xanh lá bên dưới.
 fn test_art(w: u32, h: u32) -> Image {
     let row = |y: u32| if y < h * 3 / 5 { [220, 150, 60, 255] } else { [70, 160, 50, 255] };
     let pixels = (0..h).flat_map(|y| row(y).repeat(w as usize)).collect();
     ImageData::new(w, h, pixels)
 }
 
-/// Nombre corto del evento para el log (`sim: {kind}`).
+/// Tên ngắn của sự kiện dùng cho nhật ký (`sim: {kind}`).
 fn source(s: &str) -> Option<Source> {
     Some(match s {
         "vendor" => Source::Vendor,
@@ -120,8 +120,8 @@ fn source(s: &str) -> Option<Source> {
     })
 }
 
-/// `{"id","source","name","kind","battery","charging","asleep"}`; un
-/// porcentaje de más de 100 no vale.
+/// `{"id","source","name","kind","battery","charging","asleep"}`; phần trăm
+/// lớn hơn 100 sẽ không hợp lệ.
 fn device(d: &Value, byte: impl Fn(&Value) -> Option<u8>) -> Option<DeviceReading> {
     let battery = match d.get("battery") {
         Some(b) => Some(Battery {
@@ -253,7 +253,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // Un directo: sin duración no se puede saltar.
+        // Phát trực tiếp: không có thời lượng thì không thể tua.
         match parse(r#"{"media":{"title":"Directo","video":true,"playing":true}}"#) {
             Some(AppEvent::Media(Some(m))) => {
                 assert!(m.is_video() && m.is_playing() && !m.can_seek && m.art.is_none());

@@ -1,4 +1,4 @@
-//! Relojes: segundos monotónicos para animación y temporizadores, hora local para mostrar.
+//! Đồng hồ: giây đơn điệu cho hoạt ảnh và bộ đếm giờ, giờ địa phương để hiển thị.
 
 use notchneik_core::datetime::LocalDateTime;
 use std::sync::OnceLock;
@@ -7,12 +7,12 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 static START: OnceLock<Instant> = OnceLock::new();
 
-/// Segundos monotónicos desde el arranque del proceso.
+/// Số giây đơn điệu kể từ khi tiến trình khởi động.
 pub fn mono() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-#[allow(dead_code)] // usado por planes posteriores
+#[allow(dead_code)] // được dùng cho các kế hoạch sau này
 pub fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -20,7 +20,7 @@ pub fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
-/// Tics de 100 ns desde 1601-01-01 UTC (FILETIME de Windows / DateTime de WinRT).
+/// Số tick 100 ns từ 1601-01-01 UTC (FILETIME của Windows / DateTime của WinRT).
 pub fn filetime_now() -> i64 {
     let unix_100ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -29,8 +29,8 @@ pub fn filetime_now() -> i64 {
     unix_100ns + 116_444_736_000_000_000
 }
 
-/// Segundos (con fracción) desde 1970-01-01 UTC: el reloj de pared, que sigue
-/// contando mientras el PC duerme (el Pomodoro lo usa, D44).
+/// Số giây (kèm phần lẻ) từ 1970-01-01 UTC: đồng hồ tường, vẫn tiếp tục
+/// đếm khi PC ngủ (Pomodoro dùng giá trị này, D44).
 pub fn wall() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }

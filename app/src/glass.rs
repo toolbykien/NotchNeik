@@ -1,21 +1,19 @@
-//! El renderer del cristal (solo GPU): los estilos Esmerilado y Líquido del
-//! cuerpo del notch (D113).
+//! Trình kết xuất kính (chỉ GPU): các kiểu Kính mờ và Kính lỏng cho
+//! phần thân của notch (D113).
 //!
-//! La copia de la pantalla (`services::backdrop`) se sube a una textura y se
-//! esmerila dos veces con el desenfoque gaussiano de Direct2D (uno ligero y
-//! uno fuerte, que se mezclan según el grosor del cristal; el esmerilado usa
-//! los dos más fuertes). Antes de cada frame el sombreador de
-//! `res/glass.hlsl` dibuja el cristal, la luz del filo y la sombra en una
-//! textura del tamaño de la ventana; el frame dibuja esa textura donde el
-//! clásico pinta su cuerpo negro, y las páginas encima como siempre.
+//! Bản sao màn hình (`services::backdrop`) được tải lên một texture và làm mờ
+//! hai lần bằng bộ làm mờ Gaussian của Direct2D (một lớp nhẹ và một lớp mạnh,
+//! trộn với nhau theo độ dày của kính; kiểu Kính mờ dùng cả hai ở mức mạnh hơn).
+//! Trước mỗi khung hình, shader tại `res/glass.hlsl` vẽ phần kính, ánh sáng viền
+//! và bóng đổ vào một texture có kích thước bằng cửa sổ; khung hình vẽ texture
+//! đó tại vị trí thân đen cổ điển, còn các trang vẽ đè lên như bình thường.
 //!
-//! El sombreador se compila la primera vez con el `d3dcompiler_47.dll`
-//! de System32 (como gfx.rs carga `dcomp.dll`). Lo que falle aquí deja el
-//! notch con el estilo Ahumado, nunca en blanco.
+//! Shader được biên dịch lần đầu bằng `d3dcompiler_47.dll` từ System32
+//! (giống cách `gfx.rs` nạp `dcomp.dll`). Mọi lỗi ở đây sẽ đưa notch về kiểu
+//! Kính khói, không bao giờ để trống.
 //!
-//! Fuera de aquí: el cristal claro y su cambio entre claro y
-//! oscuro según lo de detrás (NotchNeik siempre usa el cristal oscuro con la
-//! tinta blanca).
+//! Ngoài phạm vi file này: kính sáng và việc chuyển đổi giữa sáng và tối theo
+//! nền phía sau (NotchNeik luôn dùng kính tối với chữ trắng).
 
 use notchneik_core::geom::{Color, Rect};
 use notchneik_core::glass_prefs::BlurQuality;
@@ -33,26 +31,26 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD
 
 const SHADER: &str = include_str!("../res/glass.hlsl");
 
-/// Todo lo que el cristal necesita para un frame. Las longitudes, en DIPs.
+/// Mọi thứ lớp kính cần cho một khung hình. Độ dài tính theo DIP.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassParams {
-    /// El cuerpo del notch y su contorno (como `gfx::notch_segments`).
+    /// Phần thân notch và đường viền của nó (như `gfx::notch_segments`).
     pub body: Rect,
     pub radius: f32,
     pub shoulder: f32,
-    /// Ancho de la banda del borde y cuánto mira hacia dentro su filo
+    /// Độ rộng dải viền và mức độ hướng vào trong của cạnh sắc
     /// (`notchneik_core::glass`).
     pub bevel: f32,
     pub mag: f32,
-    /// 0 = esmerilado ligero (cristal fino) .. 1 = fuerte (grueso).
+    /// 0 = mờ nhẹ (kính mỏng) .. 1 = mờ mạnh (kính dày).
     pub frost_mix: f32,
-    /// Los dos desenfoques (DIPs de desviación típica).
+    /// Hai độ mờ (DIP độ lệch chuẩn).
     pub frost: (f32, f32),
-    /// Tinte hacia negro.
+    /// Độ nhuộm về phía màu đen.
     pub tint: f32,
-    /// Sin copia de la pantalla: el fondo ahumado y su opacidad.
+    /// Khi chưa có bản sao màn hình: nền khói và độ mờ đục của nó.
     pub ground: Color,
-    /// Brillo del filo, resplandor de dentro y de dónde viene la luz.
+    /// Độ sáng cạnh viền, ánh sáng hắt bên trong và hướng nguồn sáng.
     pub rim: f32,
     pub glow: f32,
     pub light_dir: (f32, f32),
@@ -61,38 +59,38 @@ pub struct GlassParams {
     pub shadow_drop: f32,
     pub saturation: f32,
     pub dispersion: f32,
-    /// Fuerza de la lupa (0 en el esmerilado) y nitidez junto al borde.
+    /// Cường độ thấu kính (0 ở kiểu kính mờ) và độ sắc nét sát viền.
     pub lens: f32,
     pub rim_sharp: f32,
-    /// Muestrear la copia de la pantalla (false = ahumado aunque la haya).
+    /// Lấy mẫu bản sao màn hình (false = dùng nền khói dù có bản sao).
     pub use_copy: bool,
-    /// Dibujar los píxeles de la sonda que se buscan en la copia.
+    /// Vẽ các pixel dò tìm được kiểm tra trong bản sao.
     pub probe: bool,
-    /// Dónde cae la esquina de la copia, en píxeles de esta ventana (se hizo
-    /// antes de que la ventana se moviera o creciera por última vez).
+    /// Vị trí góc của bản sao, tính theo pixel của cửa sổ này (được chụp
+    /// trước lần di chuyển hoặc đổi kích thước gần nhất của cửa sổ).
     pub copy_origin: (f32, f32),
-    /// El primer píxel de la sonda en la fila de arriba de la ventana (la
-    /// copia se mira en el mismo sitio).
+    /// Pixel đầu tiên của đầu dò ở hàng trên cùng của cửa sổ (bản sao
+    /// được kiểm tra tại cùng vị trí).
     pub probe_x: i32,
-    /// 0 = cristal oscuro .. 1 = claro (D133), y el tinte hacia blanco del claro.
+    /// 0 = kính tối .. 1 = kính sáng (D133), và độ nhuộm về phía trắng của kính sáng.
     pub light_mix: f32,
     pub tint_light: f32,
-    /// Con qué calidad se esmerila la copia.
+    /// Chất lượng làm mờ áp dụng cho bản sao.
     pub blur_quality: BlurQuality,
 }
 
-/// La sonda: cuatro píxeles de la fila de arriba del color del primero,
-/// movidos estos pasos (r, g, b, en unidades de 8 bits). Invisibles, y
-/// demasiado exactos para darse por casualidad en lo que hay bajo el notch.
+/// Đầu dò: bốn pixel ở hàng trên cùng có màu của pixel đầu tiên,
+/// dịch chuyển theo các bước này (r, g, b, đơn vị 8-bit). Vô hình, và
+/// quá chính xác để có thể trùng ngẫu nhiên với nội dung bên dưới notch.
 pub const PROBE_STEPS: [[i16; 3]; 4] = [[0, 0, 0], [2, -1, 1], [-1, 2, -1], [1, 1, -2]];
 
-/// Dónde empieza la sonda en la fila de arriba de la ventana (píxeles).
+/// Vị trí bắt đầu của đầu dò trên hàng trên cùng của cửa sổ (pixel).
 pub fn probe_x(body: Rect, scale: f32) -> i32 {
     ((body.x + body.w / 2.0) * scale).floor() as i32 - 2
 }
 
-/// Si una copia de la pantalla (BGRA, `w` de ancho) enseña la sonda en `x`:
-/// Windows metió el notch en su propia copia.
+/// Kiểm tra xem bản sao màn hình (BGRA, rộng `w`) có lộ đầu dò tại `x` không:
+/// tức là Windows đã đưa cả notch vào bản sao của chính nó.
 pub fn probe_in(px: &[u8], w: i32, x: i32) -> bool {
     if x < 0 || x + 4 > w {
         return false;
@@ -102,7 +100,7 @@ pub fn probe_in(px: &[u8], w: i32, x: i32) -> bool {
             .map(|p| [p[2] as i16, p[1] as i16, p[0] as i16])
     };
     let Some(base) = rgb(0) else { return false };
-    // Cerca del negro o del blanco los empujones se recortan: ahí no se lee.
+    // Gần màu đen hoặc màu trắng thì mức dịch chuyển bị cắt: không đọc ở đó.
     if base.iter().any(|&v| !(3..=252).contains(&v)) {
         return false;
     }
@@ -138,11 +136,11 @@ type D3DCompileFn = unsafe extern "system" fn(
     *mut *mut c_void,
 ) -> HRESULT;
 
-/// Los dos sombreadores (vértices y píxeles) compilados (O6, D121): una vez
-/// por proceso y, entre arranques, en `<caché>\glass-<huella>.cso`; así
-/// `d3dcompiler_47.dll` solo se carga la primera vez y cuando cambia
-/// `glass.hlsl`, y se suelta al acabar. Antes se compilaba en el hilo de UI
-/// con cada creación del dispositivo y la DLL (4,5 MB) se quedaba cargada.
+/// Hai shader (đỉnh và pixel) đã biên dịch (O6, D121): một lần mỗi tiến trình
+/// và lưu giữa các lần chạy tại `<cache>\glass-<hash>.cso`; nhờ vậy
+/// `d3dcompiler_47.dll` chỉ được nạp lần đầu và khi `glass.hlsl` thay đổi,
+/// rồi giải phóng ngay sau đó. Trước đây nó được biên dịch trên luồng UI mỗi
+/// lần tạo thiết bị và DLL (4,5 MB) bị giữ lại trong bộ nhớ.
 fn shader_code() -> Result<(Vec<u8>, Vec<u8>)> {
     static CODE: std::sync::Mutex<Option<(Vec<u8>, Vec<u8>)>> = std::sync::Mutex::new(None);
     let mut kept = CODE.lock().unwrap_or_else(|p| p.into_inner());
@@ -156,7 +154,7 @@ fn shader_code() -> Result<(Vec<u8>, Vec<u8>)> {
         Some(c) => c,
         None => {
             let c = unsafe { compile_both()? };
-            // Las de otras versiones del sombreador sobran.
+            // Các tệp cache của phiên bản shader khác thì xóa bớt.
             if let Ok(entries) = std::fs::read_dir(&dir) {
                 for e in entries.flatten() {
                     let n = e.file_name().to_string_lossy().into_owned();
@@ -176,14 +174,14 @@ fn shader_code() -> Result<(Vec<u8>, Vec<u8>)> {
     Ok(code)
 }
 
-/// Huella del texto del sombreador (FNV-1a de 64 bits) para el nombre del
-/// archivo de la caché: otro HLSL, otro archivo.
+/// Dấu vân tay của mã nguồn shader (FNV-1a 64-bit) dùng làm tên tệp cache:
+/// HLSL khác sẽ tạo tệp khác.
 fn shader_key(src: &str) -> u64 {
     src.bytes()
         .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
-/// `[largo del de vértices: u32 LE][vértices][píxeles]`.
+/// `[độ dài shader đỉnh: u32 LE][đỉnh][pixel]`.
 fn pack_code(vs: &[u8], ps: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 + vs.len() + ps.len());
     out.extend_from_slice(&(vs.len() as u32).to_le_bytes());
@@ -199,12 +197,12 @@ fn unpack_code(b: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     (!vs.is_empty() && !ps.is_empty() && is_dxbc(vs) && is_dxbc(ps)).then(|| (vs.to_vec(), ps.to_vec()))
 }
 
-/// El bytecode de D3D empieza por "DXBC"; un archivo de prueba o dañado no.
+/// Bytecode D3D luôn bắt đầu bằng "DXBC"; tệp thử nghiệm hoặc bị hỏng thì không.
 fn is_dxbc(code: &[u8]) -> bool {
     code.starts_with(b"DXBC")
 }
 
-/// Compila los dos sombreadores con el compilador de System32 y lo suelta.
+/// Biên dịch cả hai shader bằng trình biên dịch của System32 rồi giải phóng nó.
 unsafe fn compile_both() -> Result<(Vec<u8>, Vec<u8>)> {
     let lib = LoadLibraryExW(w!("d3dcompiler_47.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
     let out = match GetProcAddress(lib, s!("D3DCompile")) {
@@ -218,7 +216,7 @@ unsafe fn compile_both() -> Result<(Vec<u8>, Vec<u8>)> {
     out
 }
 
-/// Compila `entry` del sombreador para `target` con `D3DCompile`.
+/// Biên dịch `entry` của shader cho `target` bằng `D3DCompile`.
 unsafe fn compile(f: D3DCompileFn, entry: PCSTR, target: PCSTR) -> Result<Vec<u8>> {
     // D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3
     let flags = (1 << 11) | (1 << 15);
@@ -252,7 +250,7 @@ unsafe fn compile(f: D3DCompileFn, entry: PCSTR, target: PCSTR) -> Result<Vec<u8
     Ok(std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize()).to_vec())
 }
 
-/// Una textura que lee el sombreador, y lo que ve Direct2D de ella.
+/// Một texture mà shader đọc, và phần tương ứng mà Direct2D nhìn thấy từ nó.
 struct Tex {
     tex: ID3D11Texture2D,
     srv: ID3D11ShaderResourceView,
@@ -297,20 +295,20 @@ unsafe fn texture(d3d: &ID3D11Device, dc: &ID2D1DeviceContext, w: i32, h: i32, t
     Ok(Tex { tex, srv, bmp })
 }
 
-/// La copia de la pantalla y sus dos esmerilados.
+/// Bản sao màn hình và hai lớp làm mờ của nó.
 struct Copy {
     sharp: Tex,
     lo: Tex,
     hi: Tex,
     w: i32,
     h: i32,
-    /// Para qué escala (px por DIP), qué desenfoques y qué calidad se esmeriló.
+    /// Tỷ lệ (px mỗi DIP), các độ mờ và chất lượng đã dùng để làm mờ.
     frosted: Option<Frosted>,
 }
 
 type Frosted = (f32, (f32, f32), BlurQuality);
 
-/// Desenfoca la copia de `c` en su esmerilado ligero y fuerte.
+/// Làm mờ bản sao của `c` vào hai lớp mờ nhẹ và mờ mạnh của nó.
 unsafe fn blur_into(
     blur: &ID2D1Effect,
     dc: &ID2D1DeviceContext,
@@ -355,7 +353,7 @@ unsafe fn blur_into(
     r
 }
 
-/// La textura donde se dibuja el cristal.
+/// Texture đích nơi vẽ lớp kính lên.
 struct Out {
     rtv: ID3D11RenderTargetView,
     tex: Tex,
@@ -372,17 +370,17 @@ pub struct GlassPass {
     blur: ID2D1Effect,
     copy: Option<Copy>,
     out: Option<Out>,
-    /// Sube con cada cambio de la copia o de su esmerilado.
+    /// Tăng mỗi khi bản sao hoặc lớp làm mờ của nó thay đổi.
     rev: u64,
-    /// Con qué se dibujó la salida la última vez: con lo mismo, la textura
-    /// ya tiene ese cristal y el pase se salta (O14).
+    /// Đầu vào đã dùng để vẽ đầu ra lần gần nhất: nếu giống hệt, texture
+    /// đã có sẵn lớp kính đó và lượt vẽ này được bỏ qua (O14).
     drawn: Option<Drawn>,
 }
 
-/// Con qué se dibujó la salida: parámetros, zona (px) y revisión de la copia.
+/// Dữ liệu đã dùng để vẽ đầu ra: tham số, vùng (px) và phiên bản bản sao.
 type Drawn = (GlassParams, (i32, i32, i32, i32), u64);
 
-/// Lo que decide los píxeles de la salida del cristal (O14).
+/// Quyết định các pixel của đầu ra kính có giữ nguyên không (O14).
 fn same_glass(last: Option<&Drawn>, p: &GlassParams, area: (i32, i32, i32, i32), rev: u64) -> bool {
     last.is_some_and(|(lp, la, lr)| lp == p && *la == area && *lr == rev)
 }
@@ -450,8 +448,8 @@ impl GlassPass {
         self.rev += 1;
     }
 
-    /// Sube una copia de la pantalla (BGRA, `w`×`h`, el rectángulo de la
-    /// ventana) y la esmerila para `scale` píxeles por DIP con `sigmas`.
+    /// Tải lên một bản sao màn hình (BGRA, `w`×`h`, hình chữ nhật của cửa sổ)
+    /// và làm mờ theo tỷ lệ `scale` pixel mỗi DIP với `sigmas`.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn set_copy(
         &mut self,
@@ -489,8 +487,8 @@ impl GlassPass {
         self.frost(dc, scale, sigmas, quality)
     }
 
-    /// Desenfoca la copia en sus dos esmerilados (otra vez si cambiaron la
-    /// escala, los desenfoques o la calidad desde la última).
+    /// Làm mờ bản sao thành hai lớp mờ (chạy lại nếu tỷ lệ, độ mờ hoặc
+    /// chất lượng thay đổi so với lần trước).
     unsafe fn frost(&mut self, dc: &ID2D1DeviceContext, scale: f32, sigmas: (f32, f32), quality: BlurQuality) -> Result<()> {
         let key = Some((scale, sigmas, quality));
         let r = match self.copy.as_ref() {
@@ -512,9 +510,9 @@ impl GlassPass {
         }
     }
 
-    /// Dibuja el cristal de `p` en la textura de salida, dentro de `area`
-    /// (píxeles de la ventana). El frame dibuja luego [`GlassPass::output`]
-    /// sobre la misma zona.
+    /// Vẽ lớp kính của `p` vào texture đầu ra, trong vùng `area`
+    /// (pixel của cửa sổ). Sau đó khung hình vẽ [`GlassPass::output`]
+    /// đè lên cùng vùng đó.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn render(
         &mut self,
@@ -614,9 +612,9 @@ impl GlassPass {
         Ok(())
     }
 
-    /// Lee de la GPU lo que [`GlassPass::render`] dibujó dentro de `area`
-    /// (píxeles de la ventana): BGRA premultiplicado, para seguir enseñando
-    /// el cristal por software en el reposo largo (O23).
+    /// Đọc từ GPU những gì [`GlassPass::render`] đã vẽ trong `area`
+    /// (pixel của cửa sổ): định dạng BGRA premultiplied, để tiếp tục hiển thị
+    /// lớp kính bằng phần mềm khi nghỉ dài (O23).
     pub unsafe fn read_output(&self, d3d: &ID3D11Device, ctx: &ID3D11DeviceContext, area: RECT) -> Result<(u32, u32, Vec<u8>)> {
         let Some(out) = self.out.as_ref().filter(|_| self.drawn.is_some()) else {
             return Err(E_FAIL.into());
@@ -663,13 +661,13 @@ impl GlassPass {
         Ok((w, h, px))
     }
 
-    /// Lo que dibujó [`GlassPass::render`], para Direct2D (al DPI del frame).
+    /// Kết quả do [`GlassPass::render`] vẽ ra, dùng cho Direct2D (ở DPI của khung hình).
     pub fn output(&self) -> Option<&ID2D1Bitmap1> {
         self.out.as_ref().map(|o| &o.tex.bmp)
     }
 }
 
-// ---------------------------------------------------------------- el cristal en marcha
+// ---------------------------------------------------------------- lớp kính đang hoạt động
 
 use crate::events::EventSink;
 use crate::gfx::Gfx;
@@ -680,26 +678,26 @@ use notchneik_core::glass_prefs::{pace_ms, shadow_scaled, GlassMode, GlassPrefs}
 use std::sync::Arc;
 use windows::Win32::Foundation::HWND;
 
-/// Lo que dura el fundido entre el cristal oscuro y el claro (segundos).
+/// Thời lượng chuyển mờ giữa kính tối và kính sáng (giây).
 const FLIP_TIME: f32 = 0.2;
 
-/// El cristal de un frame y lo que la app tiene que hacer con él.
+/// Lớp kính của một khung hình và những gì ứng dụng cần làm với nó.
 pub struct GlassFrame {
     pub params: GlassParams,
-    /// Tinta oscura (`light_mix` >= 0,5): el frame usa `look::GLASS_LIGHT`.
-    /// Cambia a mitad del fundido, sin pasar por un gris ilegible.
+    /// Chữ tối (`light_mix` >= 0.5): khung hình dùng `look::GLASS_LIGHT`.
+    /// Đổi ở giữa quá trình chuyển mờ, không đi qua màu xám khó đọc.
     pub dark_ink: bool,
-    /// El fundido sigue: hace falta otro frame.
+    /// Quá trình chuyển mờ đang diễn ra: cần thêm khung hình khác.
     pub fading: bool,
-    /// Cuándo vence la espera de un cambio de lado, si la hay: hace falta un
-    /// frame entonces (nada más entre medias).
+    /// Thời điểm hết hạn chờ đổi bên, nếu có: cần một khung hình vào lúc đó
+    /// (không cần vẽ thêm gì ở giữa).
     pub flip_due: Option<f64>,
 }
 
-/// Si el cristal es claro este frame. En Automático sigue a lo de detrás con
-/// el notch cerrado; abierto se queda con el lado que tenía (spec 5.1). Oscuro
-/// y Claro no miran nada y dejan que Automático vuelva a tomar el lado de
-/// golpe (`seeded` a false).
+/// Xác định xem kính có ở phía sáng trong khung hình này không. Ở chế độ Tự động,
+/// nó theo nền phía sau khi notch đóng; khi mở thì giữ nguyên phía đang có
+/// (đặc tả 5.1). Tối và Sáng không xét gì cả và đặt lại `seeded` về false để
+/// chế độ Tự động lấy lại phía ngay lập tức khi quay về.
 pub(crate) fn light_side(mode: GlassMode, flip: &mut Flip, seeded: &mut bool, lum: Option<f32>, open: bool, now: f64) -> bool {
     match mode {
         GlassMode::Dark | GlassMode::Light => {
@@ -721,8 +719,8 @@ pub(crate) fn light_side(mode: GlassMode, flip: &mut Flip, seeded: &mut bool, lu
     }
 }
 
-/// La mezcla hacia el claro tras `dt` segundos: `FLIP_TIME` de punta a
-/// punta, o de golpe con `snap`.
+/// Mức độ pha về phía sáng sau `dt` giây: `FLIP_TIME` từ đầu đến cuối,
+/// hoặc nhảy thẳng khi `snap` là true.
 pub(crate) fn step_mix(mix: f32, light: bool, dt: f32, snap: bool) -> f32 {
     let target = if light { 1.0 } else { 0.0 };
     if snap {
@@ -736,47 +734,44 @@ pub(crate) fn step_mix(mix: f32, light: bool, dt: f32, snap: bool) -> f32 {
     }
 }
 
-/// Windows 10 versión 2004: la primera que sabe dejar una ventana fuera de
-/// las capturas (las anteriores la pintan de negro, y la copia enseñaría un
-/// agujero).
+/// Windows 10 phiên bản 2004: bản đầu tiên hỗ trợ loại cửa sổ khỏi ảnh chụp
+/// màn hình (các bản cũ hơn vẽ cửa sổ thành màu đen, khiến bản sao bị lỗ đen).
 pub(crate) const EXCLUDE_FROM_CAPTURE_BUILD: u32 = 19041;
 
-/// El cristal mientras está elegido: la copia de la pantalla, lo que hay
-/// bajo el notch y el cristal de cada frame.
+/// Lớp kính khi được chọn: bản sao màn hình, nội dung dưới notch và dữ liệu
+/// kính của mỗi khung hình.
 pub struct Glass {
     copy: Option<Backdrop>,
-    /// El monitor del que es la copia.
+    /// Màn hình mà bản sao thuộc về.
     monitor: isize,
     rect: RECT,
-    /// El notch está fuera de las capturas.
+    /// Notch đang được loại khỏi ảnh chụp màn hình.
     excluded: bool,
-    /// La copia más reciente, para mirar lo que hay bajo el notch y volver a
-    /// subirla tras perder la GPU.
+    /// Bản sao mới nhất, dùng để đọc nền dưới notch và tải lại sau khi mất GPU.
     frame: Option<Arc<Frame>>,
     under: Option<notchneik_core::glass::Backdrop>,
     under_px: RECT,
-    /// Por qué se dejó de copiar para siempre (ahumado desde entonces, hasta
-    /// que el cristal se apague y se vuelva a encender).
+    /// Lý do ngừng sao chép vĩnh viễn (từ lúc đó chuyển sang kính khói, cho tới
+    /// khi tắt kính rồi bật lại).
     stopped: Option<String>,
     probe_hits: u32,
-    /// Dónde dibuja la sonda esta ventana (se pone en cada frame).
+    /// Vị trí cửa sổ này vẽ đầu dò (được cập nhật ở mỗi khung hình).
     probe_px: i32,
-    /// Solo pruebas (`NOTCHNEIK_SIMULATE=1` con `NOTCHNEIK_GLASS_CAPTURE=1`): tras
-    /// la primera copia se para el hilo, se congela esa copia y se quita la
-    /// exclusión, para que las capturas de prueba vean el notch.
+    /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE=1` với `NOTCHNEIK_GLASS_CAPTURE=1`):
+    /// sau bản sao đầu tiên sẽ dừng luồng, đóng băng bản sao đó và bỏ loại trừ
+    /// chụp màn hình để ảnh chụp kiểm thử thấy được notch.
     capture_test: bool,
     frozen: bool,
-    /// La generación de la copia que está en la GPU: cada copia nueva se
-    /// sube (D116).
+    /// Thế hệ của bản sao đang nằm trên GPU: mỗi bản sao mới đều được tải lên (D116).
     uploaded: Option<u64>,
-    /// El cambio entre claro y oscuro (D133): el lado, si ya lo tomó, la
-    /// mezcla del fundido y si el siguiente frame salta sin fundido.
+    /// Chuyển đổi giữa sáng và tối (D133): phía hiện tại, đã lấy mẫu ban đầu chưa,
+    /// tỷ lệ pha chuyển mờ và có bỏ qua chuyển mờ ở khung hình tiếp theo không.
     flip: Flip,
     flip_seeded: bool,
     light_mix: f32,
     snap: bool,
-    /// El modo y el cristal (su `Tuning` de serie) del último frame: si
-    /// cambian, se salta sin fundido.
+    /// Chế độ và cấu hình kính (`Tuning` gốc) của khung hình trước: nếu thay đổi,
+    /// nhảy thẳng không chuyển mờ.
     last_key: Option<(GlassMode, usize)>,
 }
 
@@ -804,17 +799,17 @@ impl Glass {
         }
     }
 
-    /// El ritmo de la copia de la pantalla (O2, D134): según la fluidez
-    /// elegida, rápido abierto o moviéndose.
+    /// Nhịp độ chụp bản sao màn hình (O2, D134): tùy độ mượt đã chọn, nhanh hơn
+    /// khi mở hoặc đang di chuyển.
     pub fn set_pace(&self, prefs: &GlassPrefs, open: bool, moving: bool) {
         if let Some(c) = &self.copy {
             c.set_pace(pace_ms(prefs.fluency, open || moving, c.refresh_hz()));
         }
     }
 
-    /// Arranca o para la copia de la pantalla: `on` con un estilo de cristal,
-    /// el notch a la vista y el renderer GPU dibujando (el ahumado no
-    /// necesita copia). `rect` es la ventana en píxeles de pantalla.
+    /// Bắt đầu hoặc dừng chụp bản sao màn hình: `on` khi dùng kiểu kính,
+    /// notch đang hiển thị và trình kết xuất GPU đang vẽ (kính khói không cần
+    /// bản sao). `rect` là tọa độ cửa sổ theo pixel màn hình.
     pub fn sync(&mut self, on: bool, hwnd: HWND, sink: &EventSink, monitor: isize, rect: RECT, gfx: &mut Gfx) {
         if !on {
             self.stop(hwnd, gfx);
@@ -824,18 +819,18 @@ impl Glass {
             if monitor == self.monitor && rect == self.rect {
                 return;
             }
-            // La copia congelada ya no es de este sitio: otra nueva.
+            // Bản sao đóng băng không còn khớp vị trí này nữa: lấy bản mới.
             self.frozen = false;
             self.drop_frame(gfx);
         }
         if self.copy.is_some() && (monitor != self.monitor || rect != self.rect) {
             if monitor != self.monitor {
-                // Otra pantalla: se duplica esa.
+                // Màn hình khác: tạo bộ chụp cho màn hình đó.
                 self.copy = None;
                 self.drop_frame(gfx);
             } else if let Some(c) = &self.copy {
-                // La ventana se movió o creció: se sigue viendo la última copia
-                // donde se hizo hasta que llegue la nueva.
+                // Cửa sổ vừa di chuyển hoặc đổi cỡ: tiếp tục hiển thị bản sao cuối
+                // tại nơi đã chụp cho tới khi bản mới về.
                 c.set_rect(rect);
                 self.under = None;
             }
@@ -872,8 +867,8 @@ impl Glass {
         gfx.glass_clear_copy();
     }
 
-    /// El cristal puede estar en marcha: no se rindió (sin copia posible,
-    /// pantalla girada, Windows que no deja excluir el notch...).
+    /// Kính vẫn có thể chạy: chưa bị bỏ cuộc (không chụp được, màn hình xoay,
+    /// Windows không cho loại notch khỏi ảnh chụp...).
     pub fn can_run(&self) -> bool {
         self.stopped.is_none()
     }
@@ -893,8 +888,8 @@ impl Glass {
         self.drop_frame(gfx);
     }
 
-    /// Un aviso del hilo de la copia: toma la copia más nueva. True si el
-    /// notch tiene que redibujarse.
+    /// Thông báo từ luồng sao chép: lấy bản sao mới nhất. Trả về true nếu
+    /// notch cần vẽ lại.
     pub fn on_backdrop(&mut self, hwnd: HWND, gfx: &mut Gfx) -> bool {
         let probe_x = self.probe_px;
         let Some(c) = self.copy.as_mut() else { return false };
@@ -904,7 +899,7 @@ impl Glass {
         }
         let Some(f) = c.take_new() else { return false };
         if probe_in(&f.px, f.w, probe_x) {
-            // Vista dos veces seguidas: Windows sí mete el notch en la copia.
+            // Bị thấy hai lần liên tiếp: Windows đã đưa notch vào bản sao.
             self.probe_hits += 1;
             if self.probe_hits >= 2 {
                 self.stop_for(hwnd, gfx, "Windows put the notch into its own screen copy".into());
@@ -916,8 +911,8 @@ impl Glass {
         self.frame = Some(f);
         self.under = None;
         if self.capture_test {
-            // Pruebas de capturas: la copia se congela y el notch vuelve a
-            // las capturas (la copia ya no lo verá).
+            // Kiểm thử chụp màn hình: đóng băng bản sao và đưa notch trở lại
+            // ảnh chụp (bản sao đã chụp sẽ không còn thấy nó).
             self.copy = None;
             self.frozen = true;
             self.include_in_capture(hwnd);
@@ -926,10 +921,10 @@ impl Glass {
         true
     }
 
-    /// El cristal de este frame para un notch `body` (DIPs) con radio
-    /// `radius`, dibujado con los ajustes `prefs` sobre el cristal de serie
-    /// `base`. `open`: el notch abierto (no cambia de lado). None si no hay
-    /// copia en la GPU (la app pinta el ahumado).
+    /// Dữ liệu kính của khung hình này cho notch `body` (DIP) với bán kính
+    /// `radius`, được vẽ theo cài đặt `prefs` trên cấu hình kính gốc `base`.
+    /// `open`: notch đang mở (không đổi phía sáng/tối). Trả về None nếu không
+    /// có bản sao trên GPU (ứng dụng sẽ vẽ nền khói).
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -945,8 +940,8 @@ impl Glass {
         gfx: &mut Gfx,
     ) -> Option<GlassFrame> {
         let tuning = &prefs.tuning(base);
-        // Cada copia nueva se sube (y se esmerila) una vez; también la última
-        // otra vez si se perdió la GPU (D116).
+        // Mỗi bản sao mới được tải lên (và làm mờ) một lần; bản sao cuối cũng
+        // được tải lại nếu thiết bị GPU bị mất (D116).
         if let Some(f) = self.frame.as_ref() {
             if notchneik_core::glass::needs_upload(f.generation, self.uploaded, gfx.glass_has_copy()) {
                 if gfx.glass_copy(&f.px, f.w, f.h, tuning.frost, prefs.blur_quality) {
@@ -959,8 +954,8 @@ impl Glass {
         if !gfx.glass_has_copy() {
             return None;
         }
-        // La copia puede ser de antes del último movimiento de la ventana:
-        // dónde cae ahora.
+        // Bản sao có thể được chụp trước lần di chuyển cửa sổ gần nhất:
+        // tính vị trí hiện tại của nó.
         let origin = match self.frame.as_ref() {
             Some(f) => (f.left - self.rect.left, f.top - self.rect.top),
             None => (0, 0),
@@ -980,8 +975,8 @@ impl Glass {
         }
         let th = thickness(body.h);
         self.probe_px = probe_x(body, scale);
-        // Claro u oscuro (D133): un cambio de modo o de cristal salta sin
-        // fundido, como el primer frame.
+        // Sáng hay tối (D133): khi đổi chế độ hoặc kiểu kính thì nhảy thẳng
+        // không chuyển mờ, giống khung hình đầu tiên.
         let key = (prefs.mode, base as *const Tuning as usize);
         if self.last_key != Some(key) {
             self.last_key = Some(key);
@@ -997,7 +992,7 @@ impl Glass {
             now,
         );
         self.light_mix = step_mix(self.light_mix, light, dt, std::mem::take(&mut self.snap));
-        // El material como lo hace el sombreador, esmerilado y avivado.
+        // Vật liệu giống như shader xử lý: đã làm mờ và tăng độ bão hòa.
         let saturated = |c: [f32; 3]| {
             let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
             c.map(|v| (l + (v - l) * tuning.saturation).clamp(0.0, 1.0))
@@ -1005,10 +1000,10 @@ impl Glass {
         let ink_dark = notchneik_core::look::LIGHT.ink;
         let ink_dark = [ink_dark.r, ink_dark.g, ink_dark.b];
         let (tint, tint_light, busy) = match self.under {
-            // El oscuro, desde la parte clara de lo de detrás (percentil 85):
-            // con un fondo mitad claro y mitad oscuro, el texto blanco se lee
-            // también sobre lo claro (D116). El claro, al revés, desde la parte
-            // oscura (percentil 15), para la tinta oscura.
+            // Kính tối tính từ phần sáng của nền phía sau (phân vị 85):
+            // với nền nửa sáng nửa tối, chữ trắng vẫn đọc được trên phần sáng
+            // (D116). Kính sáng thì ngược lại, tính từ phần tối (phân vị 15)
+            // cho chữ tối màu.
             Some(u) => (
                 tint_for_contrast(
                     saturated(u.bright),
@@ -1073,15 +1068,15 @@ impl Glass {
         })
     }
 
-    /// Todo parado: otro estilo, el notch escondido o la app que se cierra.
-    /// La copia suelta su hilo, la memoria de la copia se libera y el notch
-    /// vuelve a las capturas. Sin nada en marcha no hace nada.
+    /// Dừng mọi thứ: đổi kiểu khác, ẩn notch hoặc đóng ứng dụng.
+    /// Luồng sao chép dừng lại, bộ nhớ bản sao được giải phóng và notch quay lại
+    /// trong ảnh chụp màn hình. Nếu không có gì đang chạy thì không làm gì.
     pub fn stop(&mut self, hwnd: HWND, gfx: &mut Gfx) {
         if self.copy.take().is_some() {
             pinfo!("glass: screen copy off");
         }
-        // La próxima vez empieza de cero, aunque se hubiera rendido; y toma
-        // el lado de lo de detrás de golpe (también al volver del reposo).
+        // Lần sau bắt đầu lại từ đầu, ngay cả khi trước đó đã bỏ cuộc; và lấy
+        // phía sáng/tối từ nền phía sau ngay lập tức (kể cả khi thoát trạng thái nghỉ).
         self.stopped = None;
         self.probe_hits = 0;
         self.frozen = false;
@@ -1134,7 +1129,7 @@ mod tests {
         let (mut f, mut seeded) = (Flip::new(false), false);
         assert!(!light_side(GlassMode::Dark, &mut f, &mut seeded, Some(0.9), false, 0.0));
         assert!(light_side(GlassMode::Light, &mut f, &mut seeded, Some(0.1), false, 0.1));
-        // De vuelta en Automático, el lado de lo de detrás sin esperar.
+        // Quay về Tự động: lấy ngay phía của nền phía sau không cần chờ.
         assert!(!light_side(GlassMode::Auto, &mut f, &mut seeded, Some(0.1), false, 0.2));
         assert!(!light_side(GlassMode::Dark, &mut f, &mut seeded, Some(0.9), false, 0.3));
         assert!(light_side(GlassMode::Auto, &mut f, &mut seeded, Some(0.9), false, 0.4));
@@ -1147,10 +1142,10 @@ mod tests {
         for t in [0.1, 0.5, 1.0] {
             assert!(
                 light_side(GlassMode::Auto, &mut f, &mut seeded, Some(0.1), true, t),
-                "abierto, a {t}"
+                "khi đang mở, tại {t}"
             );
         }
-        // Cerrado: empieza a esperar y cambia pasada la espera.
+        // Khi đóng: bắt đầu chờ và đổi sau khi hết thời gian chờ.
         assert!(light_side(GlassMode::Auto, &mut f, &mut seeded, Some(0.1), false, 1.1));
         assert_eq!(f.pending_until(), Some(1.1 + notchneik_core::glass::FLIP_HOLD));
         assert!(!light_side(GlassMode::Auto, &mut f, &mut seeded, Some(0.1), false, 1.4));
@@ -1171,24 +1166,24 @@ mod tests {
         let area = (0, 0, 220, 40);
         let last = Some((p, area, 7));
         assert!(same_glass(last.as_ref(), &p, area, 7));
-        assert!(!same_glass(None, &p, area, 7), "la primera vez se dibuja");
-        assert!(!same_glass(last.as_ref(), &p, area, 8), "otra copia de la pantalla");
-        assert!(!same_glass(last.as_ref(), &p, (0, 0, 230, 40), 7), "otra zona");
+        assert!(!same_glass(None, &p, area, 7), "lần đầu tiên sẽ vẽ");
+        assert!(!same_glass(last.as_ref(), &p, area, 8), "bản sao màn hình khác");
+        assert!(!same_glass(last.as_ref(), &p, (0, 0, 230, 40), 7), "vùng khác");
         let moved = GlassParams {
             body: Rect::new(11.0, 0.0, 200.0, 36.0),
             ..p
         };
-        assert!(!same_glass(last.as_ref(), &moved, area, 7), "el contorno se movió");
+        assert!(!same_glass(last.as_ref(), &moved, area, 7), "đường viền đã di chuyển");
         let fading = GlassParams { light_mix: 0.5, ..p };
-        assert!(!same_glass(last.as_ref(), &fading, area, 7), "a mitad del fundido");
+        assert!(!same_glass(last.as_ref(), &fading, area, 7), "đang ở giữa quá trình chuyển mờ");
         let best = GlassParams {
             blur_quality: BlurQuality::Best,
             ..p
         };
-        assert!(!same_glass(last.as_ref(), &best, area, 7), "otra calidad del desenfoque");
+        assert!(!same_glass(last.as_ref(), &best, area, 7), "chất lượng làm mờ khác");
     }
 
-    /// Una fila BGRA de 12 píxeles de color `rgb`, con la sonda desde `at`.
+    /// Một hàng BGRA gồm 12 pixel màu `rgb`, với đầu dò bắt đầu từ `at`.
     fn row_with_probe(rgb: [u8; 3], at: usize) -> Vec<u8> {
         let mut px = Vec::new();
         for _ in 0..12 {
@@ -1209,9 +1204,9 @@ mod tests {
         assert!(probe_in(&px, 12, 5));
         assert!(!probe_in(&px, 12, 4));
         assert!(!probe_in(&px, 12, 6));
-        assert!(!probe_in(&px, 12, 10), "se sale de la fila");
+        assert!(!probe_in(&px, 12, 10), "vượt ra ngoài hàng");
         assert!(!probe_in(&px, 12, -1));
-        // Cerca del negro los empujones se recortan: no se da por vista.
+        // Gần màu đen thì mức dịch chuyển bị cắt: không tính là đã thấy.
         assert!(!probe_in(&row_with_probe([2, 120, 100], 5), 12, 5));
     }
 
@@ -1224,10 +1219,9 @@ mod tests {
 
     #[test]
     fn the_shader_compiles_with_the_system_compiler() {
-        // El sombreador se compila la primera vez que arranca el cristal: si
-        // no compilase, el cristal se quedaría siempre en el ahumado sin que
-        // se notara.
-        let (vs, ps) = unsafe { compile_both() }.expect("glass.hlsl compila");
+        // Shader được biên dịch lần đầu khi lớp kính khởi chạy: nếu không
+        // biên dịch được, kính sẽ luôn kẹt ở chế độ khói mà không ai nhận ra.
+        let (vs, ps) = unsafe { compile_both() }.expect("glass.hlsl phải biên dịch được");
         assert!(!vs.is_empty() && !ps.is_empty());
     }
 
@@ -1236,8 +1230,8 @@ mod tests {
         let (vs, ps) = (b"DXBCvert".to_vec(), b"DXBCpix".to_vec());
         let packed = pack_code(&vs, &ps);
         assert_eq!(unpack_code(&packed), Some((vs.clone(), ps.clone())));
-        // Un archivo cortado, vacío o que no es bytecode no vale: se vuelve a
-        // compilar.
+        // Tệp bị cắt cụt, trống hoặc không phải bytecode đều không hợp lệ:
+        // sẽ biên dịch lại.
         assert_eq!(unpack_code(&packed[..packed.len() - 4]), None);
         assert_eq!(unpack_code(&[]), None);
         assert_eq!(unpack_code(&pack_code(&[], &ps)), None);

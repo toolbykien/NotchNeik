@@ -1,19 +1,18 @@
-//! Letras sincronizadas de LRCLIB, con caché en disco y cortesía hacia el
-//! servidor.
+//! Lời bài hát đồng bộ từ LRCLIB, có bộ nhớ đệm trên đĩa và giữ lịch sự với
+//! máy chủ.
 //!
-//! Un hilo `notch-lyrics` duerme en una variable de condición hasta que la
-//! app pide la letra de una canción ([`LyricsService::request`]); la petición
-//! más nueva gana y una búsqueda en curso para otra canción se abandona en
-//! su siguiente paso. Cada paso ([`lookup_plan`]) se detiene en la primera
-//! respuesta usable: caché fresca, `/api/get` con y sin álbum, `/api/search`
-//! y, en navegadores, las lecturas alternativas del título del vídeo. Una
-//! respuesta solo plana se guarda y se sigue buscando una sincronizada.
+//! Một luồng `notch-lyrics` ngủ trên biến điều kiện cho đến khi app yêu cầu
+//! lời một bài hát ([`LyricsService::request`]); yêu cầu mới nhất sẽ thắng và
+//! lượt tìm đang chạy cho bài khác sẽ bỏ ở bước kế tiếp. Mỗi bước ([`lookup_plan`])
+//! dừng ở phản hồi đầu tiên dùng được: cache còn mới, `/api/get` có và không
+//! có album, `/api/search` và, trên trình duyệt, các cách đọc thay thế tiêu đề
+//! video. Phản hồi chỉ có lời thường sẽ được lưu tạm và tiếp tục tìm bản đồng bộ.
 //!
-//! Cortesía: un segundo entre peticiones, `429`/`Retry-After` respetado
-//! (hasta 15 min), 8 s de plazo por petición; tras un error de red se
-//! reintenta a los 30 s y a los 120 s mientras la canción siga siendo la
-//! actual, nunca más de dos veces. Ninguna petición sale a otro sitio que
-//! `lrclib.net` (`NOTCHNEIK_LYRICS_API` cambia la base, para pruebas).
+//! Lịch sự với máy chủ: cách tối thiểu 1 giây giữa các yêu cầu, tôn trọng
+//! `429`/`Retry-After` (tối đa 15 phút), hạn 8 giây cho mỗi yêu cầu; sau lỗi
+//! mạng sẽ thử lại sau 30 giây và 120 giây miễn bài hát vẫn đang phát, không
+//! quá hai lần. Không gửi yêu cầu ra ngoài `lrclib.net` (`NOTCHNEIK_LYRICS_API`
+//! đổi URL gốc phục vụ kiểm thử).
 
 use crate::events::{AppEvent, EventSink, LyricsResult};
 use crate::services::http::{self, Client, FetchError};
@@ -28,29 +27,29 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Quién pregunta, como pide LRCLIB (nombre, versión y un contacto). Sin
-/// repositorio público todavía (asunto A3 de la hoja de ruta). Sin tildes a
-/// propósito: las cabeceras HTTP deben ir en ASCII.
+/// Danh tính bên gửi yêu cầu theo quy định của LRCLIB (tên, phiên bản và liên hệ).
+/// Chưa có repository công khai (mục A3 trong lộ trình). Cố ý không dấu: các
+/// header HTTP phải dùng ASCII.
 const USER_AGENT: &str = concat!("NotchNeik/", env!("CARGO_PKG_VERSION"), " (Windows; sin URL publica aun)");
 const SOURCE: &str = "LRCLIB";
-/// Mínimo entre dos peticiones.
+/// Khoảng cách tối thiểu giữa hai yêu cầu.
 const MIN_GAP: Duration = Duration::from_secs(1);
-/// Espera tras un 429 sin `Retry-After`, y la máxima que se acepta.
+/// Thời gian chờ sau mã 429 không có `Retry-After`, và mức tối đa chấp nhận.
 const DEFAULT_BACKOFF: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
-/// Una espera más larga que esto no se hace en línea: se devuelve un error con reintento.
+/// Khoảng chờ dài hơn mức này sẽ không đợi đồng bộ: trả về lỗi kèm lịch thử lại.
 const MAX_INLINE_WAIT: Duration = Duration::from_secs(5);
-/// Reintentos diferidos por canción (a 30 s y 120 s).
+/// Số lần thử lại trễ theo từng bài hát (ở 30 s và 120 s).
 const MAX_RETRIES: u32 = 2;
-/// Poda de la caché cada tantas escrituras, y con la primera.
+/// Dọn dẹp bộ nhớ đệm sau mỗi chừng này lần ghi, và ở lần ghi đầu tiên.
 const PRUNE_EVERY_WRITES: u32 = 50;
-/// Sin peticiones durante esto, el cliente HTTP (y sus conexiones) se suelta (O34).
+/// Không có yêu cầu trong khoảng này, HTTP client (và các kết nối) sẽ được giải phóng (O34).
 const CLIENT_IDLE: Duration = Duration::from_secs(60);
 const CACHE_MAX: usize = 2000;
 const CACHE_KEEP: usize = 1600;
 const MSG_BUSY: &str = "LRCLIB is busy";
 
-// ----------------------------------------------------------------- servicio
+// ----------------------------------------------------------------- dịch vụ
 
 pub struct LyricsService {
     shared: Arc<Shared>,
@@ -66,13 +65,13 @@ impl LyricsService {
         Ok(Self { shared })
     }
 
-    /// Encender o apagar las peticiones a LRCLIB (la caché sigue sirviendo).
+    /// Bật hoặc tắt các yêu cầu gửi tới LRCLIB (bộ nhớ đệm vẫn phục vụ bình thường).
     pub fn set_online(&self, on: bool) {
         self.shared.offline.store(!on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Buscar la letra de `session`. La petición más nueva gana; una
-    /// búsqueda en curso de otra canción se abandona en su siguiente paso.
+    /// Tìm lời bài hát cho `session`. Yêu cầu mới nhất sẽ thắng; lượt tìm
+    /// đang chạy của bài hát khác sẽ dừng ở bước tiếp theo.
     pub fn request(&self, session: &MediaSession) {
         let job = Job {
             track_key: session.track_key.clone(),
@@ -105,19 +104,19 @@ impl Drop for LyricsService {
 struct Job {
     track_key: String,
     query: TrackQuery,
-    /// Una pestaña de navegador: el título es el de un vídeo ("Artista - Canción").
+    /// Tab trình duyệt: tiêu đề là tiêu đề của một video ("Nghệ sĩ - Bài hát").
     browser: bool,
-    /// 0 en una petición nueva, n en el n-ésimo reintento diferido.
+    /// 0 cho yêu cầu mới, n cho lần thử lại trễ thứ n.
     attempt: u32,
 }
 
 #[derive(Default)]
 struct Queue {
-    /// El siguiente trabajo; una petición nueva lo sustituye.
+    /// Tác vụ tiếp theo; một yêu cầu mới sẽ thay thế nó.
     pending: Option<Job>,
-    /// Un reintento diferido de la canción actual, cuando llegue su hora.
+    /// Lần thử lại trễ của bài hát hiện tại, khi tới giờ.
     retry: Option<(Instant, Job)>,
-    /// Clave de la petición más nueva; lo demás está caducado.
+    /// Khóa của yêu cầu mới nhất; các khóa khác đều đã lỗi thời.
     newest_key: String,
     shutdown: bool,
 }
@@ -126,14 +125,14 @@ struct Queue {
 struct Shared {
     q: Mutex<Queue>,
     cv: Condvar,
-    /// Con las letras apagadas en los ajustes: solo la caché, sin pedir
-    /// nada a LRCLIB (D105).
+    /// Khi tắt lời bài hát trong cài đặt: chỉ dùng bộ nhớ đệm, không gửi
+    /// yêu cầu nào tới LRCLIB (D105).
     offline: std::sync::atomic::AtomicBool,
 }
 
 impl Shared {
-    /// La cola son datos planos: un fallo en otro hilo no la deja
-    /// inconsistente, así que se recupera del envenenamiento.
+    /// Hàng đợi là dữ liệu thuần: lỗi ở luồng khác không làm nó mất nhất
+    /// quán, nên phục hồi luôn từ trạng thái poisoned.
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.q.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -149,13 +148,13 @@ impl Shared {
     }
 }
 
-// ----------------------------------------------------------------- hilo
+// ----------------------------------------------------------------- luồng
 
-/// Por qué una búsqueda paró sin respuesta.
+/// Lý do một lượt tìm dừng lại mà không có kết quả.
 enum Halt {
-    /// La sustituyó una canción más nueva, o se apaga: no decir nada.
+    /// Đã bị bài hát mới hơn thay thế hoặc đang tắt: không báo gì cả.
     Abandoned,
-    /// Mostrar `msg`; reintentar en `retry_at` si la canción sigue siendo la actual.
+    /// Hiển thị `msg`; thử lại lúc `retry_at` nếu bài hát vẫn đang là bài hiện tại.
     Failed { msg: String, retry_at: Option<Instant> },
 }
 
@@ -166,14 +165,14 @@ enum Fetched {
 
 fn worker_main(shared: Arc<Shared>, sink: EventSink) {
     crate::services::background_thread();
-    // Declarado primero para soltarse el último, tras el cliente HTTP.
+    // Khai báo trước để được giải phóng sau cùng, sau HTTP client.
     let _com = http::MtaGuard::new();
     let cache_dir = crate::paths::lyrics_cache_dir();
     if let Err(e) = fs::create_dir_all(&cache_dir) {
         crate::pwarn!("lyrics cache: cannot create {}: {e}", cache_dir.display());
     }
-    // La poda va con la primera escritura, no al arrancar (O33): una sesión
-    // que solo lee de la caché no recorre la carpeta.
+    // Dọn dẹp được chạy ở lần ghi đầu tiên chứ không phải lúc khởi động (O33):
+    // một phiên chỉ đọc cache sẽ không quét thư mục.
     let api_base = std::env::var("NOTCHNEIK_LYRICS_API")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -199,23 +198,23 @@ struct Worker {
     sink: EventSink,
     cache_dir: PathBuf,
     api_base: String,
-    /// Se crea al primer uso y se reutiliza (pool de conexiones).
+    /// Được tạo ở lần dùng đầu tiên và tái sử dụng (pool kết nối).
     client: Option<Client>,
-    /// Cuándo terminó la última petición a LRCLIB.
+    /// Thời điểm yêu cầu cuối tới LRCLIB kết thúc.
     last_request: Option<Instant>,
-    /// Sin peticiones antes de esto (el servidor pidió esperar o falla).
+    /// Không gửi yêu cầu trước thời điểm này (máy chủ yêu cầu chờ hoặc đang lỗi).
     blocked_until: Option<Instant>,
-    /// Fallos seguidos del servidor o de la red, sin una respuesta buena en
-    /// medio: abren el disyuntor (`breaker_wait`, O4).
+    /// Số lỗi liên tiếp từ máy chủ hoặc mạng mà không có phản hồi tốt ở giữa:
+    /// mở cầu dao (`breaker_wait`, O4).
     server_fails: u32,
-    /// Escrituras en la caché desde la última poda.
+    /// Số lần ghi vào bộ nhớ đệm kể từ lần dọn dẹp gần nhất.
     writes: u32,
 }
 
 impl Worker {
-    /// Duerme hasta que hay trabajo: una petición encolada o un reintento
-    /// que ya toca; `None` al apagar. Con un minuto sin peticiones suelta el
-    /// cliente HTTP (O34).
+    /// Ngủ cho tới khi có việc: một yêu cầu trong hàng đợi hoặc một lần thử
+    /// lại đã đến giờ; `None` khi tắt. Nếu một phút không có yêu cầu thì
+    /// giải phóng HTTP client (O34).
     fn next_job(&mut self) -> Option<Job> {
         let shared = Arc::clone(&self.shared);
         let mut q = shared.lock();
@@ -296,13 +295,13 @@ impl Worker {
                 ..job
             },
         ));
-        // El único que espera es este mismo hilo, y ahora no está esperando.
+        // Người duy nhất chờ là chính luồng này, và hiện tại nó không đang chờ.
     }
 
     fn lookup(&mut self, job: &Job) -> Result<LyricsResult, Halt> {
         let q = lrclib::normalize_query(&job.query);
         if q.title.trim().is_empty() {
-            // Nada que buscar; contestar para que la UI no se quede en "cargando".
+            // Không có gì để tìm; trả lời ngay để UI không bị kẹt ở trạng thái "đang tải".
             return Ok(LyricsResult::NotFound);
         }
         let key = lrclib::cache_key(&q);
@@ -315,8 +314,8 @@ impl Worker {
             }
         }
         if self.shared.offline.load(std::sync::atomic::Ordering::Relaxed) {
-            // Sin Internet por los ajustes: lo que haya en la caché, aunque
-            // haya caducado, o nada.
+            // Không có mạng do cài đặt: trả về những gì có trong cache, dù đã
+            // hết hạn, hoặc không có gì.
             crate::pinfo!("lyrics {key}: offline (settings)");
             return Ok(to_result(cached.as_ref().and_then(|e| e.record.as_ref()), job));
         }
@@ -341,7 +340,7 @@ impl Worker {
                 Ok(LyricsResult::NotFound)
             }
             Err(Halt::Failed { msg, retry_at }) => match cached.as_ref().and_then(|e| e.record.as_ref()) {
-                // Un acierto caducado vale más que un error.
+                // Một kết quả hết hạn còn hơn là báo lỗi.
                 Some(record) => Ok(to_result(Some(record), job)),
                 None => Err(Halt::Failed { msg, retry_at }),
             },
@@ -358,9 +357,9 @@ impl Worker {
         }
     }
 
-    /// Recorre los pasos del plan tras la caché. Una respuesta solo plana se
-    /// guarda y se sigue buscando una sincronizada; un 5xx se anota y, si al
-    /// final no hay nada, se devuelve como error (no se cachea el fallo).
+    /// Đi qua các bước trong kế hoạch sau bộ nhớ đệm. Phản hồi chỉ có lời thường
+    /// được giữ lại và tiếp tục tìm bản đồng bộ; lỗi 5xx được ghi nhận lại và
+    /// nếu cuối cùng không có gì thì trả về lỗi (không lưu lỗi vào cache).
     fn fetch(&mut self, job: &Job, q: &TrackQuery) -> Result<Fetched, Halt> {
         let mut server_failed = None;
         let mut plain: Option<LrclibRecord> = None;
@@ -368,7 +367,7 @@ impl Worker {
         for step in lookup_plan(q, job.browser) {
             let found = match step {
                 Step::Cache => continue,
-                // `/api/get` necesita artista.
+                // `/api/get` cần có tên nghệ sĩ.
                 Step::Get { .. } if q.artist.is_empty() => continue,
                 Step::Get { with_album } => {
                     let gq = if with_album {
@@ -382,7 +381,7 @@ impl Worker {
                     match self.get(job, &gq, &mut server_failed)? {
                         GetOutcome::Record(r) => Some(r),
                         GetOutcome::Missing => None,
-                        // LRCLIB rechazó la forma de la consulta: el get sin álbum también fallaría.
+                        // LRCLIB từ chối dạng truy vấn: get không album cũng sẽ thất bại tương tự.
                         GetOutcome::Rejected => None,
                     }
                 }
@@ -414,12 +413,12 @@ impl Worker {
                 Ok(_) => Ok(GetOutcome::Missing),
                 Err(e) => Err(self.bad_reply(job, "/api/get", &e)),
             },
-            // No existe esa firma: probar la siguiente, más laxa.
+            // Không có bản ghi đó: thử bước tiếp theo thoáng hơn.
             404 => Ok(GetOutcome::Missing),
             400 => Ok(GetOutcome::Rejected),
-            // Una firma que LRCLIB no tiene la manda a fuentes externas, que
-            // pueden dar 503 cuando están ocupadas; la búsqueda solo lee su
-            // propia base y suele funcionar.
+            // Bản ghi mà LRCLIB không có sẽ được chuyển sang nguồn ngoài, có thể
+            // trả về 503 khi bận; tìm kiếm chỉ đọc cơ sở dữ liệu của chính nó
+            // nên thường vẫn hoạt động.
             s if s >= 500 => {
                 server_failed.get_or_insert(self.http_error(job, s));
                 Ok(GetOutcome::Missing)
@@ -428,9 +427,9 @@ impl Worker {
         }
     }
 
-    /// `/api/search` por título y artista principal (o solo por título,
-    /// `title_only`, D119); la mejor coincidencia usable. Un 5xx se anota en
-    /// `server_failed` y aquí cuenta como nada.
+    /// `/api/search` theo tiêu đề và nghệ sĩ chính (hoặc chỉ theo tiêu đề,
+    /// `title_only`, D119); lấy kết quả khớp tốt nhất dùng được. Lỗi 5xx được
+    /// ghi vào `server_failed` và ở đây coi như không có kết quả.
     fn search(
         &mut self,
         job: &Job,
@@ -471,8 +470,8 @@ impl Worker {
         }
     }
 
-    /// Una petición con su espera de cortesía. Un 429 fija la espera
-    /// compartida; si es corta se aguanta y se repite la petición una vez.
+    /// Thực hiện một yêu cầu kèm khoảng nghỉ lịch sự. Mã 429 thiết lập khoảng
+    /// chờ dùng chung; nếu ngắn thì chờ ngay và gửi lại yêu cầu một lần.
     fn call(&mut self, job: &Job, url: &str) -> Result<http::Response, Halt> {
         let url = url.replacen(API_BASE, &self.api_base, 1);
         for _ in 0..2 {
@@ -495,7 +494,7 @@ impl Worker {
                     let wait = r.retry_after_s.map(Duration::from_secs).unwrap_or(DEFAULT_BACKOFF).min(MAX_BACKOFF);
                     crate::pwarn!("lyrics: LRCLIB rate limit, backing off {} s", wait.as_secs());
                     self.blocked_until = Some(Instant::now() + wait);
-                    // `pace` aguanta una espera corta o falla con reintento.
+                    // `pace` sẽ chờ nếu khoảng nghỉ ngắn hoặc báo lỗi kèm lịch thử lại.
                 }
                 Ok(r) => {
                     if r.status >= 500 {
@@ -523,9 +522,9 @@ impl Worker {
         Err(self.busy())
     }
 
-    /// Espera el hueco de cortesía o la pausa pedida por el servidor. Aborta
-    /// si la canción cambia o el servicio se apaga; falla (con reintento) si
-    /// la espera sería larga.
+    /// Chờ khoảng nghỉ lịch sự hoặc khoảng tạm dừng do máy chủ yêu cầu. Hủy
+    /// nếu bài hát đổi hoặc dịch vụ tắt; báo lỗi (kèm lịch thử lại) nếu
+    /// thời gian chờ quá lâu.
     fn pace(&self, job: &Job) -> Result<(), Halt> {
         let mut until = self.last_request.map(|t| t + MIN_GAP);
         if let Some(b) = self.blocked_until {
@@ -550,9 +549,9 @@ impl Worker {
         }
     }
 
-    /// Un fallo del servidor o de la red: con el segundo seguido, ninguna
-    /// petición (de esta canción ni de las siguientes) hasta que pase el
-    /// respiro (O4); los reintentos caen al final de él con `busy`.
+    /// Lỗi máy chủ hoặc mạng: từ lần liên tiếp thứ hai trở đi, không gửi
+    /// yêu cầu (của bài này lẫn các bài sau) cho đến khi hết khoảng nghỉ (O4);
+    /// các lần thử lại sẽ rơi vào cuối khoảng nghỉ đó với `busy`.
     fn server_failed(&mut self, retry_after_s: Option<u64>) {
         self.server_fails += 1;
         if let Some(wait) = breaker_wait(self.server_fails, retry_after_s) {
@@ -572,7 +571,7 @@ impl Worker {
 
     fn http_error(&self, job: &Job, status: u16) -> Halt {
         crate::pwarn!("lyrics: LRCLIB answered HTTP {status}");
-        // Un fallo del servidor merece reintento; otros errores de cliente no.
+        // Lỗi phía máy chủ đáng thử lại; các lỗi phía client khác thì không.
         let retry_at = (status >= 500).then(|| Instant::now() + retry_delay(job.attempt));
         Halt::Failed {
             msg: format!("LRCLIB error {status}"),
@@ -580,8 +579,8 @@ impl Worker {
         }
     }
 
-    /// Un 200 que no es JSON de LRCLIB (portal cautivo, proxy, cambio de
-    /// API): nunca se cachea como fallo.
+    /// Mã 200 nhưng không phải JSON của LRCLIB (captive portal, proxy, đổi
+    /// API): không bao giờ lưu vào cache như là thất bại.
     fn bad_reply(&self, job: &Job, endpoint: &str, err: &str) -> Halt {
         crate::pwarn!("lyrics: unreadable {endpoint} reply: {err}");
         Halt::Failed {
@@ -597,7 +596,7 @@ enum GetOutcome {
     Rejected,
 }
 
-/// Un registro que cierra la búsqueda: letra sincronizada o "instrumental".
+/// Bản ghi kết thúc quá trình tìm kiếm: lời đồng bộ hoặc "instrumental".
 fn complete(r: &LrclibRecord) -> bool {
     r.instrumental || r.has_full_synced()
 }
@@ -615,7 +614,7 @@ fn to_result(record: Option<&LrclibRecord>, job: &Job) -> LyricsResult {
     }
 }
 
-// ------------------------------------------------------------------ caché
+// ------------------------------------------------------------------ bộ nhớ đệm
 
 fn read_cache(path: &Path) -> Option<CacheEntry> {
     let text = match fs::read_to_string(path) {
@@ -623,7 +622,7 @@ fn read_cache(path: &Path) -> Option<CacheEntry> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
         Err(e) => {
             crate::pwarn!("lyrics cache: cannot read {}: {e}", path.display());
-            // UTF-8 inválido es un archivo dañado; lo demás puede ser pasajero.
+            // UTF-8 không hợp lệ là tệp bị hỏng; các lỗi khác có thể chỉ là tạm thời.
             if e.kind() == io::ErrorKind::InvalidData {
                 let _ = fs::remove_file(path);
             }
@@ -641,8 +640,8 @@ fn read_cache(path: &Path) -> Option<CacheEntry> {
     }
 }
 
-/// Cuánto le queda al cliente HTTP sin peticiones antes de soltarse, o
-/// `None` si ya toca (también si nunca hizo ninguna).
+/// Thời gian còn lại của HTTP client khi không có yêu cầu trước khi bị giải
+/// phóng, hoặc `None` nếu đã đến lúc (kể cả khi chưa từng gửi yêu cầu nào).
 fn client_left(idle: Option<Duration>) -> Option<Duration> {
     CLIENT_IDLE.checked_sub(idle?).filter(|d| !d.is_zero())
 }
@@ -653,8 +652,8 @@ fn write_cache(path: &Path, entry: &CacheEntry) {
     }
 }
 
-/// Quita restos de escrituras interrumpidas y acota la carpeta (las entradas
-/// más viejas se van primero).
+/// Dọn dẹp phần sót lại của các lần ghi bị gián đoạn và giới hạn kích thước
+/// thư mục (các mục cũ nhất bị xóa trước).
 fn prune_cache(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut files = Vec::new();
@@ -689,7 +688,7 @@ mod tests {
         assert_eq!(client_left(Some(Duration::from_secs(10))), Some(Duration::from_secs(50)));
         assert_eq!(client_left(Some(CLIENT_IDLE)), None);
         assert_eq!(client_left(Some(Duration::from_secs(600))), None);
-        assert_eq!(client_left(None), None, "sin peticiones no hay por qué tenerlo");
+        assert_eq!(client_left(None), None, "không có yêu cầu thì không cần giữ");
     }
 
     #[test]

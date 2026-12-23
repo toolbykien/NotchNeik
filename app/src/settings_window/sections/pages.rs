@@ -16,8 +16,8 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     .iter()
     .filter(|v| **v)
     .count();
-    // En el orden del usuario, con ↑ y ↓ para moverlas (D128); en
-    // `PAGE_KEYS`, la posición de cada una.
+    // Theo thứ tự của người dùng, có ↑ và ↓ để di chuyển (D128); trong
+    // `PAGE_KEYS` là vị trí của từng trang.
     let order = s.pages.order;
     let mut shift = None;
     let c = ctl.c();
@@ -60,7 +60,7 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         if let Some(n) = toggle_switch(ui, ctl, wid(key), slot_r, v) {
             v = n;
         }
-        // La última encendida no se apaga.
+        // Trang cuối cùng đang bật không thể tắt.
         if v || on > 1 {
             *value = v;
         }
@@ -88,7 +88,7 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             "Dùng mũi tên để đổi thứ tự các trang. Luôn giữ lại ít nhất một trang được bật."
         ),
     );
-    // El historial del portapapeles (D142): de serie, solo en memoria.
+    // Lịch sử bộ nhớ tạm (D142): mặc định chỉ lưu trong bộ nhớ.
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     switch_row(
         ui,
@@ -119,7 +119,7 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     );
 }
 
-/// Ajustes > Dispositivos (spec de dispositivos, 6.3).
+/// Cài đặt > Thiết bị (đặc tả thiết bị, 6.3).
 pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, list: &[notchneik_core::devices::Device]) {
     use notchneik_core::devices::Source;
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);
@@ -391,7 +391,7 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         if choice_tile(ui, ctl, wid_n("set.mascot.kind", i as u64), r, chosen) {
             s.mascot_kind = *kind;
         }
-        // Fondo oscuro tipo notch para ver con claridad cada mascota.
+        // Nền tối kiểu notch để nhìn rõ từng linh vật.
         let pill = Rect::from_center(r.center(), (r.w - 10.0).clamp(0.0, 78.0), 30.0);
         ui.c.clip(r);
         ui.c.fill_rrect(pill, 12.0, Color::hex(0x090C12));

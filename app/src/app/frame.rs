@@ -11,7 +11,7 @@ impl App {
         self.st.wall = clock::wall();
     }
 
-    /// Dibuja y muestra un frame. `tick` es el vblank que lo disparó.
+    /// Vẽ và hiển thị một khung hình. `tick` là vblank đã kích hoạt nó.
     pub(super) fn frame(&mut self, tick: Option<FrameTick>) {
         let rendered_at = clock::mono();
         self.refresh_time();
@@ -20,16 +20,16 @@ impl App {
             self.refresh_shelf();
         }
         self.shelf_visible = shelf_visible;
-        // La ventana crece o encoge justo antes de un frame entero, nunca
-        // entre dos (D62).
+        // Cửa sổ phóng to hoặc thu nhỏ ngay trước một khung hình hoàn chỉnh,
+        // không bao giờ giữa chừng hai khung hình (D62).
         self.layout_surface();
-        // El frame se marca con el vblank tras el que se mostrará, así cada
-        // paso de animación es un número entero de periodos de refresco.
+        // Khung hình được gắn mốc theo vblank sau đó sẽ hiển thị, để mỗi bước
+        // hoạt ảnh là bội số nguyên của chu kỳ làm tươi.
         let period = tick.map_or_else(|| self.clock.period(), |t| t.period);
         let anim_t = tick.map_or(rendered_at, |t| t.vblank + t.period).max(self.last_frame_t);
         let resumed = tick.is_some_and(|t| t.resumed) || self.last_frame_t == 0.0;
-        // Al salir del reposo, un movimiento avanza un refresco, no todo el
-        // tiempo que el reloj estuvo parado.
+        // Khi thoát chế độ nghỉ, một chuyển động tiến thêm một nhịp làm tươi,
+        // không cộng dồn toàn bộ thời gian đồng hồ đã dừng.
         let mut dt = if resumed { period } else { anim_t - self.last_frame_t };
         self.last_frame_t = anim_t;
         self.st.now = self.st.now.max(anim_t);
@@ -39,9 +39,9 @@ impl App {
         let mut retarget = false;
         if target != self.mode {
             let new_content = activities::content_key(&target) != activities::content_key(&self.mode);
-            // Un cambio que se da la vuelta a medio fundido (el puntero volvió
-            // mientras el notch cerraba): el contenido que vuelve es el que aún
-            // se está yendo, y reaparece desde donde está, no desde cero.
+            // Một chuyển đổi quay đầu giữa lúc mờ dần (con trỏ quay lại trong
+            // lúc notch đang đóng): nội dung quay lại là thứ vẫn đang thoát ra,
+            // nên hiện tiếp từ mức alpha hiện tại chứ không từ đầu.
             let back = self
                 .outgoing
                 .as_ref()
@@ -57,15 +57,15 @@ impl App {
             self.mode = target;
             retarget = true;
         } else {
-            // El tamaño puede cambiar dentro de un modo (la elevación del hover).
+            // Kích thước có thể thay đổi bên trong cùng một chế độ (độ nhô lên khi hover).
             let g = self.geom_for(&self.mode);
             if g != self.island.target() {
                 self.island.set_target(g, now, false);
                 retarget = true;
             }
         }
-        // Un movimiento que empieza en este frame avanza un refresco, aunque el
-        // frame anterior fuera uno ambiental más lento.
+        // Một chuyển động bắt đầu ở khung hình này chỉ tiến một nhịp làm tươi,
+        // dù khung hình trước đó là nhịp nền chậm hơn.
         if retarget {
             dt = dt.min(period);
         }
@@ -79,7 +79,7 @@ impl App {
         let geom = self.island.current();
         let shoulder = shoulder_for(geom.r);
         let content_alpha = self.island.content_alpha();
-        // Limpiar lo que el notch cubría el frame anterior y este.
+        // Xóa vùng notch đã che ở khung hình trước và khung hình này.
         let canvas_px = px_rect(canvas_r, scale, 1, sw, sh);
         let full = RECT {
             left: 0,
@@ -89,18 +89,18 @@ impl App {
         };
         let dirty = px_union(self.prev_canvas_px.unwrap_or(full), canvas_px);
         self.prev_canvas_px = Some(canvas_px);
-        // Los botones de este frame; si no llega a empezar, siguen los del
-        // último que se vio (D80).
+        // Các nút của khung hình này; nếu khung hình không bắt đầu được, giữ lại
+        // danh sách từ lần hiển thị gần nhất (D80).
         let mut hits = std::mem::take(&mut self.hits);
 
-        // El contenido se enmascara a la silueta solo mientras el contorno o el
-        // contenido se mueven. En reposo todo cabe dentro del cuerpo, y
-        // ahorrarse la capa mantiene baratos los frames ambientales.
+        // Nội dung chỉ được cắt theo đường bao khi viền hoặc nội dung đang
+        // chuyển động. Khi đứng yên mọi thứ nằm gọn bên trong thân, nên bỏ
+        // qua lớp mặt nạ giúp các khung hình nền nhẹ nhàng.
         let morphing = !self.island.settled() || self.outgoing.is_some();
         let mode = self.mode.clone();
-        // Las páginas se disponen a su tamaño final, centradas en el contorno en
-        // movimiento, así la cabecera y el cuerpo no se deslizan con los bordes:
-        // el contorno los va descubriendo.
+        // Các trang được bố trí theo kích thước cuối cùng và căn giữa trong
+        // viền đang chuyển động, để phần đầu và thân không bị trượt theo mép:
+        // viền sẽ mở rộng ra để để lộ chúng.
         let lay = match mode {
             Mode::Open(_) | Mode::Lyrics | Mode::Planner => {
                 let tgt = self.island.target();
@@ -109,23 +109,22 @@ impl App {
             _ => body,
         };
         let mut wheel_left = 0.0;
-        // Cristal (D113): la copia de la pantalla en marcha solo con el
-        // Esmerilado o el Líquido, el notch a la vista y la GPU de verdad
-        // dibujando (ni software ni WARP); el cristal se dibuja antes de
-        // empezar el frame. Sin él, el ahumado. Se dibuja con los ajustes del
-        // cristal, o con los que se arrastran en Ajustes (D133). Con la skin
-        // de Rusty Files, su estilo y su cristal (D157).
+        // Kính (D113): chỉ sao chép màn hình khi dùng kiểu Mờ hoặc Lỏng, notch
+        // đang hiện và GPU thật đang vẽ (không phải software hay WARP); lớp kính
+        // được vẽ trước khi bắt đầu khung hình. Nếu không thì dùng nền khói.
+        // Vẽ theo tùy chỉnh kính đã lưu hoặc giá trị đang kéo trong Cài đặt
+        // (D133). Với skin của Rusty Files thì dùng kiểu và kính của nó (D157).
         let style = self.style();
         let tuning = notchneik_core::glass::tuning_for(style);
         let prefs = self.glass_prefs();
         let glass_live = self.glass_live();
         if glass_live {
-            // Si la GPU se soltó en reposo (otro estilo, o escondido), vuelve:
-            // sin ella no hay cristal.
+            // Nếu GPU đã được nhả lúc nghỉ (kiểu khác hoặc bị ẩn), đánh thức
+            // lại: không có GPU thì không có kính.
             self.gfx.wake();
         } else if self.glass_running() {
-            // Reposo largo (O23): el último cristal se guarda en memoria antes
-            // de parar la copia; se sigue viendo, también por software.
+            // Nghỉ sâu (O23): lớp kính cuối cùng được lưu vào bộ nhớ trước khi
+            // dừng sao chép màn hình; vẫn hiển thị được, kể cả khi vẽ bằng phần mềm.
             self.gfx.freeze_glass(canvas_px);
         }
         let copy_on = glass_live && self.gfx.renderer() == Renderer::Gpu { warp: false } && !self.gfx.software_gpu();
@@ -155,9 +154,9 @@ impl App {
             },
             None => false,
         };
-        // El estilo elegido pinta el fondo, la tinta y el borde (D112). El
-        // cristal claro (y el congelado mientras era claro) pinta con la tinta
-        // oscura (D133); sin cristal, el ahumado con la blanca.
+        // Kiểu được chọn quyết định nền, mực và viền (D112). Kính sáng (và
+        // kính đóng băng khi đang là sáng) dùng mực tối (D133); khi không có
+        // kính, nền khói dùng mực trắng.
         let frozen_shown = !glass_ready && self.gfx.has_frozen_glass(canvas_px);
         let dark_ink = ink_is_dark(self.glass_dark_ink, glass_ready, frozen_shown);
         self.gfx.set_look(if dark_ink {
@@ -165,7 +164,8 @@ impl App {
         } else {
             notchneik_core::look::look_for(style)
         });
-        // Un cambio de lado que espera: un frame cuando venza, no un ritmo.
+        // Một lần đổi mặt sáng/tối đang chờ: chỉ vẽ một khung hình khi đến hạn,
+        // không chạy theo nhịp liên tục.
         if let Some(due) = glass_flip_due {
             let ms = ((due - now) * 1000.0).ceil().max(1.0) as u32;
             unsafe {
@@ -177,14 +177,14 @@ impl App {
             Ok(mut canvas) => {
                 hits.clear();
                 if self.expanded && !canvas.on_gpu() {
-                    // Margen de clics casi invisible: un borde tolerante para el
-                    // panel abierto. (El renderer GPU lo lleva en su máscara.)
+                    // Lề nhấp chuột gần như vô hình: tạo vùng đệm rộng rãi quanh bảng
+                    // khi mở. (Renderer GPU đã xử lý phần này trong mặt nạ của nó.)
                     canvas.fill_rect(canvas_r, Color::black(1.0 / 255.0));
                 }
-                // Con el cristal listo, su textura; si no (otro estilo, o el
-                // cristal sin copia ni sombreador), el cuerpo con el `Look` del
-                // estilo: el Esmerilado y el Líquido se ven entonces como el
-                // Ahumado, nunca en blanco (D113).
+                // Khi kính sẵn sàng, dùng kết cấu của nó; nếu không (kiểu khác,
+                // hoặc kính chưa có bản sao hay shader), vẽ thân bằng `Look` của
+                // kiểu đó: khi ấy Mờ và Lỏng trông giống Khói, không bao giờ bị
+                // trắng xóa (D113).
                 let glassy = if glass_ready {
                     canvas.glass(canvas_r)
                 } else {
@@ -195,16 +195,16 @@ impl App {
                     canvas.notch(body, geom.r, shoulder, palette::ISLAND, border);
                 }
 
-                // El contenido escala sobre el centro superior, de donde cuelga el notch.
+                // Nội dung thu phóng quanh tâm cạnh trên, nơi notch treo xuống.
                 let pivot = Point::new(body.center().x, body.y);
                 if morphing {
                     canvas.clip(body);
                     canvas.push_shape_mask(body, geom.r, shoulder);
                 }
 
-                // Contenido saliente: dispuesto a su tamaño (viejo), centrado,
-                // encogiendo con el contorno en vez de recortarse, y fundiéndose
-                // con un smoothstep. Una sola capa, así encoge como una imagen.
+                // Nội dung đang thoát ra: bố trí theo kích thước cũ, căn giữa,
+                // thu nhỏ cùng viền thay vì bị cắt xén, và mờ dần bằng smoothstep.
+                // Dùng một lớp duy nhất để thu nhỏ mượt như một tấm ảnh.
                 if let Some((m, t0, g, from)) = self.outgoing.clone() {
                     if now - t0 >= OUTGOING_FADE {
                         self.outgoing = None;
@@ -223,8 +223,8 @@ impl App {
                     }
                 }
 
-                // El contenido entrante se asienta desde el borde mientras aparece,
-                // como una capa, para que su texto no se re-hinte cada frame.
+                // Nội dung đi vào hạ xuống từ mép trên khi xuất hiện, gom trong
+                // một lớp để chữ không bị re-hint ở mỗi khung hình.
                 let out = if content_alpha < 1.0 {
                     let grow = scale_about(pivot, CONTENT_SCALE_FROM + (1.0 - CONTENT_SCALE_FROM) * content_alpha);
                     let xf = grow * windows::Foundation::Numerics::Matrix3x2::translation(0.0, -CONTENT_DROP * (1.0 - content_alpha));
@@ -253,21 +253,21 @@ impl App {
                 pwarn!("EndDraw failed: {e}");
             }
         } else {
-            // Lo que se vio no es este lienzo: el próximo frame limpia toda la
-            // superficie (D80).
+            // Thứ đang hiển thị không phải canvas này: khung hình sau sẽ xóa
+            // sạch toàn bộ bề mặt (D80).
             self.prev_canvas_px = None;
         }
         self.hits = hits;
-        // Lo que copió o cortó un campo, al portapapeles (D55); el cursor,
-        // para la ventana de composición del IME (D56).
+        // Đưa văn bản vừa chép hoặc cắt từ ô nhập vào clipboard (D55); gửi vị
+        // trí con trỏ cho cửa sổ gõ IME (D56).
         if let Some(t) = self.input.copy_out.take() {
             services::clipboard::set_text(self.hwnd, &t);
         }
         self.ime_caret = self.input.caret_rect.take();
 
-        // La rueda que nadie consumió cambia de página: una por muesca entera,
-        // con un pequeño enfriamiento para que los touchpads no se disparen.
-        // Con la letra desplegada también: es la página Música (D117).
+        // Cuộn chuột chưa được thành phần nào tiêu thụ sẽ chuyển trang: mỗi lần
+        // đủ một nấc nguyên, có thời gian nghỉ ngắn để touchpad không nhảy quá
+        // nhanh. Khi đang mở lời bài hát cũng chuyển được: tính là trang Nhạc (D117).
         if let Some(p) = wheel_page(&self.mode) {
             if wheel_left != 0.0 {
                 if now - self.wheel_t > 0.25 || wheel_left.signum() != self.wheel_acc.signum() {
@@ -290,10 +290,10 @@ impl App {
         }
         self.input.end_frame();
 
-        // Presentar, solo lo que se dibujó: un frame que no pudo empezar no se
-        // presenta ni cambia la máscara (D80). Un cambio de renderer deja el
-        // contenido del otro en el bitmap de la ventana: enviar la máscara
-        // entera y redibujar todo.
+        // Chỉ trình bày những gì đã vẽ: khung hình không bắt đầu được thì không
+        // trình bày cũng không đổi mặt nạ (D80). Khi đổi renderer sẽ còn nội
+        // dung của renderer cũ trong bitmap cửa sổ: cần gửi lại toàn bộ mặt nạ
+        // và vẽ lại tất cả.
         let mut renderer_changed = false;
         if drawn {
             renderer_changed = self.gfx.take_renderer_changed();
@@ -324,8 +324,8 @@ impl App {
             Some(false) => self.blur_text(),
             None => {}
         }
-        // Un comando puede cambiar lo que el siguiente frame muestra (otra
-        // página): ese frame tiene que llegar aunque nada más se mueva.
+        // Một lệnh có thể đổi nội dung hiển thị ở khung hình tiếp theo (sang
+        // trang khác): khung hình đó vẫn phải chạy dù không có gì khác chuyển động.
         let had_cmds = !self.st.cmds.is_empty();
         self.run_commands();
         if self.blur_on_release && !self.input.down {
@@ -336,26 +336,27 @@ impl App {
         }
         self.schedule_pomodoro();
 
-        // Decidir si el reloj de frames sigue. El movimiento real va a la
-        // frecuencia completa; el ambiental (ecualizador) cada n refrescos.
-        // Movimiento de verdad: ni el redibujado por cambiar de renderer ni
-        // los frames ambientales (`ui_live`, el ecualizador) cuentan.
+        // Quyết định xem đồng hồ khung hình có chạy tiếp không. Chuyển động
+        // thật chạy ở tần số đầy đủ; khung hình nền (bộ cân bằng âm thanh) chạy
+        // mỗi n nhịp làm tươi.
+        // Chuyển động thật: không tính việc vẽ lại do đổi renderer hay các
+        // khung hình nền (`ui_live`, bộ cân bằng âm thanh).
         let motion = !self.island.settled() || anim || repaint || had_cmds || self.outgoing.is_some() || glass_fading;
         let moving = motion || renderer_changed;
-        // Ambiental: la barra de progreso abierta a ~30 fps, el ecualizador
-        // cerrado a ~8 fps (D39).
+        // Nhịp nền: thanh tiến trình khi mở ở ~30 fps, bộ cân bằng âm thanh khi
+        // đóng ở ~8 fps (D39).
         let hz = self.clock.nominal_hz();
         let ambient_fps = live_fps.unwrap_or_else(|| ambient_fps(self.expanded, self.st.mascot.is_some(), hz));
         self.clock.set_divisor(if moving { 1 } else { ambient_divisor(hz, ambient_fps) });
         self.last_motion = motion;
         self.clock.set_active(clock_active(moving, ui_live, self.fullscreen));
-        // Algo se mueve: el siguiente frame vuelve al GPU si estaba soltado.
-        // Quieto y cerrado: el GPU se suelta pasado `GPU_IDLE_MS`; los frames
-        // sueltos (cambio de minuto) o ambientales no tocan el plazo.
+        // Có thứ chuyển động: khung hình sau quay lại GPU nếu trước đó đã nhả.
+        // Đứng yên và đang đóng: GPU được nhả sau `GPU_IDLE_MS`; các khung hình
+        // rời rạc (sang phút mới) hay khung hình nền không làm đặt lại mốc này.
         if motion {
-            // La GPU vuelve con lo que el usuario abre o señala; un HUD, un
-            // aviso o la mascota del notch cerrado se animan con el renderer
-            // que ya esté activo (O11): recrearla cuesta 60-120 ms y ~30 MB.
+            // GPU chỉ quay lại khi người dùng mở hoặc trỏ vào; HUD, thông báo hay
+            // linh vật trên notch đóng sẽ vẽ bằng renderer đang hoạt động (O11):
+            // khởi tạo lại GPU tốn 60-120 ms và ~30 MB.
             if gpu_wanted_for_motion(self.expanded, self.hovering, self.planner_open) {
                 self.gfx.wake();
             }
@@ -371,17 +372,17 @@ impl App {
                 SetTimer(self.hwnd, TIMER_GPU_IDLE, GPU_IDLE_MS, None);
             }
         }
-        // Cerrado el planificador y asentado el contorno, la ventana vuelve a
-        // su tamaño de siempre en el frame siguiente (D62).
+        // Khi bảng kế hoạch đã đóng và viền đã đứng yên, cửa sổ trở lại kích
+        // thước bình thường ở khung hình tiếp theo (D62).
         if self.big_surface && !keep_big_surface(self.planner_open, self.island.settled()) {
             self.big_surface = false;
             self.request_frame();
         }
     }
 
-    /// Renderer GPU: mantener la máscara de clics invisible sobre el notch.
-    /// Mientras el contorno se mueve lo sigue a [`MASK_INTERVAL`]; en reposo
-    /// coincide exactamente.
+    /// Renderer GPU: giữ mặt nạ nhấp chuột vô hình khớp với notch.
+    /// Khi đường viền đang chuyển động thì cập nhật theo nhịp [`MASK_INTERVAL`];
+    /// khi đứng yên thì khớp chính xác.
     pub(super) fn update_hit_mask(&mut self, now: f64) {
         let mask = self.hit_mask();
         let due = match &self.mask {
@@ -401,7 +402,7 @@ impl App {
         }
     }
 
-    /// Apunta un trago ahora, poda lo viejo y guarda (con debounce).
+    /// Ghi nhận một ngụm nước vừa uống, tỉa bớt dữ liệu cũ và lưu (có debounce).
     pub(super) fn drink(&mut self) {
         let now = clock::local_now();
         let ml = self.st.settings.water.sip_ml;
@@ -420,7 +421,7 @@ impl App {
         }
     }
 
-    /// Quita hasta un trago del día de hoy (por si se pulsó + por error).
+    /// Bớt tối đa một ngụm nước của ngày hôm nay (phòng khi bấm nhầm nút +).
     pub(super) fn undrink(&mut self) {
         let now = clock::local_now();
         let sip = self.st.settings.water.sip_ml;
@@ -435,11 +436,11 @@ impl App {
         }
     }
 
-    /// Las tareas a las que toca avisar ("Time's up", D70, D75): se apunta
-    /// el aviso en la tarea (un reinicio no lo repite) y sale, o espera su
-    /// turno si el notch está abierto o ya se ve otro aviso.
+    /// Các công việc đến giờ nhắc ("Time's up", D70, D75): đánh dấu đã nhắc
+    /// ngay trên công việc (để khởi động lại không báo trùng) và hiển thị ngay,
+    /// hoặc chờ tới lượt nếu notch đang mở hay đã có thông báo khác.
     pub(super) fn check_tasks(&mut self) {
-        // Sin la página To-do o sin sus avisos no hay "Time's up" (D105).
+        // Nếu không bật trang To-do hoặc tắt thông báo của nó thì không có "Time's up" (D105).
         if !(self.st.settings.pages.todo && self.st.settings.todo.alerts) {
             return;
         }
@@ -456,7 +457,7 @@ impl App {
         self.store_changed();
     }
 
-    /// Muestra el aviso de `id` ya, o lo pone en la cola.
+    /// Hiển thị thông báo của `id` ngay lập tức hoặc đưa vào hàng đợi.
     pub(super) fn offer_task(&mut self, id: u64) {
         if self.alert_must_wait() {
             self.task_alerts.push(id, true);
@@ -465,9 +466,9 @@ impl App {
         }
     }
 
-    /// Con el notch cerrado y libre, el siguiente aviso que espera: primero
-    /// las tareas cuyo aviso siga valiendo (abiertas y con el mismo momento;
-    /// D76), después el agua si aún hace falta (D75).
+    /// Khi notch đóng và rảnh, lấy thông báo tiếp theo đang chờ: ưu tiên các
+    /// công việc mà thông báo vẫn còn hiệu lực (chưa xong và cùng thời điểm;
+    /// D76), sau đó mới tới nhắc uống nước nếu vẫn cần (D75).
     pub(super) fn show_next_alert(&mut self) {
         if self.alert_must_wait() {
             return;
@@ -479,7 +480,7 @@ impl App {
         match next_alert(&mut self.task_alerts, &mut self.water_queue, still_open, wanted) {
             Some(Alert::Task { id, sound }) => self.show_peek(PeekKind::Task(id), sound),
             Some(Alert::Water { sound }) => {
-                // Cuenta desde que se ve, no desde que venció.
+                // Tính từ lúc bắt đầu hiển thị, không phải từ lúc đến hạn.
                 self.last_water_reminder = Some(now);
                 self.show_peek(PeekKind::Water, sound);
             }
@@ -487,12 +488,12 @@ impl App {
         }
     }
 
-    /// Aplica una orden sobre las tareas y guarda con el debounce de 500 ms
-    /// (spec 6.2). El log dice qué se hizo y con qué id, nunca el título ni
-    /// la nota (D60); las ediciones, que llegan con cada tecla, no se anotan.
+    /// Áp dụng một lệnh lên danh sách việc và lưu với debounce 500 ms (spec 6.2).
+    /// Log chỉ ghi hành động và id, không bao giờ ghi tiêu đề hay ghi chú (D60);
+    /// các thao tác sửa từng phím không được ghi log.
     pub(super) fn todo_cmd(&mut self, c: TodoCmd) {
         let now = clock::local_now();
-        // Done o Snooze sobre una tarea cuyo aviso se ve: se va y sale el siguiente.
+        // Done hoặc Snooze trên công việc đang hiện thông báo: tắt nó và hiện thông báo kế tiếp.
         let mut peek_done = None;
         let todo = &mut self.st.store.todo;
         let (changed, note) = match c {
@@ -515,9 +516,8 @@ impl App {
                 (todo.snooze_for(id, &now, minutes), Some(("snoozed", id)))
             }
             TodoCmd::SetTitle(id, s) => (todo.set_title(id, &s), None),
-            // Un día, una hora o una repetición que dejan el aviso en el
-            // pasado no avisan (D70); tampoco reabrir una tarea cuya hora ya
-            // pasó (D77).
+            // Ngày, giờ hoặc chu kỳ lặp đưa thời điểm nhắc về quá khứ sẽ không
+            // báo nữa (D70); mở lại công việc đã qua giờ cũng vậy (D77).
             TodoCmd::Uncheck(id, day) => (todo.uncheck(id, day) && settle(todo, id, &now), Some(("reopened", id))),
             TodoCmd::SetDate(id, d) => (todo.set_date(id, d) && settle(todo, id, &now), None),
             TodoCmd::SetTime(id, t) => (todo.set_time(id, t) && settle(todo, id, &now), None),
@@ -531,7 +531,7 @@ impl App {
                     Some(list) => {
                         todo.set_list(for_task, list);
                         pinfo!("todo: list added #{list}");
-                        // Abre su editor de lista con el nombre a la vista.
+                        // Mở trình sửa danh sách với tên đang hiển thị sẵn.
                         let p = &mut self.st.ui.planner;
                         p.list_edit = Some(list);
                         p.list_name_buf = name;
@@ -564,10 +564,10 @@ impl App {
         }
     }
 
-    /// Si toca recordar beber (D46): con el notch cerrado sale el aviso; abierto,
-    /// queda pendiente hasta que se cierre.
-    /// Aplica una orden de la página Shelf sobre `store.shelf` y guarda con
-    /// el debounce de siempre. El log lleva cuentas, nunca rutas ni textos.
+    /// Nếu đến lúc nhắc uống nước (D46): notch đóng thì hiện ngay; đang mở thì
+    /// giữ chờ tới khi đóng lại.
+    /// Áp dụng lệnh của trang Shelf lên `store.shelf` và lưu với debounce như
+    /// thường lệ. Log chỉ ghi số lượng, không bao giờ ghi đường dẫn hay văn bản.
     pub(super) fn shelf_cmd(&mut self, c: ShelfCmd) {
         let shelf = &mut self.st.store.shelf;
         let changed = match c {
@@ -595,8 +595,8 @@ impl App {
                 false
             }
             ShelfCmd::DragOut(ids) => {
-                // Uno solo: un segundo empezaría con el botón ya suelto y
-                // soltaría otra vez en el destino.
+                // Chỉ một lượt tại một thời điểm: lượt thứ hai sẽ bắt đầu khi nút
+                // chuột đã thả và tự thả nhầm ngay tại chỗ.
                 if !self.pending_deferred.iter().any(|d| matches!(d, Deferred::DragOut(_))) {
                     self.pending_deferred.push(Deferred::DragOut(ids));
                 }
@@ -616,7 +616,7 @@ impl App {
     }
 
     pub(super) fn check_water(&mut self) {
-        // Sin la página Agua no hay recordatorios (D105).
+        // Không có trang Nước thì không có lời nhắc uống nước (D105).
         if !self.st.settings.pages.water {
             return;
         }
@@ -626,13 +626,13 @@ impl App {
         }
         self.last_water_reminder = Some(now);
         pinfo!("water: reminder");
-        // Con el notch abierto o con otro aviso a la vista, espera (D75).
+        // Khi notch đang mở hoặc đã có thông báo khác thì xếp hàng chờ (D75).
         if let Some(sound) = self.water_queue.due(self.alert_must_wait()) {
             self.show_peek(PeekKind::Water, sound);
         }
     }
 
-    /// Lo que se ve ahora con el notch cerrado (spec de avisos y HUDs, 6.1).
+    /// Trạng thái hiện tại đang hiển thị khi notch đóng (spec thông báo và HUD, 6.1).
     pub(super) fn showing(&self) -> Showing {
         match (&self.peek, &self.hud) {
             (Some(k), _) if is_reminder(k) => Showing::Reminder,
@@ -642,8 +642,8 @@ impl App {
         }
     }
 
-    /// Un HUD: sale ya (sustituye a un aviso del sistema o a otro HUD), se
-    /// reinicia si es del mismo tipo, o se pierde (D88, D92).
+    /// Một HUD: hiện ngay (thay thế thông báo hệ thống hoặc HUD khác), đặt lại
+    /// thời gian nếu cùng loại, hoặc bị bỏ qua (D88, D92).
     pub(super) fn offer_hud(&mut self, k: HudKind) {
         if !hud_allowed(&k, &self.st.settings) {
             return;
@@ -664,8 +664,8 @@ impl App {
         }
     }
 
-    /// Lo que dijo `NetWatch`: el aviso si hay noticia, y el temporizador
-    /// hasta la próxima comprobación de una pérdida (D95).
+    /// Kết quả từ `NetWatch`: hiện thông báo nếu có tin mới, và đặt bộ đếm cho
+    /// lần kiểm tra tiếp theo nếu đang mất mạng (D95).
     pub(super) fn net_news(&mut self, news: Option<NetNews>) {
         unsafe {
             match self.net.due() {
@@ -692,31 +692,30 @@ impl App {
         }
     }
 
-    /// El cristal tiene que estar en marcha: estilo de cristal y el notch a
-    /// la vista (D113).
+    /// Kính cần hoạt động: đang chọn kiểu kính và notch đang hiển thị (D113).
     pub(super) fn glass_wanted(&self) -> bool {
         let s = &self.st.settings;
         notchneik_core::glass::glass_wanted(self.style(), !self.fullscreen && !self.locked, s.hide_in_capture)
     }
 
-    /// El cristal puede dibujar de verdad: lo quiere el estilo, no se rindió
-    /// (Escritorio remoto, pantalla girada…) y el sombreador corre aquí. Solo
-    /// entonces se queda la GPU en reposo y se copia la pantalla (D116).
+    /// Kính có thể vẽ thật sự: kiểu hiện tại yêu cầu, không bị vô hiệu hóa
+    /// (Remote Desktop, màn hình xoay…) và shader chạy được. Chỉ khi đó GPU mới
+    /// giữ hoạt động và màn hình mới được sao chép (D116).
     pub(super) fn glass_running(&self) -> bool {
         self.glass_wanted() && self.glass.can_run() && self.gfx.glass_available()
     }
 
-    /// El cristal en marcha de verdad: corriendo y fuera del reposo largo.
-    /// Con la mascota dormida se queda congelado, sin copia de la pantalla y
-    /// sin retener la GPU (O23), salvo que el usuario apague Congelar (D134).
+    /// Kính đang hoạt động thực sự: đang chạy và không nằm trong trạng thái
+    /// nghỉ sâu. Khi linh vật ngủ thì kính đóng băng, ngừng sao chép màn hình và
+    /// không giữ GPU (O23), trừ khi người dùng tắt tùy chọn Đóng băng (D134).
     pub(super) fn glass_live(&self) -> bool {
         self.glass_running() && !glass_frozen(&self.glass_prefs(), self.st.mascot.as_ref(), clock::mono())
     }
 
-    /// Los ajustes del cristal elegido, o los que se arrastran en Ajustes
-    /// (vista en directo, D133). Sin cristal, los del Líquido (no se usan).
+    /// Tùy chỉnh của loại kính đang chọn, hoặc giá trị đang kéo trong Cài đặt
+    /// (xem trước trực tiếp, D133). Nếu không dùng kính thì trả mặc định Lỏng (không dùng tới).
     pub(super) fn glass_prefs(&self) -> GlassPrefs {
-        // Con la skin de Rusty Files, el cristal de su fondo (D157).
+        // Với skin của Rusty Files thì dùng kính của nền đó (D157).
         if let Some(skin) = self.skin {
             return skin.glass;
         }
@@ -726,16 +725,15 @@ impl App {
             .unwrap_or_else(|| GlassPrefs::defaults(style))
     }
 
-    /// El estilo que se pinta: el de Rusty Files si se sigue su skin (D157);
-    /// si no, el elegido.
+    /// Kiểu giao diện được vẽ: dùng của Rusty Files nếu đang theo skin của nó
+    /// (D157); nếu không thì dùng kiểu đã chọn.
     pub(super) fn style(&self) -> notchneik_core::settings::Style {
         self.skin.map_or(self.st.settings.style, |s| s.style)
     }
 
-    /// Lee otra vez la skin de Rusty Files (D157): al arrancar, al abrir el
-    /// notch, cuando Windows avisa de un cambio y al tocar el interruptor. Sin
-    /// hilo ni temporizador: un cambio en Rusty Files con el notch cerrado se
-    /// ve al abrirlo.
+    /// Đọc lại skin của Rusty Files (D157): khi khởi động, khi mở notch, khi
+    /// Windows báo có thay đổi và khi bấm công tắc. Không dùng luồng hay bộ đếm:
+    /// thay đổi từ Rusty Files lúc notch đóng sẽ thấy ngay khi mở ra.
     pub(super) fn refresh_skin(&mut self) {
         let on = self.st.settings.follow_rusty_skin && crate::addon::layout().is_addon() && !self.simulate;
         let skin = on.then(crate::addon::rusty_skin);
@@ -754,8 +752,8 @@ impl App {
         let old_style = self.style();
         self.skin = skin;
         self.gfx.set_accent(skin.map(|s| Color::hex(s.notch_accent)));
-        // Pasar a un cristal saca el notch de las capturas, como al elegirlo
-        // a mano (D118): si no, el cristal se vería a sí mismo.
+        // Chuyển sang kính sẽ ẩn notch khỏi ảnh chụp màn hình giống như khi chọn
+        // thủ công (D118): nếu không, kính sẽ tự chụp chính mình.
         if self.style() != old_style && self.style().is_glass() && !self.st.settings.hide_in_capture {
             pinfo!("skin: glass backdrop, hiding the notch from captures");
             self.st.settings.hide_in_capture = true;
@@ -771,16 +769,15 @@ impl App {
         }
     }
 
-    /// Notch abierto o en pantalla completa: los recordatorios esperan y lo
-    /// demás se pierde (D88).
+    /// Notch đang mở hoặc toàn màn hình: lời nhắc chờ tới lượt, mọi thứ khác bị bỏ qua (D88).
     pub(super) fn blocked(&self) -> bool {
         blocked_by(self.expanded, self.fullscreen)
     }
 
-    /// Entra o sale de la pantalla completa (spec 6.2, D93). Al entrar se
-    /// cierra todo lo abierto, el recordatorio a la vista vuelve a su cola y
-    /// las ventanas se esconden; al salir se muestran sin activarse, se
-    /// ponen encima, y salen el Pomodoro aplazado y lo que esperaba.
+    /// Vào hoặc thoát chế độ toàn màn hình (spec 6.2, D93). Khi vào sẽ đóng mọi
+    /// thứ đang mở, đưa lời nhắc đang hiện về lại hàng đợi và ẩn các cửa sổ;
+    /// khi thoát thì hiện lại không kích hoạt tiêu điểm, đưa lên trên cùng, và
+    /// hiển thị Pomodoro bị hoãn cùng các thông báo đang chờ.
     pub(super) fn set_fullscreen(&mut self, on: bool) {
         self.fullscreen = on;
         if on {
@@ -801,13 +798,13 @@ impl App {
             }
             self.dismiss_peek();
             self.dismiss_hud();
-            // Un hover en marcha no abrirá nada escondido, y al volver el
-            // puntero empieza de cero.
+            // Hover đang chạy sẽ không mở được gì khi đang ẩn, và khi hiện lại
+            // con trỏ bắt đầu lại từ đầu.
             self.hover.force_close();
             self.sync_hover_timer();
             self.hovering = false;
             self.input.mouse = None;
-            // Sin animar escondido: al volver ya está cerrado.
+            // Không chạy hoạt ảnh khi đang ẩn: khi hiện lại thì đã ở trạng thái đóng.
             let g = self.geom_for(&Mode::Closed);
             self.island.snap(g);
             self.mode = Mode::Closed;
@@ -816,7 +813,7 @@ impl App {
             }
             self.gfx.set_shown(false);
             self.shown = false;
-            // Escondido, el cristal no gasta: sin copia de la pantalla (D113).
+            // Khi bị ẩn, kính không tốn tài nguyên: dừng sao chép màn hình (D113).
             self.glass.stop(self.hwnd, &mut self.gfx);
             self.leave_rest(RestExit::Fullscreen);
             pinfo!("fullscreen: notch hidden");
@@ -839,8 +836,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Escucha el portapapeles solo con la página Portapapeles encendida
-    /// (D142): Windows avisa cuando alguien copia, sin hilo ni sondeo.
+    /// Chỉ lắng nghe clipboard khi trang Clipboard đang bật (D142): Windows tự
+    /// thông báo khi có người sao chép, không cần luồng hay thăm dò định kỳ.
     pub(super) fn sync_clip_listener(&mut self) {
         let want = needs(&self.st.settings).clipboard;
         if want != self.clip_listening && services::clipboard::listen(self.helper, want) {
@@ -849,8 +846,8 @@ impl App {
         }
     }
 
-    /// Alguien copió algo: al historial, salvo lo privado (D142). El log no
-    /// dice el texto.
+    /// Có nội dung vừa được sao chép: thêm vào lịch sử, trừ dữ liệu riêng tư
+    /// (D142). Log không ghi nội dung văn bản.
     pub(super) fn on_clipboard_update(&mut self) {
         if !self.clip_listening {
             return;
@@ -874,7 +871,7 @@ impl App {
         match c {
             ClipCmd::Copy(id) => {
                 if let Some(text) = clips.get(id).map(|c| c.text.clone()) {
-                    // Vuelve por WM_CLIPBOARDUPDATE y sube arriba sin repetirse.
+                    // Quay lại qua WM_CLIPBOARDUPDATE và đưa lên đầu mà không bị trùng.
                     services::clipboard::set_text(self.hwnd, &text);
                     pinfo!("clipboard: copied again");
                 }
@@ -893,8 +890,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Con "Guardar el historial", lo escribe en `clipboard.json` (al salir,
-    /// al encenderlo y al cerrar la sesión de Windows; nunca por copia).
+    /// Khi bật "Lưu lịch sử", ghi dữ liệu vào `clipboard.json` (lúc thoát, khi
+    /// bật tùy chọn và khi đăng xuất Windows; không ghi mỗi lần sao chép).
     pub(super) fn save_clips(&mut self) {
         if !self.st.settings.keep_clipboard {
             return;
@@ -905,7 +902,7 @@ impl App {
         }
     }
 
-    /// Abre la ventana de ajustes, o la trae al frente si ya está (D106).
+    /// Mở cửa sổ cài đặt hoặc đưa ra phía trước nếu đã mở sẵn (D106).
     pub(super) fn open_settings(&mut self) {
         if let Some(w) = &self.settings_win {
             w.bring_to_front();
@@ -921,16 +918,16 @@ impl App {
         }
     }
 
-    /// Los mensajes de la ventana de ajustes. La pinta con los ajustes de
-    /// ahora y aplica lo que cambie; al cerrarla la suelta entera.
+    /// Xử lý thông điệp của cửa sổ cài đặt. Vẽ lại với cài đặt hiện tại và áp
+    /// dụng thay đổi; khi đóng cửa sổ thì giải phóng hoàn toàn.
     pub(super) fn handle_settings(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let win = self.settings_win.as_mut()?;
         if msg == WM_PAINT {
             let settings = shown_settings(&self.st.settings, self.st.autostart);
             win.set_devices(self.st.devices.all());
             let new = win.paint(&settings, clock::mono());
-            // Un deslizador del cristal que se arrastra: el notch lo enseña
-            // sin guardarlo; al soltarlo, `apply_settings` lo aplica (D133).
+            // Thanh trượt kính đang được kéo: notch hiển thị thử mà chưa lưu; khi
+            // thả ra, `apply_settings` sẽ áp dụng chính thức (D133).
             let preview = win.take_preview().and_then(|s| s.glass_prefs(s.style).copied());
             if let Some(new) = new {
                 self.apply_settings(new);
@@ -953,11 +950,11 @@ impl App {
         res
     }
 
-    /// Aplica unos ajustes nuevos al momento (spec de ajustes, 5.4; D105):
-    /// acota, compara con los de ahora, cambia lo que haga falta y guarda.
-    /// Vuelve a decidir el idioma con los ajustes de ahora; si cambió (con
-    /// "Sistema", porque cambió el de Rusty Files o el de Windows), rehace lo
-    /// calculado y pide un frame (D147, D149).
+    /// Áp dụng cài đặt mới ngay lập tức (spec cài đặt, 5.4; D105): chuẩn hóa
+    /// giới hạn, so sánh với bản cũ, cập nhật phần cần thiết và lưu lại.
+    /// Xác định lại ngôn ngữ theo cài đặt hiện tại; nếu đổi (ở chế độ "Hệ
+    /// thống", do Rusty Files hoặc Windows đổi ngôn ngữ), dựng lại dữ liệu đã
+    /// tính và yêu cầu vẽ khung hình mới (D147, D149).
     pub(super) fn reapply_language(&mut self) {
         let before = notchneik_core::i18n::lang();
         let now = crate::language::apply(self.st.settings.language_chosen, self.st.settings.language);

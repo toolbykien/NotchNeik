@@ -1,23 +1,23 @@
-//! Escritorios en HDR para la copia de pantalla del cristal (D113).
+//! Màn hình HDR cho bản chụp màn hình của hiệu ứng kính (D113).
 //!
-//! Con el HDR encendido, Windows compone el escritorio en scRGB: luz lineal,
-//! primarios de sRGB, medios flotantes, 1,0 = 80 nits. Las ventanas normales
-//! (SDR) quedan al "brillo del contenido SDR" que tenga Windows, así que su
-//! blanco está bastante por encima de 1,0. El cristal muestrea sRGB de 8
-//! bits, así que cada copia se baja: se divide por ese blanco, se recorta
-//! (lo más brillante que el blanco queda blanco) y se codifica en gamma. Las
-//! ventanas SDR salen como se ven.
+//! Khi bật HDR, Windows tổng hợp màn hình ở không gian scRGB: ánh sáng tuyến
+//! tính, màu gốc sRGB, số thực nửa chính xác (half-float), 1.0 = 80 nits. Các
+//! cửa sổ thông thường (SDR) nằm ở mức "độ sáng nội dung SDR" của Windows, nên
+//! màu trắng của chúng cao hơn 1.0 khá nhiều. Hiệu ứng kính lấy mẫu sRGB 8-bit,
+//! vì vậy mỗi bản chụp đều được hạ xuống: chia cho mức trắng đó, cắt ngưỡng
+//! (vùng sáng hơn mức trắng thành màu trắng) và mã hóa gamma. Nhờ vậy các cửa
+//! sổ SDR hiển thị đúng như mắt thường thấy.
 
-/// El blanco SDR cuando Windows no lo dice (200 nits, en unidades scRGB).
+/// Màu trắng SDR khi Windows không cung cấp (200 nits, theo đơn vị scRGB).
 pub const DEFAULT_WHITE: f32 = 2.5;
 
-/// El blanco SDR en unidades scRGB para el `SDRWhiteLevel` de Windows
-/// (1000 = 80 nits), entre 80 y 600 nits.
+/// Màu trắng SDR theo đơn vị scRGB cho giá trị `SDRWhiteLevel` của Windows
+/// (1000 = 80 nits), nằm trong khoảng 80 đến 600 nits.
 pub fn white_from_level(level: u32) -> f32 {
     (level as f32 / 1000.0).clamp(1.0, 7.5)
 }
 
-/// Un medio flotante IEEE 754 como f32.
+/// Một số thực nửa chính xác IEEE 754 chuyển thành f32.
 pub fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = ((h >> 10) & 0x1f) as i32;
@@ -31,7 +31,7 @@ pub fn half_to_f32(h: u16) -> f32 {
     sign * mag
 }
 
-/// Codificación sRGB de un valor lineal entre 0 y 1.
+/// Mã hóa sRGB cho một giá trị tuyến tính trong khoảng 0 đến 1.
 pub fn srgb_encode(v: f32) -> f32 {
     if v <= 0.003_130_8 {
         12.92 * v
@@ -40,8 +40,8 @@ pub fn srgb_encode(v: f32) -> f32 {
     }
 }
 
-/// Cada patrón de bits de un medio flotante con su valor sRGB de 8 bits,
-/// para un blanco SDR: tres consultas a la tabla por píxel.
+/// Bảng tra cứu từ mỗi mẫu bit của half-float sang giá trị sRGB 8-bit tương ứng
+/// cho một mức trắng SDR: chỉ cần ba lần tra bảng cho mỗi điểm ảnh.
 pub struct HalfToSrgb {
     white: f32,
     table: Vec<u8>,
@@ -53,7 +53,7 @@ impl HalfToSrgb {
         let table = (0..=u16::MAX)
             .map(|h| {
                 let v = half_to_f32(h) / white;
-                // Lo negativo (fuera de gama) y NaN son negro; más allá del blanco, blanco.
+                // Giá trị âm (ngoài dải màu) và NaN thành màu đen; vượt mức trắng thành màu trắng.
                 let v = if v > 0.0 { v.min(1.0) } else { 0.0 };
                 (srgb_encode(v) * 255.0).round() as u8
             })
@@ -65,8 +65,8 @@ impl HalfToSrgb {
         self.white
     }
 
-    /// Una fila de medios flotantes RGBA (8 bytes por píxel, little-endian)
-    /// a BGRA de 8 bits (4 bytes por píxel), alfa opaco.
+    /// Một hàng half-float RGBA (8 byte mỗi điểm ảnh, little-endian) sang BGRA
+    /// 8-bit (4 byte mỗi điểm ảnh), kênh alpha đục hoàn toàn.
     pub fn convert_row(&self, src: &[u8], dst: &mut [u8]) {
         let half = |p: &[u8; 8], i: usize| u16::from_le_bytes([p[i * 2], p[i * 2 + 1]]) as usize;
         for (s, d) in src.as_chunks::<8>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
@@ -92,7 +92,7 @@ mod tests {
         assert_eq!(half_to_f32(0x0001), 2f32.powi(-24));
         assert!(half_to_f32(0x7C00).is_infinite());
         assert!(half_to_f32(0x7E00).is_nan());
-        // 2,5 = 1,25 * 2^1
+        // 2.5 = 1.25 * 2^1
         assert_eq!(half_to_f32(0x4100), 2.5);
     }
 
@@ -105,14 +105,14 @@ mod tests {
             t.convert_row(&s, &mut d);
             d
         };
-        assert_eq!(px(0x4100), [255, 255, 255, 255], "el blanco SDR (2,5) es blanco");
-        assert_eq!(px(0x4500), [255, 255, 255, 255], "un brillo por encima del blanco se recorta");
+        assert_eq!(px(0x4100), [255, 255, 255, 255], "trắng SDR (2.5) là màu trắng");
+        assert_eq!(px(0x4500), [255, 255, 255, 255], "độ sáng vượt mức trắng bị cắt ngưỡng");
         assert_eq!(px(0x0000), [0, 0, 0, 255]);
-        assert_eq!(px(0xBC00), [0, 0, 0, 255], "fuera de gama es negro");
-        assert_eq!(px(0x7E00), [0, 0, 0, 255], "NaN es negro");
-        // El gris al 50 % de sRGB es 0,214 lineal: 0,214 * 2,5 = 0,535 scRGB (medio 0x3848).
+        assert_eq!(px(0xBC00), [0, 0, 0, 255], "ngoài dải màu là màu đen");
+        assert_eq!(px(0x7E00), [0, 0, 0, 255], "NaN là màu đen");
+        // Xám 50% của sRGB là 0.214 tuyến tính: 0.214 * 2.5 = 0.535 scRGB (half-float 0x3848).
         let g = px(0x3848)[0];
-        assert!((126..=130).contains(&g), "el gris medio salió {g}");
+        assert!((126..=130).contains(&g), "xám trung bình ra {g}");
     }
 
     #[test]
@@ -124,7 +124,7 @@ mod tests {
             .collect::<Vec<u8>>();
         let mut d = [0u8; 4];
         t.convert_row(&s, &mut d);
-        assert_eq!(d, [0, 0, 255, 255], "el rojo llega al byte R de BGRA");
+        assert_eq!(d, [0, 0, 255, 255], "màu đỏ đi vào byte R của BGRA");
     }
 
     #[test]

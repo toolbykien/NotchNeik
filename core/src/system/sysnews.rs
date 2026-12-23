@@ -1,29 +1,29 @@
-//! Cuándo una fuente del sistema da noticia (spec de avisos y HUDs, 6.4;
-//! D89): el primer valor nunca avisa, el cargador solo al cambiar, la red
-//! confirma la pérdida a los 3 s y calla tras volver de suspensión, una
-//! tecla mantenida es una sola pulsación, y el nombre corto del idioma.
+//! Khi nào một nguồn hệ thống phát thông báo (spec thông báo và HUD, 6.4;
+//! D89): giá trị đầu tiên không bao giờ báo, bộ sạc chỉ báo khi đổi trạng
+//! thái, mạng xác nhận mất kết nối sau 3 giây và im lặng sau khi máy tỉnh
+//! giấc, phím nhấn giữ chỉ tính một lần bấm, và tên ngắn của ngôn ngữ.
 
-/// Una pérdida de Internet es noticia si dura esto.
+/// Mất Internet kéo dài chừng này sẽ thành thông báo.
 pub const NET_CONFIRM_S: f64 = 3.0;
-/// Tras volver de suspensión, la red y los auriculares callan este tiempo.
+/// Sau khi máy tỉnh giấc, mạng và tai nghe im lặng trong khoảng thời gian này.
 pub const RESUME_QUIET_S: f64 = 10.0;
-/// Tras un cambio de cargador o una suspensión, el brillo calla este tiempo.
+/// Sau khi đổi sạc hoặc tỉnh giấc, độ sáng im lặng trong khoảng thời gian này.
 pub const BRIGHTNESS_QUIET_S: f64 = 5.0;
 
-/// Si se está dentro de los `secs` siguientes a `since`.
+/// Kiểm tra xem có đang nằm trong `secs` giây kể từ `since` hay không.
 pub fn quiet(now: f64, since: Option<f64>, secs: f64) -> bool {
     since.is_some_and(|t| now - t < secs)
 }
 
-/// El cargador: noticia solo cuando `charging` cambia en un PC con batería.
+/// Bộ sạc: chỉ báo khi `charging` thay đổi trên máy tính có pin.
 #[derive(Clone, Debug, Default)]
 pub struct ChargerWatch {
     last: Option<bool>,
 }
 
 impl ChargerWatch {
-    /// `Some(charging)` si cambió respecto al último valor; el primero, uno
-    /// sin batería o uno igual dan `None`.
+    /// `Some(charging)` nếu khác giá trị trước đó; giá trị đầu tiên, máy
+    /// không pin hoặc giá trị giống nhau sẽ trả về `None`.
     pub fn update(&mut self, has_battery: bool, charging: bool) -> Option<bool> {
         if !has_battery {
             self.last = None;
@@ -34,14 +34,14 @@ impl ChargerWatch {
     }
 }
 
-/// Lo que la red cuenta.
+/// Tin trạng thái mạng.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetNews {
     Lost,
     Back,
 }
 
-/// La conexión a Internet, con su espera de `NET_CONFIRM_S`.
+/// Kết nối Internet, với thời gian chờ `NET_CONFIRM_S`.
 #[derive(Clone, Debug, Default)]
 pub struct NetWatch {
     online: Option<bool>,
@@ -50,8 +50,8 @@ pub struct NetWatch {
 }
 
 impl NetWatch {
-    /// Un valor nuevo. Una pérdida empieza a contar (salvo en calma, que
-    /// se olvida); volver tras una pérdida avisada es `Back` al momento.
+    /// Giá trị mới. Mất mạng bắt đầu đếm giờ (trừ khi đang im lặng, khi đó sẽ
+    /// bỏ qua); có mạng lại sau một lần mất đã báo sẽ trả về `Back` ngay lập tức.
     pub fn update(&mut self, online: bool, now: f64, quiet: bool) -> Option<NetNews> {
         let prev = self.online.replace(online);
         if online {
@@ -64,18 +64,18 @@ impl NetWatch {
         None
     }
 
-    /// Volvió el PC de suspensión: una pérdida que contaba de antes de
-    /// dormir se olvida (la Wi-Fi cae al suspender; D95).
+    /// Máy vừa tỉnh giấc từ chế độ ngủ: lần mất mạng đang đếm từ trước khi
+    /// ngủ bị hủy (Wi-Fi ngắt khi ngủ; D95).
     pub fn forget(&mut self) {
         self.lost_since = None;
     }
 
-    /// Cuándo llamar a [`NetWatch::tick`], si hay una pérdida contando.
+    /// Thời điểm gọi [`NetWatch::tick`], nếu đang đếm thời gian mất mạng.
     pub fn due(&self) -> Option<f64> {
         self.lost_since.map(|t| t + NET_CONFIRM_S)
     }
 
-    /// `Lost` si la pérdida ya duró `NET_CONFIRM_S`.
+    /// `Lost` nếu mất mạng đã kéo dài đủ `NET_CONFIRM_S`.
     pub fn tick(&mut self, now: f64) -> Option<NetNews> {
         let due = self.due()?;
         if now < due {
@@ -87,14 +87,14 @@ impl NetWatch {
     }
 }
 
-/// Una tecla: la repetición automática no cuenta como otra pulsación.
+/// Một phím: lặp phím tự động không tính là lần nhấn mới.
 #[derive(Clone, Debug, Default)]
 pub struct KeyEdge {
     down: bool,
 }
 
 impl KeyEdge {
-    /// true solo en la primera bajada.
+    /// `true` chỉ ở lần nhấn xuống đầu tiên.
     pub fn press(&mut self, down: bool) -> bool {
         let first = down && !self.down;
         self.down = down;
@@ -102,23 +102,23 @@ impl KeyEdge {
     }
 }
 
-/// La distribución de teclado de la ventana en primer plano: cambia por
-/// ventana, así que solo es noticia un cambio dentro de la misma ventana
-/// (Win+Espacio, Alt+Mayús); pasar a otra ventana con otro teclado no (D98).
+/// Bố cục bàn phím của cửa sổ đang hoạt động: mỗi cửa sổ có bố cục riêng,
+/// nên chỉ báo khi thay đổi trong cùng một cửa sổ (Win+Space, Alt+Shift);
+/// chuyển sang cửa sổ khác có bàn phím khác thì không báo (D98).
 #[derive(Clone, Debug, Default)]
 pub struct LayoutWatch {
     last: Option<(isize, u64)>,
 }
 
 impl LayoutWatch {
-    /// true si `hkl` es otro en la misma ventana `hwnd`.
+    /// `true` nếu `hkl` đổi sang giá trị khác trong cùng cửa sổ `hwnd`.
     pub fn update(&mut self, hwnd: isize, hkl: u64) -> bool {
         let prev = self.last.replace((hwnd, hkl));
         prev.is_some_and(|(w, k)| w == hwnd && k != hkl)
     }
 }
 
-/// El nombre corto del idioma: el ISO 639-2 en mayúsculas ("SPA", "ENG").
+/// Tên ngắn của ngôn ngữ: mã ISO 639-2 viết hoa ("SPA", "ENG").
 pub fn short_lang(iso3: &str) -> String {
     iso3.chars()
         .filter(char::is_ascii_alphabetic)
@@ -127,17 +127,16 @@ pub fn short_lang(iso3: &str) -> String {
         .to_ascii_uppercase()
 }
 
-/// Dónde buscar el nombre de una distribución de teclado en el registro.
+/// Nơi tra tên bố cục bàn phím trong registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Klid {
-    /// La subclave de `Keyboard Layouts` tal cual ("0000040A").
+    /// Khóa con nguyên bản của `Keyboard Layouts` ("0000040A").
     Direct(String),
-    /// La subclave cuyo `Layout Id` vale este número.
+    /// Khóa con có `Layout Id` bằng số này.
     LayoutId(u16),
 }
 
-/// El KLID de un HKL: la palabra alta es la distribución; si empieza por
-/// F es un `Layout Id`.
+/// KLID của một HKL: word cao là bố cục; nếu bắt đầu bằng F thì là một `Layout Id`.
 pub fn klid_from_hkl(hkl: u64) -> Klid {
     let device = ((hkl >> 16) & 0xFFFF) as u16;
     if device & 0xF000 == 0xF000 {
@@ -176,8 +175,8 @@ mod tests {
 
     #[test]
     fn resume_forgets_a_pending_loss() {
-        // La Wi-Fi cae al suspender y el PC duerme antes de los 3 s: al
-        // despertar no se avisa de esa pérdida.
+        // Wi-Fi ngắt khi ngủ và máy vào chế độ ngủ trước khi đủ 3 giây: khi
+        // thức dậy sẽ không báo lần mất mạng đó.
         let mut w = NetWatch::default();
         w.update(true, 0.0, false);
         w.update(false, 10.0, false);
@@ -185,7 +184,7 @@ mod tests {
         w.forget();
         assert_eq!(w.due(), None);
         assert_eq!(w.tick(14.0), None);
-        assert_eq!(w.update(true, 20.0, false), None, "sin pérdida avisada no hay Back");
+        assert_eq!(w.update(true, 20.0, false), None, "chưa từng báo mất thì không có Back");
     }
 
     #[test]
@@ -202,7 +201,7 @@ mod tests {
     fn back_online_needs_a_reported_loss() {
         let mut w = NetWatch::default();
         assert_eq!(w.update(false, 0.0, false), None);
-        assert_eq!(w.due(), None, "el primer valor no cuenta como pérdida");
+        assert_eq!(w.due(), None, "giá trị đầu tiên không tính là mất mạng");
         assert_eq!(w.update(true, 5.0, false), None);
     }
 
@@ -234,10 +233,10 @@ mod tests {
     #[test]
     fn layout_news_only_within_the_same_window() {
         let mut w = LayoutWatch::default();
-        assert!(!w.update(1, 0x040A_040A), "el primer valor no avisa");
+        assert!(!w.update(1, 0x040A_040A), "giá trị đầu tiên không báo");
         assert!(!w.update(1, 0x040A_040A));
-        assert!(w.update(1, 0x0409_0409), "Win+Espacio en la misma ventana");
-        assert!(!w.update(2, 0x040A_040A), "otra ventana con su propio teclado");
+        assert!(w.update(1, 0x0409_0409), "Win+Space trong cùng cửa sổ");
+        assert!(!w.update(2, 0x040A_040A), "cửa sổ khác với bàn phím riêng");
         assert!(w.update(2, 0x0409_0409));
     }
 

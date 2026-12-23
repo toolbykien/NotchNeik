@@ -1,6 +1,6 @@
-//! Página Shelf (spec del Shelf 6.1 y 6.4, D82): la fila de arriba con el
-//! contador (o el nombre de la tarjeta bajo el puntero), Select y Clear; y
-//! la tira de tarjetas que se desplaza de lado con la rueda.
+//! Trang Shelf (đặc tả Shelf 6.1 và 6.4, D82): hàng trên cùng với
+//! bộ đếm (hoặc tên thẻ dưới con trỏ), Select và Clear; và
+//! dải thẻ cuộn ngang bằng con lăn chuột.
 
 use crate::commands::{Command, ShelfCmd};
 use crate::gfx::{Canvas, Image, TextStyle};
@@ -12,7 +12,7 @@ use notchneik_core::i18n::Text;
 use notchneik_core::shelf::{drop_label, fmt_size, path_name, DropVerdict, ItemKind, PathInfo, Selection, ShelfItem};
 use notchneik_core::shelf_layout::{card_rect, close_rect, max_scroll, scroll_by, thumb_rect, visible_range, STRIP, TOP_ROW, VISIBLE};
 
-// Textos de la interfaz.
+// Chuỗi văn bản giao diện.
 const ONE_ITEM: Text = Text::new("1 elemento", "1 item", "1 mục");
 const ITEMS: Text = Text::new("elementos", "items", "mục");
 const SELECT: Text = Text::new("Elegir", "Select", "Chọn");
@@ -30,16 +30,16 @@ const EMPTY: Text = Text::new(
     "Thả tệp hoặc thư mục vào đây",
 );
 
-/// Lo que hay que mover el puntero con una tarjeta pulsada para empezar a
-/// sacarla (como al arrastrar una tarea en el planificador, D74).
+/// Khoảng cách cần di chuyển con trỏ khi đang nhấn giữ thẻ để bắt đầu
+/// kéo nó ra (giống kéo một công việc trong trình lập kế hoạch, D74).
 const DRAG_START: f32 = 4.0;
-/// Cuánto dura la animación de vaciar (D86).
+/// Thời lượng hiệu ứng làm trống (D86).
 const CLEAR_S: f64 = 0.22;
-/// Cuánto suben las tarjetas al vaciar.
+/// Khoảng cách các thẻ trồi lên khi làm trống.
 const CLEAR_RISE: f32 = 10.0;
-/// Cuánto dura Clear armado ("Sure?") esperando el segundo clic (D82).
+/// Thời gian Clear ở trạng thái chờ xác nhận ("Sure?") đợi cú nhấp thứ hai (D82).
 const CLEAR_ARM_S: f64 = 3.0;
-/// Opacidad de una tarjeta cuyo archivo ya no está.
+/// Độ mờ của thẻ có tệp không còn tồn tại.
 const MISSING_ALPHA: f32 = 0.38;
 
 const ROW_SIZE: f32 = 11.5;
@@ -52,34 +52,34 @@ const ICON_SIZE: f32 = 20.0;
 const CLOSE_ICON: f32 = 8.0;
 const EMPTY_ICON: f32 = 18.0;
 
-/// La zona de soltar, relativa al cuerpo (D83).
+/// Vùng thả, tính tương đối theo phần thân (D83).
 const DROP_ZONE: Rect = Rect::new(30.0, 34.0, 360.0, 90.0);
 const DROP_RADIUS: f32 = 14.0;
 const DROP_SIZE: f32 = 12.0;
 
-/// El violeta de la selección y de la zona de soltar.
+/// Màu tím của phần chọn và vùng thả.
 pub const ACCENT: Color = palette::TASK_VIOLET;
 
-/// Estado transitorio de la página.
+/// Trạng thái tạm thời của trang.
 #[derive(Debug, Default)]
 pub struct ShelfUi {
-    /// Desplazamiento de la tira, en dp.
+    /// Độ cuộn của dải thẻ, tính bằng dp.
     pub scroll: f32,
     pub selection: Selection,
-    /// Hasta cuándo un clic en Clear vacía el Shelf (0: no está armado).
+    /// Mốc thời gian cho tới khi một cú nhấp vào Clear làm trống Shelf (0: chưa kích hoạt).
     pub clear_armed_until: f64,
-    /// Vaciando: cuándo empezó, las tarjetas que había y el desplazamiento.
-    /// El Shelf ya está vacío; esto solo dibuja su despedida (D86).
+    /// Đang làm trống: thời điểm bắt đầu, các thẻ trước đó và độ cuộn.
+    /// Shelf đã trống sẵn; phần này chỉ vẽ hiệu ứng biến mất (D86).
     pub clearing: Option<(f64, Vec<ShelfItem>, f32)>,
 }
 
-/// Lo que lleva hecho la animación de vaciar (0..1), o None al acabar.
+/// Tiến độ hiện tại của hiệu ứng làm trống (0..1), hoặc None khi kết thúc.
 fn clear_progress(started: f64, now: f64) -> Option<f32> {
     let t = now - started;
     (t < CLEAR_S).then(|| ((t / CLEAR_S) as f32).max(0.0))
 }
 
-/// La cara de una tarjeta: miniatura o icono, nombre y la línea de debajo.
+/// Mặt trước một thẻ: ảnh thu nhỏ hoặc biểu tượng, tên và dòng bên dưới.
 fn card_face(c: &mut Canvas, card: Rect, name: &str, meta: &str, folder: bool, thumb: Option<&Image>) {
     let t = thumb_rect(card);
     c.fill_rrect(t, THUMB_RADIUS, Color::white(0.09));
@@ -97,7 +97,7 @@ fn card_face(c: &mut Canvas, card: Rect, name: &str, meta: &str, folder: bool, t
     c.text(meta, meta_r, &TextStyle::new(META_SIZE).color(palette::TEXT_FAINT).center());
 }
 
-/// Lo que dice la línea de debajo de una tarjeta.
+/// Nội dung dòng bên dưới một thẻ.
 fn meta(item: &ShelfItem, info: Option<&PathInfo>) -> String {
     match (item.kind, info) {
         (_, Some(PathInfo::Missing)) => MISSING.to_string(),
@@ -111,21 +111,21 @@ fn info<'a>(st: &'a AppState, item: &ShelfItem) -> Option<&'a PathInfo> {
     st.shelf_info.get(&item.path)
 }
 
-/// Dibuja la página sobre `body` y atiende su entrada.
+/// Vẽ trang lên `body` và xử lý đầu vào của nó.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |r: Rect| Rect::new(body.x + r.x, body.y + r.y, r.w, r.h);
     let mut cmds = Vec::new();
     let now = ui.now;
 
-    // Lo que ya no está en el Shelf sale de la selección.
+    // Những mục không còn trong Shelf sẽ bị loại khỏi vùng chọn.
     let order: Vec<u64> = st.store.shelf.items.iter().map(|i| i.id).collect();
     st.ui.shelf.selection.retain(&order);
     if st.ui.shelf.clear_armed_until != 0.0 && now > st.ui.shelf.clear_armed_until {
         st.ui.shelf.clear_armed_until = 0.0;
     }
 
-    // Un arrastre de archivos encima: solo la zona de soltar, con lo que
-    // pasaría al soltar (D83).
+    // Đang kéo thả tệp phía trên: chỉ hiện vùng thả, cùng kết quả sẽ
+    // xảy ra khi thả (D83).
     if let Some(v) = st.drop_zone {
         draw_drop_zone(ui, at(DROP_ZONE), v);
         return;
@@ -133,7 +133,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     let n = order.len();
     let strip = at(STRIP);
-    // Vaciando: las tarjetas que había suben y se funden (D86).
+    // Đang làm trống: các thẻ trước đó trồi lên và mờ dần (D86).
     if let Some((started, ghosts, ghost_scroll)) = &st.ui.shelf.clearing {
         if let Some(p) = clear_progress(*started, now) {
             ui.c.clip(strip);
@@ -168,7 +168,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         return;
     }
 
-    // La rueda solo desplaza si no caben todas; si caben, cambia de página.
+    // Con lăn chỉ cuộn khi không chứa hết tất cả; nếu vừa hết thì chuyển trang.
     if n > VISIBLE {
         let w = ui.wheel_in(strip);
         if w != 0.0 {
@@ -178,7 +178,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     st.ui.shelf.scroll = st.ui.shelf.scroll.clamp(0.0, max_scroll(n));
     let scroll = st.ui.shelf.scroll;
 
-    // Las tarjetas, recortadas a la tira.
+    // Các thẻ, được cắt gọn trong phạm vi dải thẻ.
     let mut hovered: Option<usize> = None;
     let mut close_for: Option<(u64, Rect)> = None;
     let mut want = Vec::new();
@@ -203,7 +203,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let name = path_name(&item.path);
         let meta = meta(item, info);
         let folder = item.kind == ItemKind::Folder || matches!(info, Some(PathInfo::Folder));
-        // Miniaturas solo de los archivos a la vista que no faltan (D84).
+        // Ảnh thu nhỏ chỉ tạo cho các tệp đang hiển thị và không bị thiếu (D84).
         let thumb = if folder || missing {
             None
         } else {
@@ -216,8 +216,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             }
         };
         ui.c.with_alpha(alpha, |c| card_face(c, card, &name, &meta, folder, thumb.as_ref()));
-        // Pulsada y movida 4 dp: sacarla, con las demás seleccionadas si lo
-        // está (D85). Las que faltan no se sacan.
+        // Nhấn giữ và di chuyển 4 dp: kéo nó ra, cùng các mục khác đã chọn nếu thẻ này
+        // nằm trong vùng chọn (D85). Thẻ bị thiếu không kéo ra được.
         if let Some((dx, dy)) = resp.drag {
             if dx * dx + dy * dy >= DRAG_START * DRAG_START && !missing {
                 let ids = if selected {
@@ -238,7 +238,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             } else if sel.on || ui.input.ctrl {
                 sel.toggle(id);
             } else if !missing {
-                // Un clic abre con su programa; una que falta no hace nada.
+                // Nhấp một lần sẽ mở bằng chương trình mặc định; thẻ bị thiếu không làm gì.
                 cmds.push(Command::Shelf(ShelfCmd::Open(id)));
             }
         }
@@ -248,7 +248,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         cmds.push(Command::Shelf(ShelfCmd::WantThumbs(want)));
     }
 
-    // El ✕ de la tarjeta bajo el puntero, fuera del recorte: asoma por encima.
+    // Nút ✕ của thẻ dưới con trỏ, nằm ngoài vùng cắt: nhô lên phía trên.
     if let Some((id, close)) = close_for.filter(|(_, r)| r.center().x >= strip.x && r.center().x <= strip.right()) {
         let resp = ui.button(wid_n("shelf.close", id), close);
         let fill = if resp.hovered { Color::white(0.40) } else { Color::white(0.28) };
@@ -263,7 +263,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         }
     }
 
-    // La fila de arriba.
+    // Hàng trên cùng.
     let row = at(TOP_ROW);
     let pill_r = |ui: &mut Ui, right: f32, label: &str| {
         let w = ui.pill_width(label, false, true);
@@ -297,7 +297,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         if ui.pill(wid("shelf.clear"), clear_r, &clear_label, None, style).clicked {
             if armed {
                 st.ui.shelf.clear_armed_until = 0.0;
-                // Se vacía ya; la página solo dibuja la despedida.
+                // Làm trống ngay; trang chỉ vẽ hiệu ứng biến mất.
                 st.ui.shelf.clearing = Some((now, st.store.shelf.items.clone(), scroll));
                 cmds.push(Command::Shelf(ShelfCmd::Clear));
             } else {
@@ -327,7 +327,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     st.cmds.extend(cmds);
 }
 
-/// La zona de soltar: violeta si cabe, naranja si no.
+/// Vùng thả: màu tím nếu chứa vừa, màu cam nếu không.
 fn draw_drop_zone(ui: &mut Ui, zone: Rect, v: DropVerdict) {
     let color = if matches!(v, DropVerdict::Keep(_)) {
         ACCENT
@@ -355,7 +355,7 @@ fn draw_drop_zone(ui: &mut Ui, zone: Rect, v: DropVerdict) {
     }
 }
 
-/// Cuántas tarjetas hay elegidas: "1 elegido", "3 elegidos".
+/// Số thẻ đang được chọn: "1 elegido", "3 elegidos".
 fn selected_label(n: usize) -> String {
     if n == 1 {
         format!("1 {SELECTED_ONE}")

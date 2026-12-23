@@ -1,6 +1,6 @@
-//! NotchNeik como complemento de Rusty Files, lo que necesita Windows (D141):
-//! el lanzador estable, la orden a la instancia que ya corre y la copia del
-//! lanzador. Lo que se decide está en `notchneik_core::addon`.
+//! NotchNeik dưới dạng tiện ích bổ sung của Rusty Files, phần cần thiết trên Windows (D141):
+//! trình khởi chạy ổn định, gửi lệnh tới phiên bản đang chạy và bản sao
+//! của trình khởi chạy. Phần quyết định logic nằm ở `notchneik_core::addon`.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -16,18 +16,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::events::WM_APP_REMOTE;
 use crate::window::HELPER_CLASS;
 
-/// Los argumentos con que se abrió NotchNeik, para `--theme` y `--lang` (D149).
+/// Các đối số dùng để mở NotchNeik, dành cho `--theme` và `--lang` (D149).
 static LAUNCH: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Guarda los argumentos del arranque (una vez, en `main`).
+/// Lưu các đối số khi khởi động (một lần, trong `main`).
 pub fn remember_launch(args: &[String]) {
     let _ = LAUNCH.set(args.to_vec());
 }
 
-/// Un ajuste de Rusty Files (`language`, `theme`; D149): de su
-/// `settings.toml`, que está siempre al día, y si no se puede leer (copia
-/// portátil, edición de la Store), de los argumentos con que Rusty Files abrió
-/// NotchNeik. `None` si sigue al sistema o no hay Rusty Files. Solo se lee.
+/// Một thiết lập của Rusty Files (`language`, `theme`; D149): đọc từ
+/// `settings.toml` vốn luôn được cập nhật, và nếu không đọc được (bản
+/// portable, bản Store), lấy từ các đối số mà Rusty Files đã dùng để mở
+/// NotchNeik. `None` nếu theo hệ thống hoặc không có Rusty Files. Chỉ đọc.
 pub fn rusty_files_setting(key: &str) -> Option<String> {
     let from_file = rusty_files_dir().and_then(|d| std::fs::read_to_string(d.join("settings.toml")).ok());
     let value = match &from_file {
@@ -47,8 +47,8 @@ pub fn rusty_files_setting(key: &str) -> Option<String> {
     notchneik_core::addon::fixed(value.as_deref()).map(str::to_string)
 }
 
-/// La carpeta de ajustes de Rusty Files: la de `RUSTYFILES_CONFIG_DIR` (sus
-/// copias de prueba) o `%APPDATA%\rustyfiles`.
+/// Thư mục thiết lập của Rusty Files: từ `RUSTYFILES_CONFIG_DIR` (các
+/// bản thử nghiệm) hoặc `%APPDATA%\rustyfiles`.
 fn rusty_files_dir() -> Option<PathBuf> {
     std::env::var_os("RUSTYFILES_CONFIG_DIR")
         .filter(|d| !d.is_empty())
@@ -56,17 +56,16 @@ fn rusty_files_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("APPDATA").map(|a| Path::new(&a).join("rustyfiles")))
 }
 
-/// La skin de Rusty Files (D157): su lado (claro u oscuro, también cuando
-/// sigue a Windows) y su énfasis, del tema de la tienda que tenga puesto, de
-/// su color propio o de la paleta de Windows. Solo se lee: unos pocos KB del
-/// disco y dos valores del registro, cuando se abre el notch o Windows avisa
-/// de un cambio.
+/// Giao diện (skin) của Rusty Files (D157): chế độ (sáng hoặc tối, kể cả khi
+/// theo Windows) và màu nhấn, lấy từ theme của cửa hàng đang dùng, màu riêng
+/// hoặc bảng màu Windows. Chỉ đọc: vài KB trên đĩa và hai giá trị registry,
+/// khi mở notch hoặc khi Windows báo có thay đổi.
 pub fn rusty_skin() -> notchneik_core::rusty_skin::Skin {
     use notchneik_core::addon::rusty_files_value;
     use notchneik_core::rusty_skin::{parse_hex, theme_accent, theme_folder_ok, toml_text, Accents, HyperGlass, Skin};
     let dark = crate::settings_window::windows_dark(false);
-    // El fondo y los deslizadores de su cristal, de una sola lectura; sin
-    // archivo (copia portátil, Store), Mica y los de serie.
+    // Nền và các thanh trượt kính mờ của nó, đọc một lần; nếu không có tệp
+    // (bản portable, Store), dùng Mica và các giá trị mặc định.
     let toml = rusty_files_dir()
         .and_then(|d| std::fs::read_to_string(d.join("settings.toml")).ok())
         .unwrap_or_default();
@@ -93,7 +92,7 @@ pub fn rusty_skin() -> notchneik_core::rusty_skin::Skin {
     Skin::new(dark, backdrop, hg, accents)
 }
 
-/// Los tonos del énfasis de Windows (`Explorer\Accent\AccentPalette`).
+/// Các sắc độ màu nhấn của Windows (`Explorer\Accent\AccentPalette`).
 fn windows_accent_palette() -> Option<[u32; 7]> {
     use windows::core::w;
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
@@ -116,12 +115,12 @@ fn windows_accent_palette() -> Option<[u32; 7]> {
     notchneik_core::rusty_skin::palette_shades(&raw[..size as usize])
 }
 
-/// La versión de este exe, empaquetada para compararla.
+/// Phiên bản của tệp exe này, được đóng gói để so sánh.
 pub fn my_version() -> u32 {
     pack_version(env!("CARGO_PKG_VERSION"))
 }
 
-/// Cómo está colocado este exe (se mira una vez por proceso).
+/// Cách bố trí tệp exe này (chỉ kiểm tra một lần cho mỗi tiến trình).
 pub fn layout() -> &'static Layout {
     static LAYOUT: OnceLock<Layout> = OnceLock::new();
     LAYOUT.get_or_init(|| match std::env::current_exe() {
@@ -130,9 +129,9 @@ pub fn layout() -> &'static Layout {
     })
 }
 
-/// Si este exe es el lanzador y hay una versión instalada que lanzar, la
-/// lanza con los mismos argumentos y devuelve el código de salida. `None`:
-/// arrancar como un NotchNeik normal.
+/// Nếu exe này là trình khởi chạy và có phiên bản đã cài để mở, khởi chạy
+/// nó với cùng đối số và trả về mã thoát. `None`: khởi động như NotchNeik
+/// bình thường.
 pub fn delegate_if_launcher(args: &[String]) -> Option<i32> {
     let Layout::Launcher { target, .. } = layout() else { return None };
     let Some(target) = target.as_ref().filter(|t| t.is_file()) else {
@@ -151,8 +150,8 @@ pub fn delegate_if_launcher(args: &[String]) -> Option<i32> {
     }
 }
 
-/// Lanza `exe` con `args` (cada uno entre comillas) y no espera. Con
-/// `CreateProcessW` y no `std::process::Command`, que añade unos KB al exe.
+/// Khởi chạy `exe` với `args` (mỗi đối số đặt trong ngoặc kép) và không chờ.
+/// Dùng `CreateProcessW` thay vì `std::process::Command` vốn làm exe nặng thêm vài KB.
 fn spawn(exe: &Path, args: &[String]) -> windows::core::Result<()> {
     let mut line = format!("\"{}\"", exe.display());
     for a in args {
@@ -164,8 +163,8 @@ fn spawn(exe: &Path, args: &[String]) -> windows::core::Result<()> {
         ..Default::default()
     };
     let mut pi = PROCESS_INFORMATION::default();
-    // SAFETY: `wide` vive durante la llamada y termina en 0; los handles que
-    // devuelve se cierran enseguida.
+    // SAFETY: `wide` còn sống trong suốt lời gọi và kết thúc bằng 0; các handle
+    // trả về được đóng ngay sau đó.
     unsafe {
         CreateProcessW(
             PCWSTR::null(),
@@ -185,18 +184,18 @@ fn spawn(exe: &Path, args: &[String]) -> windows::core::Result<()> {
     Ok(())
 }
 
-/// Manda `remote` a la instancia que corre. `Some(true)` si va a salir (un
-/// relevo o `--quit`), `Some(false)` si atendió la orden, `None` si no se la
-/// encontró o no contestó.
+/// Gửi `remote` tới phiên bản đang chạy. `Some(true)` nếu nó sắp thoát (bàn
+/// giao hoặc `--quit`), `Some(false)` nếu đã xử lý lệnh, `None` nếu không tìm
+/// thấy hoặc không phản hồi.
 pub fn signal_running(remote: Remote) -> Option<bool> {
-    // SAFETY: llamadas Win32 sin punteros que vivan más que la llamada.
+    // SAFETY: các lời gọi Win32 không có con trỏ nào sống quá thời gian gọi.
     unsafe {
         let hwnd = FindWindowW(HELPER_CLASS, PCWSTR::null()).ok()?;
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid != 0 {
-            // La orden viene de un clic del usuario (Abrir, el exe): la
-            // instancia que corre puede traer Ajustes al frente.
+            // Lệnh đến từ một cú nhấp của người dùng (Mở, file exe): phiên bản
+            // đang chạy có thể đưa Cài đặt lên trên cùng.
             let _ = AllowSetForegroundWindow(pid);
         }
         let mut result = 0usize;
@@ -213,10 +212,10 @@ pub fn signal_running(remote: Remote) -> Option<bool> {
     }
 }
 
-/// `--uninstall` (D151), antes de cualquier ventana: como complemento, quita
-/// el valor de la clave Run que apunta a su carpeta y cierra la instancia que
-/// corre (que guarda al salir), esperando como mucho 3 s a que se vaya. Suelto
-/// no toca nada. Devuelve el código de salida.
+/// `--uninstall` (D151), trước bất kỳ cửa sổ nào: nếu là tiện ích bổ sung,
+/// xóa giá trị khóa Run trỏ vào thư mục của nó và đóng phiên bản đang chạy
+/// (nó tự lưu khi thoát), chờ tối đa 3 giây để thoát hẳn. Chạy độc lập thì
+/// không đụng gì. Trả về mã thoát.
 pub fn uninstall() -> i32 {
     let root = match layout() {
         Layout::Addon { root, .. } | Layout::Launcher { root, .. } => root.clone(),
@@ -230,7 +229,7 @@ pub fn uninstall() -> i32 {
     }
     if signal_running(Remote::Uninstall).is_some() {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        // SAFETY: solo busca una ventana por su clase.
+        // SAFETY: chỉ tìm cửa sổ theo tên lớp.
         while unsafe { FindWindowW(HELPER_CLASS, PCWSTR::null()) }.is_ok() && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -239,18 +238,18 @@ pub fn uninstall() -> i32 {
     0
 }
 
-/// Espera a que la instancia que sale suelte el mutex `handle` (como mucho
-/// `ms`). `true` si ya es nuestro.
+/// Chờ phiên bản đang thoát nhả mutex `handle` (tối đa `ms`). `true` nếu
+/// mutex đã thuộc về ta.
 pub fn wait_for_mutex(handle: HANDLE, ms: u32) -> bool {
-    // SAFETY: `handle` es el mutex que acabamos de abrir y sigue abierto.
+    // SAFETY: `handle` là mutex vừa mở và vẫn đang mở.
     let r = unsafe { WaitForSingleObject(handle, ms) };
     r == WAIT_OBJECT_0 || r == WAIT_ABANDONED
 }
 
-/// En modo complemento, deja el lanzador al día: copia este exe a
-/// `<raíz>\notchneik-start.exe` si falta o si su contenido es otro. Para el
-/// hilo `autostart` (lee y escribe unos 2 MB). Devuelve la ruta del
-/// lanzador si existe al terminar.
+/// Ở chế độ tiện ích bổ sung, giữ trình khởi chạy luôn mới: sao chép exe này
+/// sang `<root>\notchneik-start.exe` nếu còn thiếu hoặc nội dung khác. Dành cho
+/// luồng `autostart` (đọc và ghi khoảng 2 MB). Trả về đường dẫn trình khởi
+/// chạy nếu tệp tồn tại sau khi xong.
 pub fn refresh_launcher() -> Option<PathBuf> {
     let Layout::Addon { root, .. } = layout() else { return None };
     let exe = std::env::current_exe().ok()?;
@@ -262,8 +261,8 @@ pub fn refresh_launcher() -> Option<PathBuf> {
             Ok(()) => pinfo!("addon: launcher refreshed"),
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                // (un lanzador en marcha no se puede reemplazar: el viejo
-                // sigue sirviendo, solo lanza la versión instalada)
+                // (không thể thay thế trình khởi chạy đang chạy: bản cũ vẫn dùng
+                // được, nó chỉ mở phiên bản đã cài)
                 pwarn!("addon: launcher not refreshed ({e})");
             }
         }
@@ -271,8 +270,7 @@ pub fn refresh_launcher() -> Option<PathBuf> {
     launcher.is_file().then_some(launcher)
 }
 
-/// Si dos archivos tienen el mismo contenido (primero el tamaño, que es lo
-/// barato).
+/// Kiểm tra hai tệp có cùng nội dung không (kiểm tra kích thước trước cho nhẹ).
 fn same_contents(a: &Path, b: &Path) -> bool {
     match (std::fs::metadata(a), std::fs::metadata(b)) {
         (Ok(ma), Ok(mb)) if ma.len() == mb.len() => matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y),

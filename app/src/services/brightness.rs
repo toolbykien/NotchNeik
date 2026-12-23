@@ -1,8 +1,8 @@
-//! El brillo de la pantalla (spec de avisos y HUDs, 6.4; D97): el evento WMI
-//! `WmiMonitorBrightnessEvent` de `root\WMI`, en el hilo `notchneik-brightness`.
-//! Solo existe en pantallas cuyo brillo maneja Windows (portátiles, algunas
-//! integradas); en un sobremesa con monitor externo la clase no tiene
-//! instancias y el hilo lo dice en el log y termina.
+//! Độ sáng màn hình (spec thông báo và HUD, 6.4; D97): sự kiện WMI
+//! `WmiMonitorBrightnessEvent` trong `root\WMI`, chạy trên thread `notchneik-brightness`.
+//! Chỉ tồn tại trên các màn hình có độ sáng do Windows quản lý (laptop, một số
+//! màn hình tích hợp); trên máy bàn dùng màn hình ngoài, lớp này không có
+//! instance nào và thread sẽ ghi log rồi kết thúc.
 
 use crate::events::{AppEvent, EventSink};
 use windows::core::{w, BSTR, VARIANT};
@@ -15,24 +15,24 @@ use windows::Win32::System::Wmi::{
     WBEM_INFINITE,
 };
 
-/// `RPC_C_AUTHN_WINNT` y `RPC_C_AUTHZ_NONE` (de `Win32_System_Rpc`, que no
-/// hace falta traer entero por dos números).
+/// `RPC_C_AUTHN_WINNT` và `RPC_C_AUTHZ_NONE` (từ `Win32_System_Rpc`, không
+/// cần kéo cả feature đó chỉ vì hai hằng số).
 const AUTHN_WINNT: u32 = 10;
 const AUTHZ_NONE: u32 = 0;
 
-/// El HUD de brillo está encendido en los ajustes. El hilo no se puede parar
-/// (espera a WMI sin plazo), así que con el HUD apagado deja de mandar
-/// eventos (D105).
+/// HUD độ sáng đang được bật trong cài đặt. Không thể dừng thread
+/// (đang chờ WMI không giới hạn thời gian), nên khi tắt HUD sẽ ngừng gửi
+/// sự kiện (D105).
 static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Si alguna pantalla activa es interna (la de un portátil o una tableta),
-/// la única clase de pantalla cuyo brillo ve WMI. `None` si Windows no lo
-/// dice. En un sobremesa con monitores externos no hay que conectarse a WMI
-/// en cada arranque para enterarse de que no hay brillo (O26, D122).
+/// Kiểm tra xem có màn hình tích hợp đang bật không (màn hình laptop hoặc máy tính bảng),
+/// loại màn hình duy nhất mà WMI thấy được độ sáng. Trả về `None` nếu Windows không
+/// báo được. Trên máy bàn dùng màn hình ngoài không cần kết nối WMI mỗi lần
+/// khởi động chỉ để biết là không có điều chỉnh độ sáng (O26, D122).
 pub fn has_internal_display() -> Option<bool> {
     use windows::Win32::Devices::Display::{
         GetDisplayConfigBufferSizes, QueryDisplayConfig, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, QDC_ONLY_ACTIVE_PATHS,
@@ -60,7 +60,7 @@ pub fn has_internal_display() -> Option<bool> {
     }
 }
 
-/// Las conexiones de una pantalla integrada en el equipo.
+/// Các kiểu kết nối của màn hình tích hợp trong máy.
 fn is_internal(t: windows::Win32::Devices::Display::DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY) -> bool {
     use windows::Win32::Devices::Display::{
         DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
@@ -75,10 +75,11 @@ fn is_internal(t: windows::Win32::Devices::Display::DISPLAYCONFIG_VIDEO_OUTPUT_T
     .contains(&t)
 }
 
-/// Arranca el hilo. No espera a WMI: conectarse puede tardar y el hilo de
-/// UI no tiene que notarlo. El primer valor llega como un `Brightness`
-/// más (la app lo guarda sin avisar); después, uno por cada cambio. La
-/// espera de WMI no se puede despertar, así que el hilo se suelta al salir.
+/// Khởi chạy thread. Không chờ WMI: việc kết nối có thể mất thời gian và
+/// UI thread không nên bị ảnh hưởng. Giá trị đầu tiên đến như một sự kiện
+/// `Brightness` bình thường (app lưu lại không hiện thông báo); sau đó mỗi
+/// lần thay đổi gửi một sự kiện. Lệnh chờ WMI không thể đánh thức, nên thread
+/// được tách ra khi thoát.
 pub fn start(sink: EventSink) -> windows::core::Result<()> {
     std::thread::Builder::new()
         .name("notchneik-brightness".into())
@@ -118,7 +119,7 @@ fn run(sink: &EventSink) -> windows::core::Result<()> {
         let wql = BSTR::from("WQL");
         let now = services.ExecQuery(&wql, &BSTR::from("SELECT CurrentBrightness FROM WmiMonitorBrightness"), flags, None)?;
         let Some(first) = next(&now, 2_000).and_then(|o| byte(&o, w!("CurrentBrightness"))) else {
-            // Lo normal en un sobremesa: no es un fallo, no va como aviso.
+            // Bình thường trên máy bàn: không phải lỗi, không ghi mức cảnh báo.
             crate::pinfo!("brightness: this screen reports no brightness; no brightness HUD");
             return Ok(());
         };
@@ -137,7 +138,7 @@ fn run(sink: &EventSink) -> windows::core::Result<()> {
     }
 }
 
-/// El siguiente objeto, esperando como mucho `timeout_ms` (o sin plazo).
+/// Đối tượng tiếp theo, chờ tối đa `timeout_ms` (hoặc không giới hạn).
 fn next(e: &IEnumWbemClassObject, timeout_ms: i32) -> Option<IWbemClassObject> {
     let mut objs = [None];
     let mut n = 0u32;
@@ -148,7 +149,7 @@ fn next(e: &IEnumWbemClassObject, timeout_ms: i32) -> Option<IWbemClassObject> {
     objs[0].take()
 }
 
-/// Una propiedad entera (0..=100) del objeto.
+/// Một thuộc tính số nguyên (0..=100) của đối tượng.
 fn byte(o: &IWbemClassObject, name: windows::core::PCWSTR) -> Option<u8> {
     let mut v = VARIANT::default();
     unsafe { o.Get(name, 0, &mut v, None, None) }.ok()?;
@@ -172,7 +173,7 @@ mod tests {
 
     #[test]
     fn this_desktop_answers_whether_it_has_a_built_in_screen() {
-        // Depende de la sesión de Windows (como `displays_lists_the_primary_monitor`).
+        // Phụ thuộc vào phiên Windows hiện tại (giống `displays_lists_the_primary_monitor`).
         assert!(has_internal_display().is_some());
     }
 }

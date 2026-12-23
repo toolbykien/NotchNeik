@@ -1,18 +1,17 @@
-//! HID++ de Logitech (spec 5.4): construir las peticiones y leer las
-//! respuestas de batería. Informe corto `0x10` (7 bytes) y largo `0x11`
-//! (20). En HID++ 2.0 el byte 3 lleva la función (nibble alto) y el id de
-//! software (nibble bajo): con id 0 es un aviso que el dispositivo empuja.
+//! HID++ của Logitech (spec 5.4): tạo yêu cầu và đọc phản hồi pin.
+//! Báo cáo ngắn `0x10` (7 byte) và dài `0x11` (20 byte). Trong HID++ 2.0,
+//! byte 3 chứa hàm (nibble cao) và ID phần mềm (nibble thấp): ID 0 là thông báo
+//! do thiết bị tự đẩy lên.
 //!
-//! Los números de función y la forma de las respuestas siguen la
-//! documentación pública de HID++ y libratbag (`hidpp20.c`, MIT); no hay
-//! código copiado (ver `docs/devices/logitech.md`).
+//! Số hiệu hàm và cấu trúc phản hồi tuân theo tài liệu công khai của HID++
+//! và libratbag (`hidpp20.c`, MIT); không sao chép mã nguồn (xem `docs/devices/logitech.md`).
 
 use super::table::mv_to_percent;
 use super::{Battery, DeviceKind};
 
 pub const SHORT: u8 = 0x10;
 pub const LONG: u8 = 0x11;
-/// Nuestro id de software (cualquiera de 1 a 15; 0 = aviso del dispositivo).
+/// ID phần mềm của chúng ta (bất kỳ từ 1 đến 15; 0 = thông báo từ thiết bị).
 pub const SW_ID: u8 = 0x0A;
 
 pub const F_DEVICE_NAME: u16 = 0x0005;
@@ -20,7 +19,7 @@ pub const F_BATTERY_STATUS: u16 = 0x1000;
 pub const F_VOLTAGE: u16 = 0x1001;
 pub const F_UNIFIED: u16 = 0x1004;
 
-/// Funciones que se usan.
+/// Các hàm được sử dụng.
 pub const FN_NAME_COUNT: u8 = 0;
 pub const FN_NAME_CHUNK: u8 = 1;
 pub const FN_NAME_TYPE: u8 = 2;
@@ -28,7 +27,7 @@ pub const FN_UNIFIED_STATUS: u8 = 1;
 pub const FN_STATUS: u8 = 0;
 pub const FN_VOLTAGE: u8 = 0;
 
-/// Registros de batería de HID++ 1.0.
+/// Các thanh ghi pin của HID++ 1.0.
 pub const REG_BATTERY_STATUS: u8 = 0x07;
 pub const REG_BATTERY_MILEAGE: u8 = 0x0D;
 
@@ -40,7 +39,7 @@ pub fn request(dev: u8, feat_index: u8, func: u8, params: &[u8]) -> [u8; 7] {
     r
 }
 
-/// La característica raíz (índice 0, función 0): ¿en qué índice está `feature`?
+/// Tính năng gốc (chỉ số 0, hàm 0): `feature` nằm ở chỉ số nào?
 pub fn get_feature(dev: u8, feature: u16) -> [u8; 7] {
     request(dev, 0, 0, &feature.to_be_bytes())
 }
@@ -51,20 +50,20 @@ pub fn hidpp10_get_register(dev: u8, reg: u8) -> [u8; 7] {
 
 #[derive(Debug, PartialEq)]
 pub enum Reply<'a> {
-    /// Respuesta a una petición nuestra.
+    /// Phản hồi cho yêu cầu của chúng ta.
     Answer {
         dev: u8,
         feat_index: u8,
         func: u8,
         params: &'a [u8],
     },
-    /// Algo que el dispositivo empuja (id de software 0).
+    /// Sự kiện do thiết bị tự đẩy lên (ID phần mềm 0).
     Event { dev: u8, feat_index: u8, params: &'a [u8] },
-    /// Lectura de un registro de HID++ 1.0 (`0x81`).
+    /// Kết quả đọc một thanh ghi HID++ 1.0 (`0x81`).
     Register { dev: u8, reg: u8, params: &'a [u8] },
-    /// Error de HID++ 1.0 (`0x8F`) o 2.0 (`0xFF`).
+    /// Lỗi HID++ 1.0 (`0x8F`) hoặc 2.0 (`0xFF`).
     Error { dev: u8, hidpp10: bool },
-    /// No es HID++ o es la respuesta a otro programa.
+    /// Không phải HID++ hoặc là phản hồi cho chương trình khác.
     Other,
 }
 
@@ -97,10 +96,11 @@ pub fn parse(report: &[u8]) -> Reply<'_> {
     }
 }
 
-/// Si `report` es la respuesta a `req` (misma ranura y, en HID++ 2.0, mismo
-/// índice y función con nuestro id de software; un error, si repite nuestra
-/// petición; un registro 1.0, si es el mismo). Con otro programa hablando al
-/// receptor (G Hub), sus respuestas no se confunden con las nuestras.
+/// Kiểm tra `report` có phải phản hồi cho `req` không (cùng khe thiết bị và, ở
+/// HID++ 2.0, cùng chỉ số và hàm với ID phần mềm của chúng ta; nếu là lỗi thì
+/// lặp lại yêu cầu của ta; nếu là thanh ghi 1.0 thì cùng thanh ghi). Khi có
+/// chương trình khác giao tiếp với bộ thu (G Hub), phản hồi của nó sẽ không bị
+/// nhầm với của ta.
 pub fn is_reply_to(req: &[u8; 7], report: &[u8]) -> bool {
     if report.len() < 5 || !matches!(report[0], SHORT | LONG) || report[1] != req[1] {
         return false;
@@ -112,12 +112,12 @@ pub fn is_reply_to(req: &[u8; 7], report: &[u8]) -> bool {
     }
 }
 
-/// El índice que da la raíz; `None` si el dispositivo no la tiene (0).
+/// Chỉ số do tính năng gốc trả về; `None` nếu thiết bị không hỗ trợ (0).
 pub fn feature_index(params: &[u8]) -> Option<u8> {
     params.first().copied().filter(|i| *i != 0)
 }
 
-/// 0x1004, estado: p[0] %, p[2]: 0 descarga, 1 y 2 carga, 3 llena.
+/// 0x1004, trạng thái: p[0] %, p[2]: 0 đang xả, 1 và 2 đang sạc, 3 đầy.
 pub fn unified(params: &[u8]) -> Option<Battery> {
     let (&pct, &state) = (params.first()?, params.get(2)?);
     let charging = match state {
@@ -128,7 +128,7 @@ pub fn unified(params: &[u8]) -> Option<Battery> {
     battery(pct, charging)
 }
 
-/// 0x1000, estado: p[0] %, p[2]: 0 descarga, 1, 2 y 4 carga, 3 llena.
+/// 0x1000, trạng thái: p[0] %, p[2]: 0 đang xả, 1, 2 và 4 đang sạc, 3 đầy.
 pub fn status(params: &[u8]) -> Option<Battery> {
     let (&pct, &state) = (params.first()?, params.get(2)?);
     let charging = match state {
@@ -139,14 +139,14 @@ pub fn status(params: &[u8]) -> Option<Battery> {
     battery(pct, charging)
 }
 
-/// 0x1001, voltaje: mV big-endian en p[0..2]; p[2] bit 7 = cargando.
+/// 0x1001, điện áp: mV big-endian ở p[0..2]; p[2] bit 7 = đang sạc.
 pub fn voltage(params: &[u8]) -> Option<Battery> {
     let mv = u16::from_be_bytes([*params.first()?, *params.get(1)?]);
     let flags = *params.get(2)?;
     battery(mv_to_percent(mv)?, Some(flags & 0x80 != 0))
 }
 
-/// Registros de HID++ 1.0: 0x0D da el % en p[0]; 0x07 un nivel de 1 a 7.
+/// Thanh ghi HID++ 1.0: 0x0D trả về % ở p[0]; 0x07 trả về mức từ 1 đến 7.
 pub fn hidpp10_battery(reg: u8, params: &[u8]) -> Option<Battery> {
     let &v = params.first()?;
     match reg {
@@ -156,7 +156,7 @@ pub fn hidpp10_battery(reg: u8, params: &[u8]) -> Option<Battery> {
     }
 }
 
-/// 0x0005, tipo de dispositivo.
+/// 0x0005, loại thiết bị.
 pub fn device_kind(t: u8) -> DeviceKind {
     match t {
         0 => DeviceKind::Keyboard,
@@ -278,10 +278,10 @@ mod tests {
         let req = get_feature(1, 0x1004);
         let ours = long([0x11, 1, 0, 0x0A], &[6]);
         assert!(is_reply_to(&req, &ours));
-        // La de otro programa (otro id de software) o de otra ranura, no.
+        // Phản hồi của chương trình khác (ID phần mềm khác) hoặc khe khác thì không khớp.
         assert!(!is_reply_to(&req, &long([0x11, 1, 0, 0x03], &[6])));
         assert!(!is_reply_to(&req, &long([0x11, 2, 0, 0x0A], &[6])));
-        // Un error vale solo si repite nuestra petición.
+        // Lỗi chỉ khớp khi lặp lại đúng yêu cầu của chúng ta.
         assert!(is_reply_to(&req, &[0x10, 1, 0x8F, 0, 0x0A, 1, 0]));
         assert!(!is_reply_to(&req, &[0x10, 1, 0x8F, 5, 0x1C, 1, 0]));
         assert!(is_reply_to(&req, &long([0x11, 1, 0xFF, 0], &[0x0A, 2])));

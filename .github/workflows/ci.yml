@@ -14,19 +14,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      # Sin acciones de terceros: rustup ya viene en windows-latest.
-      - name: Rust estable
+      # Không dùng action bên thứ ba: rustup đã có sẵn trên windows-latest.
+      - name: Cài đặt Rust stable
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-pc-windows-msvc
           rustup default stable
-      - name: Formato
+      - name: Kiểm tra định dạng
         run: cargo fmt --check
-      - name: Clippy
+      - name: Kiểm tra Clippy
         run: cargo clippy --workspace -- -D warnings
-      - name: Tests
+      - name: Chạy kiểm thử
         run: cargo test --workspace --locked
-      - name: Build release (x64)
+      - name: Biên dịch bản release (x64)
         run: cargo build -p notchneik --release --locked
-      # Rusty Files también corre en Windows sobre ARM (D150).
-      - name: Build release (arm64)
+      # Hỗ trợ Windows trên ARM (arm64).
+      - name: Biên dịch bản release (arm64)
         run: cargo build -p notchneik --release --locked --target aarch64-pc-windows-msvc

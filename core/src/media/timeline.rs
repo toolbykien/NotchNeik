@@ -202,8 +202,8 @@ mod tests {
 
     #[test]
     fn a_stalled_video_does_not_advance() {
-        // Un navegador cargando dice "reproduciendo" a velocidad 0: +10 tiene
-        // que salir de donde está parado, no de donde estaría.
+        // Trình duyệt đang tải báo "đang phát" ở tốc độ 0: sau 10 giây vị trí
+        // phải giữ nguyên tại chỗ đang đứng, chứ không phải vị trí ước tính tiếp.
         let t = Timeline {
             rate: 0.0,
             ..Timeline::new(401.6, 2081.0, 100.0, true)

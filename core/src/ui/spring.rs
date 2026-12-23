@@ -43,8 +43,8 @@ impl Spring {
         self.target = target;
     }
 
-    /// Un empujón: suma `dv` a la velocidad y el muelle vuelve solo a su
-    /// objetivo (el "tragar" del Shelf, D83).
+    /// Tạo một cú hích: cộng `dv` vào vận tốc để lò xo tự bật về lại mục tiêu
+    /// (hiệu ứng "nuốt" của Shelf, D83).
     pub fn kick(&mut self, dv: f32) {
         self.velocity += dv;
     }

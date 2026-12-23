@@ -1,13 +1,11 @@
-//! Acceso HID de solo lectura para la batería de los dispositivos (spec de
-//! dispositivos, 5.1 y 5.6): enumerar las colecciones, abrirlas compartidas
-//! y hacer las consultas de la tabla con plazo.
+//! Truy cập HID chỉ đọc cho pin của các thiết bị (spec thiết bị, 5.1 và 5.6):
+//! liệt kê các collection, mở ở chế độ chia sẻ và thực hiện truy vấn từ bảng có giới hạn thời gian.
 //!
-//! Lo incluye también la sonda (`tools/hid_probe`) por ruta, así que solo
-//! usa `notchneik_core` y `windows`, nada de `crate::`.
+//! File này cũng được probe (`tools/hid_probe`) include theo đường dẫn, nên chỉ
+//! dùng `notchneik_core` và `windows`, không dùng gì từ `crate::`.
 //!
-//! Nunca se abre para leer o escribir una colección de ratón o de teclado
-//! (Windows las tiene en exclusiva): como mucho sin derechos de acceso, para
-//! pedir un informe de característica.
+//! Không bao giờ mở để đọc hoặc ghi một collection chuột hay bàn phím
+//! (Windows giữ độc quyền): tối đa mở không quyền truy cập để yêu cầu feature report.
 
 use notchneik_core::devices::schedule::QUERY_TIMEOUT_MS;
 use notchneik_core::devices::table::{Collection, Query, Transport};
@@ -29,32 +27,31 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Threading::CreateEventW;
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResultEx, OVERLAPPED};
 
-/// El contenedor que Windows da a lo que va dentro del PC: no une nada.
+/// Container mà Windows gán cho các thành phần bên trong PC: không gom gì cả.
 const ROOT_CONTAINER: &str = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}";
 
-/// Una colección HID presente.
+/// Một HID collection hiện có.
 #[derive(Clone, Debug)]
 pub struct HidInfo {
-    /// La ruta de la interfaz, terminada en 0.
+    /// Đường dẫn interface, kết thúc bằng 0.
     pub path: Vec<u16>,
     pub collection: Collection,
     pub instance_id: String,
-    /// El contenedor PnP (`{guid}`), si no es el del propio PC.
+    /// PnP container (`{guid}`), nếu không phải của chính PC.
     pub container: Option<String>,
     pub product: Option<String>,
 }
 
 impl HidInfo {
-    /// El número de interfaz USB (`MI_03` → 3), si lo tiene.
-    #[allow(dead_code)] // lo usa la sonda (`tools/hid_probe`)
+    /// Số interface USB (`MI_03` → 3), nếu có.
+    #[allow(dead_code)] // được dùng bởi probe (`tools/hid_probe`)
     pub fn interface(&self) -> Option<u8> {
         let i = self.instance_id.find("MI_")?;
         u8::from_str_radix(self.instance_id.get(i + 3..i + 5)?, 16).ok()
     }
 }
 
-/// Un uso de batería que declara el descriptor (página 0x06 uso 0x20, o la
-/// página 0x85).
+/// Một usage pin được khai báo trong descriptor (trang 0x06 usage 0x20, hoặc trang 0x85).
 #[derive(Clone, Copy, Debug)]
 pub struct BatteryCap {
     pub report_id: u8,
@@ -66,8 +63,8 @@ pub struct BatteryCap {
     pub logical_max: i32,
 }
 
-/// Todas las colecciones HID presentes. Las que no se dejan ni abrir sin
-/// derechos se saltan.
+/// Tất cả các HID collection hiện có. Các collection không mở được ngay cả khi
+/// không có quyền truy cập sẽ bị bỏ qua.
 pub fn enumerate() -> Vec<HidInfo> {
     let mut out = Vec::new();
     for path in interface_paths() {
@@ -81,18 +78,18 @@ pub fn enumerate() -> Vec<HidInfo> {
 fn interface_paths() -> Vec<Vec<u16>> {
     let guid = GUID_DEVINTERFACE_HID;
     let mut len = 0u32;
-    // SAFETY: los punteros son válidos durante la llamada.
+    // SAFETY: các con trỏ hợp lệ trong suốt lời gọi.
     let r = unsafe { CM_Get_Device_Interface_List_SizeW(&mut len, &guid, PCWSTR::null(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT) };
     if r != CR_SUCCESS || len < 2 {
         return Vec::new();
     }
     let mut buf = vec![0u16; len as usize];
-    // SAFETY: `buf` tiene el tamaño que acaba de dar la llamada anterior.
+    // SAFETY: `buf` có kích thước vừa nhận được từ lời gọi trước.
     let r = unsafe { CM_Get_Device_Interface_ListW(&guid, PCWSTR::null(), &mut buf, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) };
     if r != CR_SUCCESS {
         return Vec::new();
     }
-    // Lista de cadenas terminadas en 0, acabada en un 0 más.
+    // Danh sách chuỗi kết thúc bằng 0, kết thúc bằng thêm một số 0 nữa.
     buf.split(|c| *c == 0)
         .filter(|s| !s.is_empty())
         .map(|s| {
@@ -109,14 +106,14 @@ fn describe(path: Vec<u16>) -> Option<HidInfo> {
         Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32,
         ..Default::default()
     };
-    // SAFETY: `h` es un handle abierto y `attrs` vive durante la llamada.
+    // SAFETY: `h` là handle đã mở và `attrs` tồn tại trong suốt lời gọi.
     let ok = unsafe { HidD_GetAttributes(h, &mut attrs) }.as_bool();
     let caps = if ok { caps_of(h) } else { None };
     let product = if ok { product_of(h) } else { None };
-    // SAFETY: el handle es nuestro.
+    // SAFETY: handle thuộc quyền sở hữu của ta.
     let _ = unsafe { CloseHandle(h) };
     let (caps, pre) = caps?;
-    // SAFETY: lo pidió `caps_of` y no se usa más.
+    // SAFETY: được yêu cầu bởi `caps_of` và không còn dùng nữa.
     unsafe { HidD_FreePreparsedData(pre) };
     let instance_id = instance_id_of(&path).unwrap_or_default();
     let container = container_of(&instance_id);
@@ -138,7 +135,7 @@ fn describe(path: Vec<u16>) -> Option<HidInfo> {
 }
 
 fn open_raw(path: &[u16], access: u32) -> Option<HANDLE> {
-    // SAFETY: `path` termina en 0.
+    // SAFETY: `path` kết thúc bằng 0.
     unsafe {
         CreateFileW(
             PCWSTR(path.as_ptr()),
@@ -154,17 +151,17 @@ fn open_raw(path: &[u16], access: u32) -> Option<HANDLE> {
     .filter(|h| !h.is_invalid())
 }
 
-/// Las capacidades y los datos preparados (que hay que soltar).
+/// Các capability và dữ liệu preparsed (cần phải giải phóng).
 fn caps_of(h: HANDLE) -> Option<(HIDP_CAPS, PHIDP_PREPARSED_DATA)> {
     let mut pre = PHIDP_PREPARSED_DATA::default();
-    // SAFETY: `h` es un handle HID abierto.
+    // SAFETY: `h` là một HID handle đã mở.
     if !unsafe { HidD_GetPreparsedData(h, &mut pre) }.as_bool() {
         return None;
     }
     let mut caps = HIDP_CAPS::default();
-    // SAFETY: `pre` es válido hasta que se suelte.
+    // SAFETY: `pre` hợp lệ cho đến khi được giải phóng.
     if unsafe { HidP_GetCaps(pre, &mut caps) } != HIDP_STATUS_SUCCESS {
-        // SAFETY: lo acabamos de pedir.
+        // SAFETY: vừa mới cấp phát.
         unsafe { HidD_FreePreparsedData(pre) };
         return None;
     }
@@ -173,7 +170,7 @@ fn caps_of(h: HANDLE) -> Option<(HIDP_CAPS, PHIDP_PREPARSED_DATA)> {
 
 fn product_of(h: HANDLE) -> Option<String> {
     let mut buf = [0u16; 128];
-    // SAFETY: el tamaño va en bytes.
+    // SAFETY: kích thước tính theo byte.
     let ok = unsafe { HidD_GetProductString(h, buf.as_mut_ptr().cast(), std::mem::size_of_val(&buf) as u32) };
     if !ok.as_bool() {
         return None;
@@ -187,7 +184,7 @@ fn instance_id_of(path: &[u16]) -> Option<String> {
     let mut ty = DEVPROPTYPE::default();
     let mut buf = [0u16; 512];
     let mut size = std::mem::size_of_val(&buf) as u32;
-    // SAFETY: `path` termina en 0 y el búfer vive durante la llamada.
+    // SAFETY: `path` kết thúc bằng 0 và bộ đệm tồn tại trong suốt lời gọi.
     let r = unsafe {
         CM_Get_Device_Interface_PropertyW(
             PCWSTR(path.as_ptr()),
@@ -211,14 +208,14 @@ fn container_of(instance_id: &str) -> Option<String> {
     }
     let id: Vec<u16> = instance_id.encode_utf16().chain(Some(0)).collect();
     let mut devinst = 0u32;
-    // SAFETY: `id` termina en 0.
+    // SAFETY: `id` kết thúc bằng 0.
     if unsafe { CM_Locate_DevNodeW(&mut devinst, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) } != CR_SUCCESS {
         return None;
     }
     let mut ty = DEVPROPTYPE::default();
     let mut guid = GUID::zeroed();
     let mut size = std::mem::size_of::<GUID>() as u32;
-    // SAFETY: el búfer es un GUID de 16 bytes.
+    // SAFETY: bộ đệm là một GUID 16 byte.
     let r = unsafe {
         CM_Get_DevNode_PropertyW(
             devinst,
@@ -236,19 +233,19 @@ fn container_of(instance_id: &str) -> Option<String> {
     (s != ROOT_CONTAINER).then_some(s)
 }
 
-/// IOCTL de la clase HID (`hidclass.h`).
+/// IOCTL của lớp HID (`hidclass.h`).
 const IOCTL_HID_SET_FEATURE: u32 = 0x000B_0191;
 const IOCTL_HID_GET_FEATURE: u32 = 0x000B_0192;
 const IOCTL_HID_GET_INPUT_REPORT: u32 = 0x000B_01A2;
 
-/// Qué informes de batería se pueden pedir a una colección: a una de ratón o
-/// teclado (exclusivas de Windows) solo de característica (D138).
+/// Những report pin nào có thể yêu cầu từ một collection: với chuột hoặc
+/// bàn phím (độc quyền bởi Windows) chỉ cho phép feature report (D138).
 fn cap_allowed(page: u16, usage: u16, transport: Transport) -> bool {
     let exclusive = page == 0x01 && matches!(usage, 0x02 | 0x06);
     !exclusive || transport == Transport::Feature
 }
 
-/// Una colección abierta, con su evento para la E/S superpuesta.
+/// Một collection đang mở, kèm event cho overlapped I/O.
 pub struct HidHandle {
     h: HANDLE,
     event: HANDLE,
@@ -256,13 +253,12 @@ pub struct HidHandle {
     caps: HIDP_CAPS,
 }
 
-// SAFETY: los handles y los datos preparados se pueden usar desde otro hilo;
-// solo un hilo los usa a la vez.
+// SAFETY: các handle và dữ liệu preparsed có thể dùng từ thread khác;
+// mỗi thời điểm chỉ có một thread sử dụng chúng.
 unsafe impl Send for HidHandle {}
 
-/// Abre la colección compartida. Con `zero_access`, sin derechos (solo para
-/// pedir informes de característica). Una colección de ratón o teclado solo
-/// se abre así.
+/// Mở collection ở chế độ chia sẻ. Với `zero_access`, không cần quyền truy cập (chỉ để
+/// yêu cầu feature report). Collection chuột hoặc bàn phím chỉ mở theo cách này.
 pub fn open(info: &HidInfo, zero_access: bool) -> Option<HidHandle> {
     if !zero_access && info.collection.is_mouse_or_keyboard() {
         return None;
@@ -270,15 +266,15 @@ pub fn open(info: &HidInfo, zero_access: bool) -> Option<HidHandle> {
     let access = if zero_access { 0 } else { (GENERIC_READ | GENERIC_WRITE).0 };
     let h = open_raw(&info.path, access)?;
     let Some((caps, pre)) = caps_of(h) else {
-        // SAFETY: el handle es nuestro.
+        // SAFETY: handle thuộc quyền sở hữu của ta.
         let _ = unsafe { CloseHandle(h) };
         return None;
     };
-    // SAFETY: un evento sin nombre de reinicio manual.
+    // SAFETY: một event không tên reset thủ công.
     let event = match unsafe { CreateEventW(None, true, false, PCWSTR::null()) } {
         Ok(e) => e,
         Err(_) => {
-            // SAFETY: lo acabamos de abrir.
+            // SAFETY: vừa mới mở.
             unsafe {
                 HidD_FreePreparsedData(pre);
                 let _ = CloseHandle(h);
@@ -291,8 +287,8 @@ pub fn open(info: &HidInfo, zero_access: bool) -> Option<HidHandle> {
 
 impl Drop for HidHandle {
     fn drop(&mut self) {
-        // SAFETY: todo es nuestro; no queda E/S pendiente (se cancela y se
-        // espera en `wait`).
+        // SAFETY: mọi tài nguyên đều thuộc sở hữu của ta; không còn I/O treo (được hủy
+        // và chờ trong `wait`).
         unsafe {
             HidD_FreePreparsedData(self.pre);
             let _ = CloseHandle(self.event);
@@ -308,8 +304,8 @@ fn padded(bytes: &[u8], len: u16) -> Vec<u8> {
 }
 
 impl HidHandle {
-    /// Hace una consulta de la tabla y devuelve la respuesta que empieza por
-    /// su prefijo, o `None` si no llega a tiempo.
+    /// Thực hiện một truy vấn từ bảng và trả về phản hồi bắt đầu bằng
+    /// tiền tố của nó, hoặc `None` nếu quá hạn.
     pub fn query(&self, q: &Query, timeout_ms: u32) -> Option<Vec<u8>> {
         match q.transport {
             Transport::Feature => {
@@ -337,7 +333,7 @@ impl HidHandle {
         }
     }
 
-    /// Escribe un informe de salida (relleno hasta su longitud).
+    /// Ghi một output report (đệm 0 cho đủ độ dài).
     pub fn write_raw(&self, buf: &[u8], timeout_ms: u32) -> Option<()> {
         self.write(&padded(buf, self.caps.OutputReportByteLength), timeout_ms)
     }
@@ -347,12 +343,12 @@ impl HidHandle {
             hEvent: self.event,
             ..Default::default()
         };
-        // SAFETY: `buf` y `ov` viven hasta que la operación acaba (`wait`).
+        // SAFETY: `buf` và `ov` tồn tại cho đến khi thao tác kết thúc (`wait`).
         let started = unsafe { WriteFile(self.h, Some(buf), None, Some(&mut ov)) };
         self.wait(started, &ov, timeout_ms).map(|_| ())
     }
 
-    /// Lee un informe de entrada (el siguiente que llegue).
+    /// Đọc một input report (report tiếp theo gửi đến).
     pub fn read(&self, timeout_ms: u32) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; self.caps.InputReportByteLength as usize];
         if buf.is_empty() {
@@ -362,15 +358,15 @@ impl HidHandle {
             hEvent: self.event,
             ..Default::default()
         };
-        // SAFETY: `buf` y `ov` viven hasta que la operación acaba (`wait`).
+        // SAFETY: `buf` và `ov` tồn tại cho đến khi thao tác kết thúc (`wait`).
         let started = unsafe { ReadFile(self.h, Some(&mut buf), None, Some(&mut ov)) };
         let n = self.wait(started, &ov, timeout_ms)?;
         buf.truncate(n as usize);
         Some(buf)
     }
 
-    /// Espera la E/S superpuesta; al vencer el plazo la cancela y espera a
-    /// que de verdad acabe, para no dejar el búfer en uso.
+    /// Chờ overlapped I/O; khi hết hạn thì hủy và chờ thao tác thực sự kết thúc
+    /// để không để lại bộ đệm đang được sử dụng.
     fn wait(&self, started: windows::core::Result<()>, ov: &OVERLAPPED, timeout_ms: u32) -> Option<u32> {
         use windows::Win32::Foundation::ERROR_IO_PENDING;
         if let Err(e) = started {
@@ -379,11 +375,11 @@ impl HidHandle {
             }
         }
         let mut n = 0u32;
-        // SAFETY: `ov` es la estructura de la operación en curso.
+        // SAFETY: `ov` là struct của thao tác đang chạy.
         if unsafe { GetOverlappedResultEx(self.h, ov, &mut n, timeout_ms, false) }.is_ok() {
             return Some(n);
         }
-        // SAFETY: cancelar y esperar a que acabe sin plazo.
+        // SAFETY: hủy và chờ kết thúc không giới hạn thời gian.
         unsafe {
             let _ = CancelIoEx(self.h, Some(ov));
             let _ = GetOverlappedResultEx(self.h, ov, &mut n, u32::MAX, false);
@@ -391,7 +387,7 @@ impl HidHandle {
         None
     }
 
-    /// Los usos de batería que declara el descriptor.
+    /// Các usage pin được khai báo trong descriptor.
     pub fn battery_caps(&self) -> Vec<BatteryCap> {
         let mut out = Vec::new();
         for (ty, count, transport) in [
@@ -409,7 +405,7 @@ impl HidHandle {
         }
         let mut caps = vec![HIDP_VALUE_CAPS::default(); count as usize];
         let mut len = count;
-        // SAFETY: `caps` tiene `len` elementos.
+        // SAFETY: `caps` có `len` phần tử.
         if unsafe { HidP_GetValueCaps(ty, caps.as_mut_ptr(), &mut len, self.pre) } != HIDP_STATUS_SUCCESS {
             return Vec::new();
         }
@@ -418,13 +414,13 @@ impl HidHandle {
             .filter(|c| !c.IsRange.as_bool())
             .filter(|_| cap_allowed(self.caps.UsagePage, self.caps.Usage, transport))
             .filter_map(|c| {
-                // SAFETY: sin rango, la variante es `NotRange`.
+                // SAFETY: không có dải (range), biến thể là `NotRange`.
                 let usage = unsafe { c.Anonymous.NotRange.Usage };
                 let battery = (c.UsagePage == 0x06 && usage == 0x20) || (c.UsagePage == 0x85 && matches!(usage, 0x64 | 0x65));
                 battery.then_some(BatteryCap {
                     report_id: c.ReportID,
-                    // Con `Output` aquí se quiere decir "informe de entrada"
-                    // (se pide con `HidD_GetInputReport`).
+                    // Với `Output` ở đây nghĩa là "input report"
+                    // (được yêu cầu bằng `HidD_GetInputReport`).
                     transport,
                     usage_page: c.UsagePage,
                     usage,
@@ -436,7 +432,7 @@ impl HidHandle {
             .collect()
     }
 
-    /// Pide un informe (`Feature`: característica; `Output`: de entrada).
+    /// Yêu cầu một report (`Feature`: feature report; `Output`: input report).
     pub fn get_report(&self, id: u8, t: Transport) -> Option<Vec<u8>> {
         let len = match t {
             Transport::Feature => self.caps.FeatureReportByteLength,
@@ -455,10 +451,10 @@ impl HidHandle {
         Some(buf)
     }
 
-    /// Un `DeviceIoControl` de HID con E/S superpuesta y plazo (las
-    /// `HidD_*` de informes no tienen plazo y un dispositivo dormido las
-    /// deja colgadas). Para pedir, el búfer va de entrada y de salida, como
-    /// hace hidapi.
+    /// Một `DeviceIoControl` của HID với overlapped I/O và giới hạn thời gian (các hàm
+    /// `HidD_*` cho report không có timeout và thiết bị đang ngủ sẽ làm
+    /// chúng bị treo). Khi yêu cầu, bộ đệm vừa làm đầu vào vừa làm đầu ra, giống
+    /// cách hidapi thực hiện.
     fn ioctl(&self, code: u32, input: Option<&[u8]>, output: Option<&mut [u8]>, timeout_ms: u32) -> Option<u32> {
         let mut ov = OVERLAPPED {
             hEvent: self.event,
@@ -472,19 +468,19 @@ impl HidHandle {
             }
             _ => return None,
         };
-        // SAFETY: los búferes y `ov` viven hasta que la operación acaba (`wait`).
+        // SAFETY: các bộ đệm và `ov` tồn tại cho đến khi thao tác kết thúc (`wait`).
         let started = unsafe { DeviceIoControl(self.h, code, in_ptr, in_len, out_ptr, out_len, None, Some(&mut ov)) };
         self.wait(started, &ov, timeout_ms)
     }
 
-    /// El valor de un uso de batería dentro de un informe ya leído.
+    /// Giá trị của một usage pin bên trong một report đã đọc.
     pub fn usage_value(&self, cap: &BatteryCap, report: &[u8]) -> Option<i32> {
         let ty = match cap.transport {
             Transport::Feature => HidP_Feature,
             Transport::Output => HidP_Input,
         };
         let mut v = 0u32;
-        // SAFETY: `report` es el informe del mismo tipo y `pre` es válido.
+        // SAFETY: `report` là report cùng loại và `pre` hợp lệ.
         let r = unsafe { HidP_GetUsageValue(ty, cap.usage_page, cap.link_collection, cap.usage, &mut v, self.pre, report) };
         (r == HIDP_STATUS_SUCCESS).then_some(v as i32)
     }
@@ -498,7 +494,7 @@ mod tests {
         use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
         use windows::Win32::System::Threading::GetCurrentProcess;
         let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
-        // SAFETY: la estructura vive durante la llamada.
+        // SAFETY: struct tồn tại trong suốt lời gọi.
         unsafe {
             let _ = K32GetProcessMemoryInfo(
                 GetCurrentProcess(),
@@ -517,8 +513,8 @@ mod tests {
         assert!(cap_allowed(0xFF00, 0x01, Transport::Output));
     }
 
-    /// Enumerar muchas veces no hace crecer la memoria (lee el HID real, sin
-    /// escribir nada; ignorado en la suite: `cargo test -- --ignored`).
+    /// Liệt kê nhiều lần không làm tăng bộ nhớ (đọc HID thật, không
+    /// ghi gì; bị bỏ qua trong test suite: `cargo test -- --ignored`).
     #[test]
     #[ignore]
     fn enumerate_does_not_leak() {
@@ -528,6 +524,6 @@ mod tests {
             let _ = enumerate();
         }
         let grown = private_bytes().saturating_sub(before);
-        assert!(grown < 512 * 1024, "creció {grown} bytes en 300 enumeraciones");
+        assert!(grown < 512 * 1024, "tăng {grown} byte sau 300 lần liệt kê");
     }
 }

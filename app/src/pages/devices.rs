@@ -1,6 +1,6 @@
-//! La página Dispositivos (spec de dispositivos, 6.2): una fila por
-//! dispositivo con su icono, su nombre, su batería y si carga o desde cuándo
-//! no contesta. De menos a más batería.
+//! Trang Thiết bị (spec thiết bị, 6.2): mỗi hàng một thiết bị gồm biểu
+//! tượng, tên, pin và trạng thái đang sạc hoặc thời gian không phản hồi.
+//! Sắp xếp từ pin thấp đến cao.
 
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
@@ -22,15 +22,15 @@ const OFF: Text = Text::new(
 );
 const CHARGING: Text = Text::new("cargando", "charging", "đang sạc");
 
-/// Primera fila (y del centro), alto de fila y filas por columna.
+/// Hàng đầu tiên (tọa độ y tâm), chiều cao hàng và số hàng mỗi cột.
 const ROW_Y: f32 = 52.0;
 const ROW_H: f32 = 24.0;
 const ROWS: usize = 3;
-/// Márgenes de la página.
+/// Lề của trang.
 const LEFT: f32 = 30.0;
 const RIGHT: f32 = 22.0;
 
-/// "visto hace un momento", "visto hace 12 min" o "visto hace 2 h"
+/// "vừa mới thấy", "thấy 12 phút trước" hoặc "thấy 2 giờ trước"
 /// ("seen just now", "seen 12 min ago", "seen 2 h ago").
 pub fn ago_text(seen_s: f64, now_s: f64) -> String {
     let s = (now_s - seen_s).max(0.0);

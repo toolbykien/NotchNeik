@@ -1,17 +1,17 @@
-//! El Shelf: una bandeja de paso que guarda dónde están archivos y carpetas,
-//! como accesos directos (nunca copias ni textos; spec
-//! `2026-10-28-shelf-design.md`, D81). Aquí va todo lo que no toca Windows:
-//! qué cabe, el orden, los repetidos, la lectura tolerante de `data.json`,
-//! nombres, tamaños, la selección y qué sale al arrastrar fuera.
+//! Shelf: khay tạm lưu vị trí các tệp và thư mục
+//! dưới dạng lối tắt (không bao giờ sao chép tệp hay lưu văn bản; spec
+//! `2026-10-28-shelf-design.md`, D81). Phần này chứa mọi logic không chạm Windows:
+//! sức chứa, thứ tự, mục trùng, đọc chịu lỗi từ `data.json`,
+//! tên, kích thước, vùng chọn và dữ liệu kéo ra ngoài.
 
 use crate::datetime::LocalDateTime;
 use crate::todo::{lenient, lenient_list};
 use serde::{Deserialize, Serialize};
 
-/// Cuántas cosas caben en el Shelf (spec 6.2).
+/// Số mục tối đa trong Shelf (spec 6.2).
 pub const MAX_ITEMS: usize = 100;
-/// Cuándo se vuelve a mirar si un archivo sacado sigue en su ruta, en
-/// segundos desde el final del arrastre (spec 6.3).
+/// Thời điểm kiểm tra lại xem tệp đã kéo ra còn ở đường dẫn cũ không,
+/// tính bằng giây từ lúc kết thúc thao tác kéo (spec 6.3).
 pub const RECHECK_S: [f64; 4] = [1.0, 5.0, 20.0, 60.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +22,7 @@ pub enum ItemKind {
     Folder,
 }
 
-/// Una cosa del Shelf: la ruta de un archivo o una carpeta.
+/// Một mục trên Shelf: đường dẫn của tệp hoặc thư mục.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShelfItem {
     pub id: u64,
@@ -34,13 +34,13 @@ pub struct ShelfItem {
 }
 
 impl ShelfItem {
-    /// La misma ruta, sin distinguir mayúsculas.
+    /// Cùng đường dẫn, không phân biệt chữ hoa chữ thường.
     fn is(&self, key: &str) -> bool {
         self.path.to_lowercase() == key
     }
 }
 
-/// Lo guardado en `data.json` (`store.shelf`). La más nueva va primero.
+/// Dữ liệu lưu trong `data.json` (`store.shelf`). Mới nhất đứng trước.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shelf {
@@ -58,20 +58,20 @@ impl Default for Shelf {
     }
 }
 
-/// Qué pasa si se suelta lo que se arrastra (spec 6.2).
+/// Kết quả nếu thả nội dung đang kéo vào (spec 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropVerdict {
-    /// Cabe: tantas cosas.
+    /// Vừa: chứa từng này mục.
     Keep(usize),
-    /// No cabe entero: queda sitio para tantas.
+    /// Không đủ cho tất cả: chỉ còn chỗ cho từng này mục.
     Room(usize),
-    /// No queda sitio.
+    /// Hết chỗ.
     Full,
-    /// No trae ninguna ruta.
+    /// Không có đường dẫn nào.
     Nothing,
 }
 
-/// Lo que el trabajador sabe de una ruta.
+/// Thông tin luồng nền biết về một đường dẫn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathInfo {
     File(u64),
@@ -79,8 +79,8 @@ pub enum PathInfo {
     Missing,
 }
 
-/// Las rutas que entran, sin espacios en los extremos, sin vacías y sin
-/// repetidas dentro del propio arrastre (sin distinguir mayúsculas).
+/// Các đường dẫn đầu vào đã loại khoảng trắng hai đầu, bỏ chuỗi rỗng và
+/// bỏ trùng trong chính lần kéo đó (không phân biệt hoa thường).
 fn clean(paths: &[String]) -> Vec<&str> {
     let mut seen = std::collections::HashSet::new();
     paths
@@ -100,9 +100,9 @@ impl Shelf {
         self.items.iter().position(|i| i.is(&key))
     }
 
-    /// Qué pasa si se sueltan `paths`. Solo cuentan las rutas nuevas: las
-    /// que ya están solo pasan a la izquierda. Si no caben todas, no entra
-    /// ninguna (D81).
+    /// Kết quả nếu thả `paths`. Chỉ tính đường dẫn mới: mục
+    /// đã có sẵn chỉ được đưa sang bên trái. Nếu không đủ chỗ cho tất cả thì không
+    /// nhận mục nào (D81).
     pub fn verdict(&self, paths: &[String]) -> DropVerdict {
         let paths = clean(paths);
         if paths.is_empty() {
@@ -119,9 +119,9 @@ impl Shelf {
         }
     }
 
-    /// Guarda `paths` como archivos (el trabajador corrige las carpetas
-    /// después), con la primera a la izquierda. Devuelve cuántas son nuevas
-    /// (0 si no caben).
+    /// Lưu `paths` dưới dạng tệp (luồng nền sẽ sửa lại thành thư mục
+    /// sau), mục đầu tiên nằm bên trái. Trả về số mục mới
+    /// (0 nếu không đủ chỗ).
     pub fn add(&mut self, paths: &[String], now: LocalDateTime) -> usize {
         if !matches!(self.verdict(paths), DropVerdict::Keep(_)) {
             return 0;
@@ -166,8 +166,8 @@ impl Shelf {
         n
     }
 
-    /// Corrige si una ruta es carpeta, cuando el trabajador lo sabe (al meter
-    /// toda ruta entra como archivo, D81). Devuelve si cambió algo.
+    /// Cập nhật xem đường dẫn có phải thư mục không khi luồng nền xác định được (ban đầu
+    /// mọi đường dẫn đều vào dưới dạng tệp, D81). Trả về liệu có thay đổi gì không.
     pub fn set_folder(&mut self, id: u64, folder: bool) -> bool {
         let want = if folder { ItemKind::Folder } else { ItemKind::File };
         match self.items.iter_mut().find(|i| i.id == id) {
@@ -179,18 +179,18 @@ impl Shelf {
         }
     }
 
-    /// Quita del Shelf, y de `watch`, los archivos sacados que ya no están en
-    /// su ruta: el destino los movió (spec 6.3, D85).
+    /// Xóa khỏi Shelf và khỏi `watch` các tệp đã kéo ra mà không còn ở
+    /// đường dẫn cũ: đích đến đã di chuyển chúng (spec 6.3, D85).
     pub fn remove_moved(&mut self, watch: &mut Vec<u64>, missing: &[u64]) -> usize {
         let gone: Vec<u64> = watch.iter().copied().filter(|id| missing.contains(id)).collect();
         watch.retain(|id| !gone.contains(id));
         self.remove(&gone)
     }
 
-    /// Repara lo que un `data.json` viejo o editado a mano pueda traer: quita
-    /// los elementos sin ruta (también los textos de un borrador anterior) y
-    /// los repetidos (gana el primero, el más nuevo), se queda con 100 y
-    /// renumera los ids repetidos o a 0 (D81).
+    /// Sửa dữ liệu từ `data.json` cũ hoặc sửa thủ công: bỏ mục
+    /// không có đường dẫn (kể cả mục văn bản từ bản nháp trước) và
+    /// mục trùng (giữ mục đầu tiên tức mới nhất), giữ tối đa 100 mục và
+    /// đánh lại số các id trùng hoặc bằng 0 (D81).
     pub fn sanitize(&mut self) {
         let mut kept: Vec<ShelfItem> = Vec::new();
         for mut item in std::mem::take(&mut self.items) {
@@ -216,7 +216,7 @@ impl Shelf {
     }
 }
 
-/// Lo que dice la zona de soltar.
+/// Nhãn hiển thị trên vùng thả.
 pub fn drop_label(v: DropVerdict) -> Option<String> {
     Some(match v {
         DropVerdict::Keep(1) => crate::t!("Suelte para guardar 1 elemento", "Drop to keep 1 item", "Thả để lưu 1 mục").to_string(),
@@ -228,8 +228,8 @@ pub fn drop_label(v: DropVerdict) -> Option<String> {
     })
 }
 
-/// El último trozo de una ruta ("C:\a\b\informe.pdf" → "informe.pdf"); la
-/// raíz de una unidad se queda como está. Es el nombre de una tarjeta.
+/// Phần cuối của đường dẫn ("C:\a\b\informe.pdf" → "informe.pdf"); gốc
+/// ổ đĩa được giữ nguyên. Đây là tên hiển thị trên một thẻ.
 pub fn path_name(path: &str) -> String {
     let trimmed = path.trim_end_matches(['\\', '/']);
     if trimmed.is_empty() || trimmed.ends_with(':') {
@@ -241,9 +241,9 @@ pub fn path_name(path: &str) -> String {
     }
 }
 
-/// Tamaño de archivo como lo enseña la tarjeta: "512 B", "180 KB" (hacia
-/// arriba), "3,2 MB", "120 MB", "1,4 GB" (coma decimal en español, punto en
-/// inglés; D111, D147).
+/// Kích thước tệp hiển thị trên thẻ: "512 B", "180 KB" (làm tròn
+/// lên), "3,2 MB", "120 MB", "1,4 GB" (dấu phẩy thập phân ở tiếng Tây Ban Nha, dấu chấm ở
+/// tiếng Anh; D111, D147).
 pub fn fmt_size(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = KB * 1024;
@@ -264,19 +264,19 @@ pub fn fmt_size(bytes: u64) -> String {
     }
 }
 
-/// Las rutas que salen al arrastrar estas tarjetas, en su orden, sin las que
-/// faltan (spec 6.3, D85).
+/// Các đường dẫn xuất ra khi kéo các thẻ này, theo đúng thứ tự, bỏ qua các mục
+/// bị thiếu (spec 6.3, D85).
 pub fn drag_payload(items: &[&ShelfItem], missing: impl Fn(&str) -> bool) -> Vec<String> {
     items.iter().map(|i| i.path.clone()).filter(|p| !missing(p)).collect()
 }
 
-/// La selección de varias tarjetas (spec 6.4).
+/// Chọn nhiều thẻ (spec 6.4).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
-    /// En modo selección (un clic marca en vez de abrir).
+    /// Đang ở chế độ chọn (nhấp chuột để chọn thay vì mở).
     pub on: bool,
     ids: Vec<u64>,
-    /// La última marcada, desde donde Mayús+clic marca el tramo.
+    /// Mục được chọn gần nhất, làm mốc cho Shift+nhấp chọn theo dải.
     anchor: Option<u64>,
 }
 
@@ -292,7 +292,7 @@ impl Selection {
         self.anchor = Some(id);
     }
 
-    /// Marca el tramo de `order` entre la última marcada y `id`.
+    /// Chọn cả dải trong `order` giữa mục chọn gần nhất và `id`.
     pub fn extend_to(&mut self, id: u64, order: &[u64]) {
         let span = self
             .anchor
@@ -317,7 +317,7 @@ impl Selection {
         &self.ids
     }
 
-    /// Olvida las que ya no están en el Shelf.
+    /// Bỏ các id không còn trong Shelf.
     pub fn retain(&mut self, alive: &[u64]) {
         self.ids.retain(|i| alive.contains(i));
         if self.anchor.is_some_and(|a| !alive.contains(&a)) {
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn labels_follow_the_verdict() {
-        // Los textos, en `shelf_verdicts_in_spanish`.
+        // Văn bản cụ thể kiểm tra trong `shelf_verdicts_in_spanish`.
         assert_eq!(drop_label(DropVerdict::Nothing), None);
     }
 

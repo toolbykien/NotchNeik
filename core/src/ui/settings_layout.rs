@@ -1,28 +1,28 @@
-//! La disposición de la ventana de ajustes (spec de ajustes, 5.2; D107):
-//! la lista de secciones, las tarjetas con sus filas, el desplazamiento del
-//! panel, el orden del foco del teclado y el dibujo de los monitores.
+//! Bố cục cửa sổ cài đặt (spec cài đặt, 5.2; D107): danh sách các mục,
+//! các thẻ cùng các hàng bên trong, cuộn bảng điều khiển, thứ tự điều hướng
+//! focus bàn phím và vẽ sơ đồ các màn hình.
 
 use crate::geom::Rect;
 
-/// Columna izquierda, alto de fila (con línea secundaria), radio de las
-/// tarjetas y margen del panel (dp), como la Configuración de Rusty Files
-/// (D145): una tarjeta por ajuste, de 52 dp o de 66 dp con explicación.
+/// Cột bên trái, chiều cao hàng (có dòng phụ), bán kính bo thẻ và lề
+/// bảng (dp), giống Cài đặt của Rusty Files (D145): mỗi cài đặt một thẻ,
+/// cao 52 dp hoặc 66 dp nếu có giải thích.
 pub const SIDEBAR_W: f32 = 240.0;
 pub const ROW_H: f32 = 52.0;
 pub const ROW_H2: f32 = 66.0;
 pub const CARD_R: f32 = 12.0;
 pub const PAD: f32 = 28.0;
-/// Primera fila de la lista de secciones, alto y hueco de cada una.
+/// Hàng đầu tiên của danh sách mục, chiều cao và khoảng cách giữa mỗi mục.
 pub const SIDEBAR_TOP: f32 = 68.0;
 pub const SIDEBAR_ITEM_H: f32 = 35.0;
 pub const SIDEBAR_GAP: f32 = 3.0;
-/// Hueco entre las tarjetas de un mismo grupo y entre grupos, alto de una
-/// línea de nota bajo un grupo.
+/// Khoảng cách giữa các thẻ trong cùng nhóm và giữa các nhóm, chiều cao một
+/// dòng ghi chú bên dưới nhóm.
 pub const ROW_GAP: f32 = 6.0;
 pub const CARD_GAP: f32 = 22.0;
 pub const NOTE_LINE_H: f32 = 16.0;
 
-/// Las filas de la lista de secciones.
+/// Các hàng trong danh sách mục.
 pub fn sidebar_items(n: usize) -> Vec<Rect> {
     (0..n)
         .map(|i| {
@@ -42,16 +42,16 @@ pub enum RowKind {
     TwoLine,
 }
 
-/// Un grupo de tarjetas (una por fila) y las líneas de la nota de debajo.
+/// Một nhóm thẻ (mỗi hàng một thẻ) và số dòng ghi chú bên dưới.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardSpec {
     pub rows: Vec<RowKind>,
     pub footer_lines: u32,
 }
 
-/// Coloca las tarjetas una bajo otra en el panel de ancho `width` (el
-/// panel empieza en x = 0), a partir de `top`: devuelve la caja de cada
-/// fila, la caja de cada tarjeta y el alto total del contenido.
+/// Xếp các thẻ nối tiếp nhau theo chiều dọc trong bảng rộng `width` (bảng
+/// bắt đầu tại x = 0), từ vị trí `top`: trả về khung của từng hàng, khung của
+/// từng thẻ và tổng chiều cao nội dung.
 pub fn lay_out(cards: &[CardSpec], width: f32, top: f32) -> (Vec<Vec<Rect>>, Vec<Rect>, f32) {
     let w = (width - 2.0 * PAD).max(0.0);
     let mut y = top;
@@ -81,14 +81,14 @@ pub fn lay_out(cards: &[CardSpec], width: f32, top: f32) -> (Vec<Vec<Rect>>, Vec
     (rows, boxes, y + PAD)
 }
 
-/// El desplazamiento del panel, sin pasarse por arriba ni por abajo.
+/// Vị trí cuộn của bảng, không vượt quá giới hạn trên hoặc dưới.
 pub fn clamp_scroll(scroll: f32, content_h: f32, view_h: f32) -> f32 {
     scroll.clamp(0.0, (content_h - view_h).max(0.0))
 }
 
-/// El siguiente control con el foco del teclado (Tab, o Mayús+Tab si
-/// `back`). `None` es la lista de secciones: la vuelta pasa por ella, para
-/// que las flechas vuelvan a cambiar de sección.
+/// Điều khiển tiếp theo nhận focus bàn phím (Tab, hoặc Shift+Tab nếu `back`).
+/// `None` là danh sách mục: vòng lặp đi qua nó để các phím mũi tên có thể
+/// đổi mục lại.
 pub fn next_focus(current: Option<usize>, count: usize, back: bool) -> Option<usize> {
     if count == 0 {
         return None;
@@ -101,9 +101,9 @@ pub fn next_focus(current: Option<usize>, count: usize, back: bool) -> Option<us
     }
 }
 
-/// El valor siguiente de un contador (D107): sube o baja al múltiplo de
-/// `step` más cercano en esa dirección (1 → 5 → 10, no 1 → 6 → 11),
-/// dentro de `min` y `max`.
+/// Giá trị tiếp theo của bộ đếm (D107): tăng hoặc giảm đến bội số của `step`
+/// gần nhất theo hướng đó (1 → 5 → 10, không phải 1 → 6 → 11), nằm trong
+/// khoảng `min` và `max`.
 pub fn step_value(value: u32, up: bool, range: (u32, u32, u32)) -> u32 {
     let (min, max, step) = range;
     let step = step.max(1);
@@ -115,16 +115,15 @@ pub fn step_value(value: u32, up: bool, range: (u32, u32, u32)) -> u32 {
     next.clamp(min, max.max(min))
 }
 
-/// Los rangos de "From" y "Until" del agua (D108): cada uno se para antes
-/// del otro, así que nunca se cruzan ni se igualan.
+/// Khoảng giá trị của "From" và "Until" cho nhắc uống nước (D108): mỗi bên
+/// dừng trước bên kia nên không bao giờ giao nhau hay bằng nhau.
 pub fn water_hour_ranges(from: u8, to: u8) -> ((u32, u32), (u32, u32)) {
     let (from, to) = (from as u32, to as u32);
     ((0, to.saturating_sub(1)), ((from + 1).min(24), 24))
 }
 
-/// Los monitores (rectángulos en píxeles de pantalla: izquierda, arriba,
-/// derecha, abajo) dibujados dentro de `area`, con su forma y su posición
-/// relativa.
+/// Các màn hình (hình chữ nhật theo pixel màn hình: trái, trên, phải, dưới)
+/// được vẽ lọt trong `area`, giữ nguyên tỉ lệ hình dáng và vị trí tương đối.
 pub fn fit_monitors(rects: &[(i32, i32, i32, i32)], area: Rect) -> Vec<Rect> {
     if rects.is_empty() {
         return Vec::new();
@@ -135,7 +134,7 @@ pub fn fit_monitors(rects: &[(i32, i32, i32, i32)], area: Rect) -> Vec<Rect> {
     let bottom = rects.iter().map(|r| r.3).max().unwrap_or(0) as f32;
     let (bw, bh) = ((right - left).max(1.0), (bottom - top).max(1.0));
     let k = (area.w / bw).min(area.h / bh);
-    // Centrado dentro del área.
+    // Căn giữa bên trong vùng.
     let ox = area.x + (area.w - bw * k) / 2.0;
     let oy = area.y + (area.h - bh * k) / 2.0;
     rects
@@ -212,21 +211,21 @@ mod tests {
             },
         ];
         let (rows, _, _) = lay_out(&cards, 640.0, 80.0);
-        assert!((rows[0][1].y - (rows[0][0].bottom() + ROW_GAP)).abs() < 1e-4, "dentro del grupo");
-        assert!((rows[1][0].y - (rows[0][1].bottom() + CARD_GAP)).abs() < 1e-4, "entre grupos");
+        assert!((rows[0][1].y - (rows[0][0].bottom() + ROW_GAP)).abs() < 1e-4, "bên trong nhóm");
+        assert!((rows[1][0].y - (rows[0][1].bottom() + CARD_GAP)).abs() < 1e-4, "giữa các nhóm");
     }
 
     #[test]
     fn scroll_stays_in_range() {
         assert_eq!(clamp_scroll(-5.0, 900.0, 520.0), 0.0);
         assert_eq!(clamp_scroll(1000.0, 900.0, 520.0), 380.0);
-        assert_eq!(clamp_scroll(50.0, 300.0, 520.0), 0.0, "si cabe, no se desplaza");
+        assert_eq!(clamp_scroll(50.0, 300.0, 520.0), 0.0, "nếu vừa thì không cuộn");
     }
 
     #[test]
     fn focus_cycles_both_ways() {
         assert_eq!(next_focus(None, 4, false), Some(0));
-        assert_eq!(next_focus(Some(3), 4, false), None, "tras el último, la lista de secciones");
+        assert_eq!(next_focus(Some(3), 4, false), None, "sau mục cuối là danh sách mục");
         assert_eq!(next_focus(Some(0), 4, true), None);
         assert_eq!(next_focus(None, 4, true), Some(3));
         assert_eq!(next_focus(Some(1), 4, false), Some(2));
@@ -248,8 +247,8 @@ mod tests {
     #[test]
     fn water_hours_never_cross() {
         let ((fmin, fmax), (tmin, tmax)) = water_hour_ranges(21, 22);
-        assert_eq!((fmin, fmax), (0, 21), "From no llega a Until");
-        assert_eq!((tmin, tmax), (22, 24), "Until llega a las 24");
+        assert_eq!((fmin, fmax), (0, 21), "From không chạm tới Until");
+        assert_eq!((tmin, tmax), (22, 24), "Until đạt tới 24");
     }
 
     #[test]
@@ -258,8 +257,8 @@ mod tests {
         let area = Rect::new(10.0, 10.0, 400.0, 150.0);
         let r = fit_monitors(&mons, area);
         assert_eq!(r.len(), 2);
-        assert!(r[0].x < r[1].x, "el de la izquierda a la izquierda");
-        assert!((r[0].w / r[0].h - 16.0 / 9.0).abs() < 0.01, "sin deformar");
+        assert!(r[0].x < r[1].x, "màn hình bên trái nằm ở bên trái");
+        assert!((r[0].w / r[0].h - 16.0 / 9.0).abs() < 0.01, "không bị méo hình");
         assert!(r.iter().all(|m| m.x >= area.x - 1e-3
             && m.right() <= area.right() + 1e-3
             && m.y >= area.y - 1e-3

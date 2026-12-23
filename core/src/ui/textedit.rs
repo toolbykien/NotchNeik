@@ -1,8 +1,8 @@
-//! El campo de texto de una línea (spec del planificador, 6.6): el texto, el
-//! cursor y la selección, sin nada de pantalla. La app mide dónde cae cada
-//! carácter y dibuja; aquí se decide qué hace cada tecla y cada pulsación.
+//! Ô nhập văn bản một dòng (spec trình lập lịch, 6.6): văn bản, con trỏ và
+//! vùng chọn, hoàn toàn tách khỏi hiển thị. Ứng dụng đo vị trí từng ký tự và
+//! vẽ; ở đây quyết định từng phím và thao tác nhấn chuột làm gì.
 
-/// Hacia dónde se mueve el cursor.
+/// Hướng di chuyển con trỏ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     Left,
@@ -11,21 +11,21 @@ pub enum Motion {
     End,
 }
 
-/// El texto de un campo con su cursor y su selección (de `anchor` a `caret`).
+/// Văn bản của một ô nhập cùng con trỏ và vùng chọn (từ `anchor` đến `caret`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextEdit {
     chars: Vec<char>,
     caret: usize,
     anchor: usize,
     max_chars: usize,
-    /// Dónde puede ir el cursor (una entrada por frontera): fuera de un emoji
-    /// compuesto (D71). Sin ella, en cualquier frontera.
+    /// Các điểm dừng hợp lệ của con trỏ (một mục cho mỗi ranh giới): tránh rơi
+    /// vào giữa một emoji ghép (D71). Nếu `None`, mọi ranh giới đều hợp lệ.
     stops: Option<Vec<bool>>,
 }
 
 impl TextEdit {
-    /// Un campo con `text` (limpio y cortado a `max_chars`), el cursor al
-    /// final y sin selección.
+    /// Tạo ô nhập với `text` (đã làm sạch và cắt theo `max_chars`), con trỏ ở
+    /// cuối và không có vùng chọn.
     pub fn new(text: &str, max_chars: usize) -> Self {
         let mut e = Self {
             chars: Vec::new(),
@@ -50,19 +50,19 @@ impl TextEdit {
         self.chars.is_empty()
     }
 
-    /// Posición del cursor, en caracteres.
+    /// Vị trí con trỏ, tính theo số ký tự.
     pub fn caret(&self) -> usize {
         self.caret
     }
 
-    /// La selección (inicio, fin), o `None` si está vacía.
+    /// Vùng chọn (bắt đầu, kết thúc), hoặc `None` nếu rỗng.
     pub fn selection(&self) -> Option<(usize, usize)> {
         (self.anchor != self.caret).then(|| (self.anchor.min(self.caret), self.anchor.max(self.caret)))
     }
 
-    /// Dónde puede ir el cursor, una entrada por frontera (`cluster_starts`).
-    /// Una lista de otro largo se ignora; cualquier cambio de texto la quita
-    /// hasta el siguiente frame.
+    /// Các điểm dừng hợp lệ của con trỏ, một mục cho mỗi ranh giới (`cluster_starts`).
+    /// Danh sách khác độ dài sẽ bị bỏ qua; mọi thay đổi văn bản đều xóa nó cho
+    /// tới frame tiếp theo.
     pub fn set_stops(&mut self, starts: Vec<bool>) {
         self.stops = (starts.len() == self.chars.len() + 1).then_some(starts);
     }
@@ -71,18 +71,19 @@ impl TextEdit {
         self.stops.as_ref().is_none_or(|s| s.get(i).copied().unwrap_or(true))
     }
 
-    /// La frontera permitida anterior a `i` (0 si no hay).
+    /// Ranh giới hợp lệ liền trước `i` (0 nếu không có).
     fn prev_stop(&self, i: usize) -> usize {
         (0..i).rev().find(|j| self.allowed(*j)).unwrap_or(0)
     }
 
-    /// La frontera permitida siguiente a `i` (el final si no hay).
+    /// Ranh giới hợp lệ liền sau `i` (cuối chuỗi nếu không có).
     fn next_stop(&self, i: usize) -> usize {
         (i + 1..=self.chars.len()).find(|j| self.allowed(*j)).unwrap_or(self.chars.len())
     }
 
-    /// `i`, o si cae dentro de un clúster, su principio (el más cercano en x:
-    /// dentro de un clúster todas las fronteras tienen la x de su principio).
+    /// Trả về `i`, hoặc nếu rơi vào giữa một cụm thì trả về điểm đầu cụm đó
+    /// (điểm gần nhất theo trục x: bên trong một cụm, mọi ranh giới đều có cùng
+    /// tọa độ x với điểm đầu cụm).
     fn snap(&self, i: usize) -> usize {
         let i = i.min(self.chars.len());
         if self.allowed(i) {
@@ -92,7 +93,7 @@ impl TextEdit {
         }
     }
 
-    /// La página cambió el texto: cursor al final, sin selección.
+    /// Trang đã thay đổi văn bản: đưa con trỏ về cuối, bỏ vùng chọn.
     pub fn set_text(&mut self, s: &str) {
         self.chars = clean(s).chars().take(self.max_chars).collect();
         self.caret = self.chars.len();
@@ -100,8 +101,8 @@ impl TextEdit {
         self.stops = None;
     }
 
-    /// Escribe o pega `s` en lugar de la selección: lo limpia y mete lo que
-    /// quepa. Devuelve si cambió el texto.
+    /// Gõ hoặc dán `s` thay cho vùng chọn: làm sạch và chèn phần còn vừa chỗ.
+    /// Trả về việc văn bản có thay đổi hay không.
     pub fn insert(&mut self, s: &str) -> bool {
         let removed = self.remove_selection();
         let room = self.max_chars.saturating_sub(self.chars.len());
@@ -116,8 +117,7 @@ impl TextEdit {
         removed || n > 0
     }
 
-    /// Retroceso: la selección, o lo de antes del cursor (un emoji compuesto
-    /// entero).
+    /// Backspace: xóa vùng chọn, hoặc phần ngay trước con trỏ (trọn một emoji ghép).
     pub fn backspace(&mut self) -> bool {
         if self.remove_selection() {
             return true;
@@ -133,8 +133,7 @@ impl TextEdit {
         true
     }
 
-    /// Supr: la selección, o lo de después del cursor (un emoji compuesto
-    /// entero).
+    /// Delete: xóa vùng chọn, hoặc phần ngay sau con trỏ (trọn một emoji ghép).
     pub fn delete(&mut self) -> bool {
         if self.remove_selection() {
             return true;
@@ -148,9 +147,9 @@ impl TextEdit {
         true
     }
 
-    /// Mueve el cursor; con `extend` (Mayús) la selección crece desde el
-    /// ancla. Sin `extend` y con selección, Izquierda y Derecha la cierran
-    /// en su inicio o en su fin.
+    /// Di chuyển con trỏ; với `extend` (Shift) thì vùng chọn mở rộng từ điểm neo.
+    /// Khi không giữ `extend` mà đang có vùng chọn, Trái và Phải thu gọn vùng
+    /// chọn về đầu hoặc cuối vùng chọn.
     pub fn move_caret(&mut self, m: Motion, extend: bool) {
         let to = match (m, self.selection(), extend) {
             (Motion::Left, Some((a, _)), false) => a,
@@ -175,14 +174,13 @@ impl TextEdit {
         }
     }
 
-    /// Ctrl+X: quita la selección y la devuelve.
+    /// Ctrl+X: xóa vùng chọn và trả về nội dung đã cắt.
     pub fn cut(&mut self) -> Option<String> {
         let s = self.selected_text();
         self.remove_selection().then_some(s)
     }
 
-    /// Una pulsación del ratón en el carácter `idx`; con `extend` (Mayús)
-    /// la selección va desde el ancla.
+    /// Nhấn chuột tại ký tự `idx`; với `extend` (Shift) thì vùng chọn kéo dài từ điểm neo.
     pub fn place(&mut self, idx: usize, extend: bool) {
         self.caret = self.snap(idx);
         if !extend {
@@ -190,7 +188,7 @@ impl TextEdit {
         }
     }
 
-    /// Arrastrar con el botón pulsado: el cursor sigue al ratón, el ancla se queda.
+    /// Kéo chuột khi đang nhấn giữ: con trỏ đi theo chuột, điểm neo giữ nguyên.
     pub fn drag_to(&mut self, idx: usize) {
         self.caret = self.snap(idx);
     }
@@ -207,12 +205,11 @@ impl TextEdit {
     }
 }
 
-/// Dónde puede ir el cursor: en las fronteras de carácter que empiezan un
-/// grupo de DirectWrite (`clusters`, el largo de cada uno en UTF-16,
-/// `Canvas::text_clusters`), no dentro de un emoji compuesto (❤️, tonos de
-/// piel, ZWJ). Los grupos no dependen de la dirección del texto, así que en
-/// hebreo o árabe cada letra sigue siendo una parada (D71, D76). Si no cuadran
-/// con el texto, todas lo son.
+/// Các điểm dừng hợp lệ của con trỏ: tại các ranh giới ký tự bắt đầu một cụm
+/// của DirectWrite (`clusters`, độ dài từng cụm theo UTF-16, `Canvas::text_clusters`),
+/// không nằm bên trong emoji ghép (❤️, tông màu da, ZWJ). Các cụm không phụ thuộc
+/// chiều chữ, nên trong tiếng Do Thái hay Ả Rập mỗi chữ cái vẫn là một điểm dừng
+/// (D71, D76). Nếu không khớp với văn bản, mọi ranh giới đều hợp lệ.
 pub fn cluster_starts(text: &str, clusters: &[u16]) -> Vec<bool> {
     let bounds = utf16_boundaries(text);
     let all = vec![true; bounds.len()];
@@ -229,10 +226,9 @@ pub fn cluster_starts(text: &str, clusters: &[u16]) -> Vec<bool> {
     bounds.iter().map(|b| starts.binary_search(b).is_ok()).collect()
 }
 
-/// Lo que entra en un campo de una línea: los saltos de línea, los
-/// separadores de línea y de párrafo (U+2028, U+2029) y los tabuladores
-/// pasan a un espacio (`"\r\n"` a uno solo) y los demás caracteres de
-/// control se quitan.
+/// Chuẩn hóa chuỗi đưa vào ô một dòng: ký tự xuống dòng, dấu tách dòng và đoạn
+/// (U+2028, U+2029) và tab chuyển thành dấu cách (`"\r\n"` thành một dấu cách),
+/// các ký tự điều khiển khác bị loại bỏ.
 pub fn clean(s: &str) -> String {
     s.replace("\r\n", " ")
         .chars()
@@ -244,8 +240,8 @@ pub fn clean(s: &str) -> String {
         .collect()
 }
 
-/// El índice UTF-16 de cada frontera de carácter de `s` (uno más que
-/// caracteres): DirectWrite cuenta en UTF-16.
+/// Chỉ số UTF-16 của từng ranh giới ký tự trong `s` (nhiều hơn số ký tự 1
+/// phần tử): DirectWrite đếm theo UTF-16.
 pub fn utf16_boundaries(s: &str) -> Vec<u32> {
     let mut out = Vec::with_capacity(s.len() + 1);
     let mut at = 0u32;
@@ -257,7 +253,7 @@ pub fn utf16_boundaries(s: &str) -> Vec<u32> {
     out
 }
 
-/// La frontera de carácter más cercana a `x` (`stops`: la x de cada una).
+/// Ranh giới ký tự gần `x` nhất (`stops`: tọa độ x của từng ranh giới).
 pub fn index_at_x(stops: &[f32], x: f32) -> usize {
     let mut best = 0;
     for (i, s) in stops.iter().enumerate() {
@@ -268,12 +264,11 @@ pub fn index_at_x(stops: &[f32], x: f32) -> usize {
     best
 }
 
-/// Margen que se deja entre el cursor y el borde al desplazar el texto.
+/// Lề chừa giữa con trỏ và cạnh ô khi cuộn văn bản.
 pub const SCROLL_MARGIN: f32 = 8.0;
 
-/// El desplazamiento horizontal que deja el cursor (en `caret_x`) a la vista
-/// de un campo de `view_w` con un texto de `content_w`, cambiando lo menos
-/// posible desde `scroll`.
+/// Độ cuộn ngang giữ con trỏ (tại `caret_x`) nằm trong vùng hiển thị của ô
+/// rộng `view_w` với nội dung rộng `content_w`, thay đổi ít nhất có thể so với `scroll`.
 pub fn scroll_to_show(caret_x: f32, scroll: f32, view_w: f32, content_w: f32) -> f32 {
     let max = (content_w + SCROLL_MARGIN - view_w).max(0.0);
     let s = if caret_x - scroll > view_w - SCROLL_MARGIN {
@@ -407,9 +402,9 @@ mod tests {
     fn scroll_keeps_the_caret_in_view() {
         assert_eq!(scroll_to_show(50.0, 0.0, 100.0, 300.0), 0.0);
         assert_eq!(scroll_to_show(150.0, 0.0, 100.0, 300.0), 58.0);
-        // Dentro de la vista y lejos de los bordes: no se mueve.
+        // Nằm trong khung nhìn và xa hai mép: không dịch chuyển.
         assert_eq!(scroll_to_show(100.0, 58.0, 100.0, 300.0), 58.0);
-        // A 2 px del borde izquierdo: vuelve lo justo para dejar el margen.
+        // Cách mép trái 2 px: lùi vừa đủ để chừa lề.
         assert_eq!(scroll_to_show(60.0, 58.0, 100.0, 300.0), 52.0);
         assert_eq!(scroll_to_show(20.0, 58.0, 100.0, 300.0), 12.0);
         for caret in [0.0, 40.0, 80.0] {
@@ -419,8 +414,8 @@ mod tests {
 
     #[test]
     fn cursor_skips_the_inside_of_a_cluster() {
-        // "a" y "❤️" (corazón + selector de variante): la frontera 2 cae dentro
-        // del emoji: DirectWrite da dos grupos, de 1 y 2 unidades UTF-16.
+        // "a" và "❤️" (trái tim + bộ chọn biến thể): ranh giới 2 rơi vào giữa
+        // emoji: DirectWrite trả về hai cụm, độ dài 1 và 2 đơn vị UTF-16.
         let stops = cluster_starts("a\u{2764}\u{FE0F}", &[1, 2]);
         assert_eq!(stops, vec![true, true, false, true]);
         let mut e = TextEdit::new("a\u{2764}\u{FE0F}", 200);
@@ -447,7 +442,7 @@ mod tests {
 
     #[test]
     fn right_to_left_letters_are_one_stop_each() {
-        // En hebreo la x de las fronteras baja; cada letra es su propio grupo.
+        // Trong tiếng Do Thái, tọa độ x của ranh giới giảm dần; mỗi chữ cái là một cụm riêng.
         let text = "Call \u{05D0}\u{05DE}\u{05D0} now";
         assert_eq!(cluster_starts(text, &[1; 12]), vec![true; 13]);
         let mut e = TextEdit::new("\u{05E9}\u{05DC}\u{05D5}\u{05DD}", 200);
@@ -458,11 +453,11 @@ mod tests {
 
     #[test]
     fn clusters_count_utf16_units() {
-        // 😀 son dos unidades UTF-16 y un solo carácter: un grupo de 2.
+        // 😀 gồm hai đơn vị UTF-16 và chỉ một ký tự: một cụm độ dài 2.
         assert_eq!(cluster_starts("a\u{1F600}b", &[1, 2, 1]), vec![true; 4]);
-        // Una familia ZWJ (mujer, ZWJ, niña): 5 unidades, 3 caracteres, un grupo.
+        // Emoji gia đình ZWJ (phụ nữ, ZWJ, bé gái): 5 đơn vị, 3 ký tự, một cụm.
         assert_eq!(cluster_starts("\u{1F469}\u{200D}\u{1F467}", &[5]), vec![true, false, false, true]);
-        // Grupos que no cuadran con el texto (DirectWrite falló): todo vale.
+        // Các cụm không khớp với văn bản (DirectWrite lỗi): chấp nhận tất cả.
         assert_eq!(cluster_starts("ab", &[]), vec![true; 3]);
         assert_eq!(cluster_starts("ab", &[1, 5]), vec![true; 3]);
         assert_eq!(cluster_starts("", &[]), vec![true]);
@@ -477,7 +472,7 @@ mod tests {
         assert_eq!(e.caret(), 3);
         e.move_caret(Motion::Left, false);
         assert_eq!(e.caret(), 2);
-        // Una lista de fronteras de otro largo no vale.
+        // Danh sách ranh giới khác độ dài bị bỏ qua.
         e.set_stops(vec![true; 2]);
         e.move_caret(Motion::Left, false);
         assert_eq!(e.caret(), 1);

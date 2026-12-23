@@ -1,34 +1,34 @@
-//! La cola de avisos del notch cerrado (spec del planificador, 6.4; D75):
-//! sale uno a la vez, primero las tareas en el orden en que vencieron y
-//! después el recordatorio de agua (`water::ReminderQueue`, D53).
+//! Hàng đợi thông báo khi notch đóng (spec của trình lập lịch, 6.4; D75):
+//! mỗi lần chỉ hiện một thông báo, ưu tiên các tác vụ theo thứ tự đến hạn,
+//! sau đó mới đến lời nhắc uống nước (`water::ReminderQueue`, D53).
 
 use crate::water::ReminderQueue;
 use std::collections::VecDeque;
 
-/// Lo siguiente que el notch tiene que avisar, y si suena.
+/// Thông báo tiếp theo mà notch cần hiển thị và có phát âm thanh hay không.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alert {
     Task { id: u64, sound: bool },
     Water { sound: bool },
 }
 
-/// Los avisos de tareas que esperan (el notch está abierto u otro aviso se ve).
+/// Các thông báo tác vụ đang chờ (notch đang mở hoặc có thông báo khác đang hiện).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TaskAlerts {
     queue: VecDeque<(u64, bool)>,
 }
 
 impl TaskAlerts {
-    /// Venció el aviso de `id` y no puede salir ya: al final de la cola (una
-    /// vez).
+    /// Thông báo của `id` đã đến hạn nhưng chưa thể hiện: đưa vào cuối hàng đợi
+    /// (chỉ một lần).
     pub fn push(&mut self, id: u64, sound: bool) {
         if !self.queue.iter().any(|(q, _)| *q == id) {
             self.queue.push_back((id, sound));
         }
     }
 
-    /// El aviso de `id` se veía y lo tapó la apertura automática del
-    /// Pomodoro: vuelve el primero, ya sin sonar.
+    /// Thông báo của `id` đang hiển thị thì bị che do Pomodoro tự mở: đưa lại
+    /// lên đầu hàng đợi và không phát âm thanh nữa.
     pub fn requeue_front(&mut self, id: u64) {
         self.remove(id);
         self.queue.push_front((id, false));
@@ -43,9 +43,9 @@ impl TaskAlerts {
     }
 }
 
-/// El siguiente aviso, ahora que el notch está libre (cerrado y sin aviso a
-/// la vista): primero las tareas que sigan abiertas, después el agua si aún
-/// hace falta (`water_wanted`, D53).
+/// Thông báo tiếp theo, khi notch đã rảnh (đóng và không có thông báo nào
+/// đang hiển thị): trước hết là các tác vụ còn mở, sau đó là nhắc uống nước
+/// nếu vẫn cần (`water_wanted`, D53).
 pub fn next_alert(
     tasks: &mut TaskAlerts,
     water: &mut ReminderQueue,

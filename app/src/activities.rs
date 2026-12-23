@@ -1,6 +1,6 @@
-//! Lo que el notch muestra cerrado: el reloj, la batería y el ecualizador
-//! mientras suena música (y, en planes posteriores, la mascota, los peeks y
-//! los HUD).
+//! Những gì notch hiển thị khi đóng: đồng hồ, pin và bộ cân bằng âm thanh
+//! khi đang phát nhạc (và ở các phần tiếp theo, linh vật, thông báo nhanh và
+//! các HUD).
 
 use crate::commands::{Command, TodoCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -14,13 +14,13 @@ use notchneik_core::i18n::Text;
 use notchneik_core::todo::{fmt_time, Task};
 use notchneik_core::water::{fmt_liters, today_ml};
 
-// Textos del aviso "Es la hora" (en español, D111).
+// Các chuỗi của thông báo "Es la hora" (bằng tiếng Tây Ban Nha, D111).
 const TIMES_UP: Text = Text::new("Es la hora", "It's time", "Đến giờ");
 const SNOOZE: Text = Text::new("Posponer", "Snooze", "Báo lại");
 const DONE: Text = Text::new("Hecho", "Done", "Xong");
 
-/// Qué contenido lleva cada modo: dos modos con la misma clave comparten
-/// contenido (no hay fundido cruzado entre ellos).
+/// Nội dung mà mỗi chế độ hiển thị: hai chế độ có cùng khóa sẽ dùng chung
+/// nội dung (không có hiệu ứng chuyển mờ chéo giữa chúng).
 pub fn content_key(m: &Mode) -> u32 {
     match m {
         Mode::Rest => 1,
@@ -33,14 +33,14 @@ pub fn content_key(m: &Mode) -> u32 {
     }
 }
 
-/// Diámetro del anillo de batería (dp) y su grosor.
+/// Đường kính vòng pin (dp) và độ dày của nó.
 pub const RING_D: f32 = 15.0;
 const RING_W: f32 = 2.5;
-/// Por debajo de este porcentaje el anillo se pone rojo.
+/// Dưới mức phần trăm này vòng pin chuyển sang màu đỏ.
 const LOW_BATTERY: u8 = 20;
 
-/// El anillo de batería centrado en `c`: verde (rojo si queda poca), con
-/// el rayo dentro mientras carga. Nada en un PC sin batería.
+/// Vòng pin căn giữa tại `c`: màu xanh lá (đỏ nếu pin yếu), kèm tia sét bên
+/// trong khi đang sạc. Không vẽ gì trên PC không có pin.
 pub fn draw_battery_ring(ui: &mut Ui, p: &PowerState, c: Point) {
     let Some(pct) = p.percent.filter(|_| p.has_battery) else { return };
     let fill = if pct <= LOW_BATTERY && !p.charging {
@@ -54,15 +54,15 @@ pub fn draw_battery_ring(ui: &mut Ui, p: &PowerState, c: Point) {
     }
 }
 
-/// Barras del ecualizador, su anchura, su hueco y su altura máxima (dp).
+/// Các thanh của bộ cân bằng âm thanh, chiều rộng, khoảng cách và chiều cao tối đa (dp).
 const EQ_BARS: usize = 5;
 const EQ_BAR_W: f32 = 2.2;
 const EQ_GAP: f32 = 2.0;
 const EQ_H: f32 = 14.0;
 
-/// El ecualizador centrado en `c`: cinco barras blancas que bailan mientras
-/// suena música y descansan bajas en pausa. Mientras suena pide frames
-/// ambientales (a `equalizer::FPS`, ~8 fps, con el notch cerrado).
+/// Bộ cân bằng âm thanh căn giữa tại `c`: năm thanh trắng nhấp nhô khi nhạc
+/// đang phát và hạ thấp khi tạm dừng. Khi đang phát sẽ yêu cầu khung hình nền
+/// (ở tốc độ `equalizer::FPS`, ~8 fps, khi notch đóng).
 pub fn draw_equalizer(ui: &mut Ui, c: Point, playing: bool, now: f64) {
     let heights = equalizer::heights(now, playing, EQ_BARS);
     let total_w = EQ_BARS as f32 * EQ_BAR_W + (EQ_BARS - 1) as f32 * EQ_GAP;
@@ -77,14 +77,14 @@ pub fn draw_equalizer(ui: &mut Ui, c: Point, playing: bool, now: f64) {
     }
 }
 
-// Textos del recordatorio de agua (en español, D111).
+// Các chuỗi của lời nhắc uống nước (bằng tiếng Tây Ban Nha, D111).
 const WATER_TITLE: Text = Text::new("Hora de beber agua", "Time to drink some water", "Đến giờ uống nước");
 const DRINK: Text = Text::new("Beber", "Drink", "Uống");
 const OF: Text = Text::new("de", "of", "/");
 const TODAY: Text = Text::new("hoy", "today", "hôm nay");
 
-/// El recordatorio de agua (D52) sobre el cuerpo de 310×60 dp: gota, "Time
-/// for some water", lo bebido hoy frente al objetivo y Drink.
+/// Lời nhắc uống nước (D52) trên phần thân 310×60 dp: giọt nước,
+/// "Time to drink some water", lượng đã uống hôm nay so với mục tiêu và nút Drink.
 pub fn draw_water_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
     let badge_c = Point::new(body.x + 30.0, body.y + 30.0);
@@ -116,7 +116,7 @@ pub fn draw_water_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
 }
 
-// Textos de los avisos del sistema (en español, D111).
+// Các chuỗi của thông báo hệ thống (bằng tiếng Tây Ban Nha, D111).
 const CHARGING: Text = Text::new("Cargando", "Charging", "Đang sạc");
 const ON_BATTERY: Text = Text::new("Con batería", "On battery", "Dùng pin");
 const CONNECTED: Text = Text::new("Conectado", "Connected", "Đã kết nối");
@@ -126,7 +126,7 @@ const BACK_ONLINE: Text = Text::new("Conectado de nuevo", "Back online", "Đã c
 const ETHERNET: Text = Text::new("Ethernet", "Ethernet", "Ethernet");
 const LOW_BATTERY_TEXT: Text = Text::new("Batería baja", "Low battery", "Pin yếu");
 
-/// El icono de un tipo de dispositivo.
+/// Biểu tượng của một loại thiết bị.
 pub fn device_icon(kind: notchneik_core::devices::DeviceKind) -> Icon {
     use notchneik_core::devices::DeviceKind;
     match kind {
@@ -138,7 +138,7 @@ pub fn device_icon(kind: notchneik_core::devices::DeviceKind) -> Icon {
     }
 }
 
-/// Título y subtítulo de un aviso del sistema (spec de avisos y HUDs, 5.1).
+/// Tiêu đề và phụ đề của một thông báo hệ thống (đặc tả thông báo và HUD, mục 5.1).
 pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
     let pct = |p: &Option<u8>| p.map(notchneik_core::i18n::percent).unwrap_or_default();
     let (title, sub) = match kind {
@@ -156,8 +156,8 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
     (title, sub)
 }
 
-/// Un aviso del sistema (spec de avisos y HUDs, 5.1) sobre el cuerpo de
-/// 310×60: su icono, título y subtítulo, y la batería de los auriculares.
+/// Một thông báo hệ thống (đặc tả thông báo và HUD, mục 5.1) trên phần thân
+/// 310×60: biểu tượng, tiêu đề, phụ đề và mức pin của tai nghe.
 pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
     let icon_c = Point::new(body.x + 32.0, body.y + 30.0);
@@ -223,13 +223,13 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
     ui.c.text(&sub, at(56.0, 32.0, title_w, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
 }
 
-// Textos de los HUDs (en español, D111).
+// Các chuỗi của HUD (bằng tiếng Tây Ban Nha, D111).
 const MUTE: Text = Text::new("Silencio", "Mute", "Tắt tiếng");
 const CAPS_ON: Text = Text::new("Bloq Mayús activado", "Caps Lock on", "Đã bật Caps Lock");
 const CAPS_OFF: Text = Text::new("Bloq Mayús desactivado", "Caps Lock off", "Đã tắt Caps Lock");
 
-/// El texto principal de un HUD: el nivel, "Mute", Bloq Mayús o el nombre
-/// corto del idioma.
+/// Chuỗi chính của một HUD: mức độ, "Mute", Caps Lock hoặc tên viết tắt
+/// của ngôn ngữ.
 pub fn hud_value(k: &HudKind) -> String {
     match k {
         HudKind::Volume { muted: true, .. } => MUTE.to_string(),
@@ -240,8 +240,8 @@ pub fn hud_value(k: &HudKind) -> String {
     }
 }
 
-/// Un HUD compacto (spec de avisos y HUDs, 5.2) sobre el cuerpo de 220×36:
-/// icono, barra y número; Bloq Mayús e idioma, centrados.
+/// Một HUD nhỏ gọn (đặc tả thông báo và HUD, mục 5.2) trên phần thân 220×36:
+/// biểu tượng, thanh và con số; Caps Lock và ngôn ngữ được căn giữa.
 pub fn draw_hud(ui: &mut Ui, body: Rect, k: &HudKind) {
     let cy = body.y + body.h / 2.0;
     let value = hud_value(k);
@@ -302,7 +302,7 @@ pub fn draw_hud(ui: &mut Ui, body: Rect, k: &HudKind) {
     }
 }
 
-/// "Time's up · 09:30": la hora de la tarea, también tras un Snooze (D77).
+/// "Time's up · 09:30": giờ của tác vụ, kể cả sau khi báo lại Snooze (D77).
 pub fn times_up_label(task: &Task) -> String {
     match task.time {
         Some(m) => format!("{TIMES_UP} · {}", fmt_time(m)),
@@ -310,8 +310,8 @@ pub fn times_up_label(task: &Task) -> String {
     }
 }
 
-/// El aviso "Time's up" de una tarea (spec 6.4, D75), 310×60: el reloj del
-/// color de su lista, su título, "Time's up · 09:30", y Snooze y Done.
+/// Thông báo "Time's up" của một tác vụ (đặc tả 6.4, D75), 310×60: đồng hồ
+/// theo màu danh sách, tiêu đề, "Time's up · 09:30", cùng nút Snooze và Done.
 pub fn draw_task_peek(ui: &mut Ui, st: &mut AppState, body: Rect, id: u64) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
     let todo = &st.store.todo;
@@ -349,9 +349,9 @@ const ASK_SUB: Text = Text::new("Se cambia en Configuración", "Change it in Set
 const ASK_NO: Text = Text::new("No", "No", "Không");
 const ASK_YES: Text = Text::new("Sí", "Yes", "Có");
 
-/// La pregunta de arranque con Windows (D148), 310×60 como los demás avisos:
-/// el rayo, la pregunta y No y Sí. Nada se escribe en la clave Run hasta que
-/// el usuario pulsa Sí.
+/// Câu hỏi khởi động cùng Windows (D148), 310×60 như các thông báo khác:
+/// tia sét, câu hỏi và nút No / Yes. Không có gì được ghi vào khóa Run cho đến
+/// khi người dùng nhấn Yes.
 pub fn draw_autostart_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
     let badge_c = Point::new(body.x + 30.0, body.y + 30.0);
@@ -386,11 +386,11 @@ pub fn draw_autostart_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
 }
 
-/// Radio del disco giratorio (dp) y vueltas por segundo mientras suena.
+/// Bán kính đĩa xoay (dp) và số vòng mỗi giây khi đang phát nhạc.
 const DISC_R: f32 = 9.0;
 const DISC_TURNS_PER_S: f64 = 1.0 / 8.0;
 
-/// Dibuja un disco de vinilo negro giratorio centrado en `c` con radio `r`.
+/// Vẽ một đĩa than màu đen xoay tròn căn giữa tại `c` với bán kính `r`.
 pub fn draw_vinyl_disc(ui: &mut Ui, c: Point, r: f32, playing: bool, now: f64) {
     let turn = if playing {
         (now * DISC_TURNS_PER_S).rem_euclid(1.0) as f32
@@ -410,9 +410,9 @@ pub fn draw_vinyl_disc(ui: &mut Ui, c: Point, r: f32, playing: bool, now: f64) {
     ui.c.fill_circle(c, (r * 0.12).max(1.0), Color::hex(0x05070B));
 }
 
-/// Si la sesión trae una carátula real de canción. Cuando una web en el
-/// navegador no publica metadatos (sin artista ni álbum, o sin título),
-/// Chromium suele enviar el icono del propio navegador como miniatura.
+/// Kiểm tra xem phiên phát có ảnh bìa bài hát thật không. Khi một trang web
+/// trong trình duyệt không công bố siêu dữ liệu (không có nghệ sĩ hay album, hoặc
+/// không có tiêu đề), Chromium thường gửi biểu tượng của chính trình duyệt làm ảnh thu nhỏ.
 fn has_track_art(m: &crate::state::MediaSession) -> bool {
     if m.art.is_none() || m.untitled {
         return false;
@@ -423,7 +423,7 @@ fn has_track_art(m: &crate::state::MediaSession) -> bool {
     true
 }
 
-/// Dibuja la carátula circular girando o un disco de vinilo si no hay carátula.
+/// Vẽ ảnh bìa hình tròn đang xoay hoặc đĩa than nếu không có ảnh bìa.
 fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: f64) {
     let playing = m.is_playing();
     let turn = if playing {
@@ -450,8 +450,8 @@ fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: 
     }
 }
 
-/// El notch cerrado (sección 5.6): anillo de batería a x=20 (o disco giratorio
-/// cuando hay música / miniatura con vídeo), hora centrada y ecualizador a la derecha.
+/// Notch khi đóng (mục 5.6): vòng pin ở x=20 (hoặc đĩa xoay khi có nhạc /
+/// ảnh thu nhỏ với video), giờ căn giữa và bộ cân bằng âm thanh bên phải.
 pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
     if body.h < 16.0 {
         return;
@@ -470,7 +470,7 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
             None => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
         },
     }
-    // La hora (o la fecha y la hora, D126) entre la pila y el ecualizador.
+    // Giờ (hoặc ngày và giờ, D126) nằm giữa pin và bộ cân bằng âm thanh.
     let text = closed_label(st);
     let side = closed_side(st);
     let box_w = (body.w - 2.0 * side).max(0.0);
@@ -480,24 +480,24 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
     }
 }
 
-/// Lo que ocupan a cada lado del notch cerrado la pila y el ecualizador.
+/// Phần chiếm ở mỗi bên của notch khi đóng cho pin và bộ cân bằng âm thanh.
 pub const CLOSED_SIDE: f32 = 30.0;
-/// Lo mismo con la miniatura de un vídeo, y lo que mide ella.
+/// Tương tự khi có ảnh thu nhỏ của video, và kích thước của ảnh đó.
 pub const CLOSED_VIDEO_SIDE: f32 = 52.0;
 const CLOSED_THUMB: (f32, f32) = (35.5, 20.0);
-/// El ancho de siempre del notch cerrado.
+/// Chiều rộng mặc định của notch khi đóng.
 pub const CLOSED_W: f32 = 150.0;
 
-/// El vídeo cuya miniatura enseña el notch cerrado, si su ajuste la deja
-/// (D161). Entre un vídeo y el siguiente se
-/// guarda el sitio, para que el notch no encoja y crezca.
+/// Video có ảnh thu nhỏ hiển thị trên notch khi đóng, nếu cài đặt cho phép
+/// (D161). Giữa video này và video tiếp theo vẫn giữ nguyên chỗ trống, để notch
+/// không bị co vào rồi giãn ra.
 fn closed_video(st: &AppState) -> Option<&crate::state::MediaSession> {
     st.media
         .as_ref()
         .filter(|m| st.settings.video_thumb && m.is_video() && (m.art.is_some() || m.video_pending))
 }
 
-/// Lo que se reserva a cada lado del texto del notch cerrado.
+/// Khoảng chừa lại ở mỗi bên chữ trên notch khi đóng.
 pub fn closed_side(st: &AppState) -> f32 {
     if closed_video(st).is_some() {
         CLOSED_VIDEO_SIDE
@@ -506,7 +506,7 @@ pub fn closed_side(st: &AppState) -> f32 {
     }
 }
 
-/// El texto del notch cerrado: la hora o, con `clock_date`, la fecha y la hora.
+/// Văn bản của notch khi đóng: giờ hoặc, với `clock_date`, cả ngày và giờ.
 pub fn closed_label(st: &AppState) -> String {
     let time = winfmt::time_short(&st.local, st.settings.time_format);
     if st.settings.clock_date {
@@ -520,8 +520,8 @@ pub fn closed_style() -> TextStyle {
     TextStyle::headline().color(palette::TEXT).center().tabular()
 }
 
-/// El ancho del notch cerrado para un texto de `text_w` dp con `side` a cada
-/// lado: el de siempre o lo que haga falta para que quepa con su aire (D126).
+/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với `side` ở mỗi
+/// bên: giữ kích thước mặc định hoặc mở rộng đủ để vừa vặn thoáng đãng (D126).
 pub fn closed_width(text_w: f32, side: f32) -> f32 {
     let w = text_w.ceil() + 2.0 * side + 16.0;
     if w.is_finite() {
@@ -531,9 +531,9 @@ pub fn closed_width(text_w: f32, side: f32) -> f32 {
     }
 }
 
-/// La barra y la caja del valor del HUD de volumen o brillo, según lo
-/// que mide el valor: la caja crece con él ("Silencio") y la barra se
-/// acorta lo mismo, para que el HUD siga midiendo 220.
+/// Thanh và hộp giá trị của HUD âm lượng hoặc độ sáng, tùy theo độ rộng của
+/// giá trị: hộp giãn theo nó ("Silencio") và thanh ngắn lại tương ứng, để
+/// HUD luôn giữ tổng chiều rộng 220.
 fn hud_value_layout(value_w: f32) -> (f32, f32) {
     let value = value_w.ceil().max(40.0);
     (166.0 - value, value)
@@ -582,26 +582,26 @@ mod tests {
         play(r#"{"media":{"title":"Un vídeo","duration":100,"art":"wide"}}"#, &mut st);
         assert_eq!(closed_side(&st), CLOSED_VIDEO_SIDE);
         st.settings.equalizer = false;
-        assert_eq!(closed_side(&st), CLOSED_VIDEO_SIDE, "no depende del ecualizador");
+        assert_eq!(closed_side(&st), CLOSED_VIDEO_SIDE, "không phụ thuộc vào bộ cân bằng âm thanh");
         st.settings.video_thumb = false;
-        assert_eq!(closed_side(&st), CLOSED_SIDE, "apagada, la pila");
+        assert_eq!(closed_side(&st), CLOSED_SIDE, "khi tắt thì hiện pin");
         st.settings.video_thumb = true;
         play(r#"{"media":{"title":"Un vídeo","video":true}}"#, &mut st);
-        assert_eq!(closed_side(&st), CLOSED_SIDE, "sin miniatura, la pila");
+        assert_eq!(closed_side(&st), CLOSED_SIDE, "không có ảnh thu nhỏ thì hiện pin");
         play(r#"{"media":{"title":"Canción","art":"square"}}"#, &mut st);
-        assert_eq!(closed_side(&st), CLOSED_SIDE, "una canción, como siempre");
+        assert_eq!(closed_side(&st), CLOSED_SIDE, "một bài hát, như bình thường");
     }
 
     #[test]
     fn the_closed_notch_widens_only_for_a_long_text() {
-        assert_eq!(closed_width(38.0, CLOSED_SIDE), CLOSED_W, "la hora cabe en lo de siempre");
+        assert_eq!(closed_width(38.0, CLOSED_SIDE), CLOSED_W, "giờ vẫn vừa trong kích thước mặc định");
         assert_eq!(closed_width(180.0, CLOSED_SIDE), 180.0 + 2.0 * CLOSED_SIDE + 16.0);
         assert_eq!(closed_width(f32::NAN, CLOSED_SIDE), CLOSED_W);
     }
 
     #[test]
     fn a_long_value_shortens_the_bar() {
-        assert_eq!(hud_value_layout(20.0), (126.0, 40.0), "un número cabe como siempre");
+        assert_eq!(hud_value_layout(20.0), (126.0, 40.0), "một con số vừa vặn như bình thường");
         let (track, value) = hud_value_layout(46.0);
         assert!(value >= 46.0 && (track + value - 166.0).abs() < 1e-3, "{track} {value}");
     }

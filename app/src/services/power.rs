@@ -1,4 +1,4 @@
-//! Estado de batería y carga (`GetSystemPowerStatus`) y avisos de cambio.
+//! Trạng thái pin và sạc (`GetSystemPowerStatus`) cùng thông báo thay đổi.
 
 use crate::state::PowerState;
 use windows::Win32::Foundation::{HANDLE, HWND};
@@ -14,8 +14,8 @@ pub fn query() -> PowerState {
     from_status(s.BatteryFlag, s.BatteryLifePercent, s.ACLineStatus)
 }
 
-/// `BatteryFlag`: 128 = sin batería, 255 = desconocido, bit 8 = cargando.
-/// `ACLineStatus`: 1 = cargador enchufado (0 sin él, 255 desconocido).
+/// `BatteryFlag`: 128 = không có pin, 255 = không rõ, bit 8 = đang sạc.
+/// `ACLineStatus`: 1 = đang cắm sạc (0 = không cắm, 255 = không rõ).
 pub fn from_status(flag: u8, percent: u8, ac_line: u8) -> PowerState {
     let has_battery = flag != 128 && flag != 255 && percent <= 100;
     PowerState {
@@ -26,8 +26,8 @@ pub fn from_status(flag: u8, percent: u8, ac_line: u8) -> PowerState {
     }
 }
 
-/// Pide a Windows que envíe `WM_POWERBROADCAST` a `hwnd` cuando cambie la
-/// fuente de energía o el porcentaje de batería.
+/// Yêu cầu Windows gửi `WM_POWERBROADCAST` tới `hwnd` khi nguồn điện hoặc
+/// phần trăm pin thay đổi.
 pub fn register(hwnd: HWND) {
     unsafe {
         for guid in [&GUID_ACDC_POWER_SOURCE, &GUID_BATTERY_PERCENTAGE_REMAINING] {
@@ -44,16 +44,15 @@ mod tests {
 
     #[test]
     fn ac_line_is_the_charger_not_the_charge_bit() {
-        // Cargador puesto y batería llena: Windows apaga el bit de "cargando"
-        // (o lo enciende y apaga con un límite de carga al 80 %), pero el
-        // cargador sigue enchufado.
+        // Đã cắm sạc và pin đầy: Windows tắt bit "đang sạc" (hoặc bật/tắt
+        // theo giới hạn sạc 80 %), nhưng bộ sạc vẫn đang được cắm.
         let full = from_status(1, 100, 1);
         assert!(full.ac_online && !full.charging);
         let charging = from_status(1 | 8, 64, 1);
         assert!(charging.ac_online && charging.charging);
         let battery = from_status(1, 64, 0);
         assert!(!battery.ac_online && !battery.charging);
-        // ACLineStatus 255: desconocido, como sin cargador.
+        // ACLineStatus 255: không rõ, coi như không cắm sạc.
         assert!(!from_status(1, 64, 255).ac_online);
     }
 

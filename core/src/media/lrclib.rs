@@ -135,8 +135,8 @@ pub fn best_title_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Opti
 }
 
 fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery) -> Option<&'a LrclibRecord> {
-    // La consulta se normaliza una vez; la letra de cada candidato se lee
-    // solo si su título casa, y una sola vez (O44).
+    // Truy vấn chỉ chuẩn hóa một lần; lời bài hát của mỗi ứng viên chỉ đọc
+    // khi tên bài khớp, và chỉ đọc một lần (O44).
     let want = Wanted::new(q);
     records
         .filter_map(|r| {
@@ -161,10 +161,10 @@ pub fn match_score(q: &TrackQuery, title: &str, artist: &str, duration_s: Option
         .map(|s| s + if synced { SYNCED_BONUS } else { 0 })
 }
 
-/// Lo que suma tener letra sincronizada.
+/// Điểm cộng thêm khi có lời bài hát đồng bộ.
 const SYNCED_BONUS: i32 = 20;
 
-/// La consulta ya normalizada, para puntuar muchos candidatos.
+/// Truy vấn đã chuẩn hóa sẵn để chấm điểm nhiều ứng viên.
 struct Wanted<'q> {
     q: &'q TrackQuery,
     title: String,
@@ -180,7 +180,7 @@ impl<'q> Wanted<'q> {
         }
     }
 
-    /// [`match_score`] sin lo de la letra sincronizada.
+    /// [`match_score`] chưa cộng điểm lời bài hát đồng bộ.
     fn score(&self, title: &str, artist: &str, duration_s: Option<f64>) -> Option<i32> {
         let q = self.q;
         let (want_title, want_artist) = (self.title.as_str(), self.artist.as_str());
@@ -200,7 +200,7 @@ impl<'q> Wanted<'q> {
             if a == want_artist {
                 score += 30;
             } else if shares_artist(&q.artist, artist) {
-                // Uno de los artistas acreditados (D119).
+                // Một trong các nghệ sĩ được ghi nhận (D119).
                 score += 25;
             } else if !a.is_empty() && (a.contains(want_artist) || want_artist.contains(&a)) {
                 score += 15;
@@ -895,13 +895,13 @@ mod tests {
     fn primary_artist_split() {
         assert_eq!(primary_artist("A, B & C"), "A");
         assert_eq!(primary_artist("Solo"), "Solo");
-        // YouTube Music en español une a los artistas con "y" (D119).
+        // YouTube Music tiếng Tây Ban Nha nối các nghệ sĩ bằng "y" (D119).
         assert_eq!(primary_artist("Israel B y LOWLIGHT"), "Israel B");
         assert_eq!(primary_artist("WE$T DUBAI y John Pollon"), "WE$T DUBAI");
         assert_eq!(primary_artist("Lucho RK • La Pantera"), "Lucho RK");
         assert_eq!(primary_artist("Choclock feat. Abhir Hathi"), "Choclock");
         assert_eq!(primary_artist("Simon and Garfunkel"), "Simon");
-        // Una "y" dentro de un nombre no parte nada.
+        // Chữ "y" nằm trong tên riêng thì không tách.
         assert_eq!(primary_artist("Yung Beef"), "Yung Beef");
         assert_eq!(primary_artist("Rayden"), "Rayden");
     }
@@ -923,7 +923,7 @@ mod tests {
 
     #[test]
     fn a_shared_credit_counts_as_the_artist() {
-        // "Black Card" de "Unidad 0 y Cruzzi": LRCLIB la tiene como "Unidad 0".
+        // "Black Card" của "Unidad 0 y Cruzzi": LRCLIB lưu là "Unidad 0".
         let want = q("Black Card", "Unidad 0 y Cruzzi", "", 211);
         let shared = match_score(&want, "Black Card", "Unidad 0", Some(211.0), true).unwrap();
         let other = match_score(&want, "Black Card", "Otro Grupo", Some(211.0), true).unwrap();
@@ -937,7 +937,7 @@ mod tests {
             {"id":2,"trackName":"Aguilera","artistName":"Choclock feat. Abhir Hathi","albumName":"","duration":232,"instrumental":false,"plainLyrics":null,"syncedLyrics":"[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n[00:04.00]d\n[00:05.00]e\n[00:06.00]f"}
         ]"#;
         let recs = parse_search(json).unwrap();
-        // Mismo título y duración, pero otro artista: no vale.
+        // Cùng tên bài và thời lượng nhưng khác nghệ sĩ: không tính.
         assert!(best_title_match(&recs, &q("FRÍO", "WE$T DUBAI y John Pollon", "", 136)).is_none());
         let hit = best_title_match(&recs, &q("Aguilera", "Choclock y Abhir Hathi", "", 232)).unwrap();
         assert_eq!(hit.id, 2);

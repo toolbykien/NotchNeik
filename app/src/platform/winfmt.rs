@@ -1,5 +1,5 @@
-//! Hora y fecha con el formato del usuario de Windows (12/24 h, idioma,
-//! orden de día y mes), vía `GetTimeFormatEx` y `GetDateFormatEx`.
+//! Giờ và ngày theo định dạng của người dùng Windows (12/24 giờ, ngôn ngữ,
+//! thứ tự ngày và tháng), qua `GetTimeFormatEx` và `GetDateFormatEx`.
 
 use notchneik_core::datetime::LocalDateTime;
 use notchneik_core::i18n::{self, Lang};
@@ -11,18 +11,18 @@ use windows::Win32::Globalization::{
     LOCALE_SMONTHDAY, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
 };
 
-/// `LOCALE_NAME_USER_DEFAULT` es un puntero nulo: el locale del usuario.
+/// `LOCALE_NAME_USER_DEFAULT` là con trỏ null: locale của người dùng.
 const USER_LOCALE: PCWSTR = PCWSTR::null();
 
 thread_local! {
-    /// El idioma del locale del usuario de Windows (se lee una vez).
+    /// Ngôn ngữ trong locale của người dùng Windows (chỉ đọc một lần).
     static USER_LANG: std::cell::OnceCell<Lang> = const { std::cell::OnceCell::new() };
 }
 
-/// El locale con el que se formatean la hora y la fecha (D147): el del
-/// usuario si habla el idioma de la interfaz (conserva sus preferencias, como
-/// el orden de día y mes de su región); si no, uno de ese idioma, para que
-/// una interfaz en inglés no enseñe "martes, 3 de noviembre".
+/// Locale dùng để định dạng giờ và ngày (D147): dùng của người dùng nếu
+/// khớp với ngôn ngữ giao diện (giữ nguyên tùy chọn như thứ tự ngày tháng
+/// của vùng); nếu không thì dùng một locale của ngôn ngữ đó, để giao diện
+/// tiếng Anh không hiển thị "martes, 3 de noviembre".
 fn locale() -> PCWSTR {
     let ui = i18n::lang();
     let user = USER_LANG.with(|c| {
@@ -54,12 +54,12 @@ fn systemtime(t: &LocalDateTime) -> SYSTEMTIME {
 }
 
 fn utf16_to_string(buf: &[u16], len: i32) -> Option<String> {
-    // `len` cuenta el terminador nulo.
+    // `len` bao gồm ký tự kết thúc null.
     let n = len.max(0) as usize;
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n - 1]))
 }
 
-/// El minuto de `t`: la hora y la fecha formateadas solo cambian con él.
+/// Phút của `t`: giờ và ngày đã định dạng chỉ thay đổi theo nó.
 type MinuteKey = (i32, u8, u8, u8, u8, Lang);
 
 fn minute_key(t: &LocalDateTime) -> MinuteKey {
@@ -67,16 +67,16 @@ fn minute_key(t: &LocalDateTime) -> MinuteKey {
 }
 
 thread_local! {
-    /// Lo último que se formateó, por minuto (O14): la cabecera y el reloj del
-    /// notch cerrado lo piden en cada frame (8 por segundo con el ecualizador,
-    /// todo el día) y antes cada uno era una llamada a NLS. Un cambio de
-    /// formato en Windows se ve al minuto siguiente.
+    /// Giá trị định dạng gần nhất, theo từng phút (O14): phần đầu và đồng hồ
+    /// khi notch đóng yêu cầu nó ở mỗi khung hình (8 lần/giây khi chạy bộ cân
+    /// bằng âm thanh, suốt cả ngày) và trước đây mỗi lần đều gọi NLS. Đổi định
+    /// dạng trong Windows sẽ có hiệu lực ở phút tiếp theo.
     static TIME: std::cell::RefCell<Option<(MinuteKey, String)>> = const { std::cell::RefCell::new(None) };
     static DATE: std::cell::RefCell<Option<(MinuteKey, String)>> = const { std::cell::RefCell::new(None) };
     static DATE_LONG: std::cell::RefCell<Option<(MinuteKey, String)>> = const { std::cell::RefCell::new(None) };
-    /// El formato con el que se hizo lo que hay en `DATE_LONG`.
+    /// Định dạng đã dùng để tạo nội dung đang nằm trong `DATE_LONG`.
     static DATE_LONG_FMT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-    /// El formato con el que se hizo lo que hay en `TIME`.
+    /// Định dạng đã dùng để tạo nội dung đang nằm trong `TIME`.
     static TIME_FMT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
@@ -99,10 +99,10 @@ fn cached(
     })
 }
 
-/// La hora sin segundos: como diga Windows ("18:55" o "6:55 PM") o en 24 o
-/// 12 horas, con las palabras de AM y PM del idioma de Windows (D128).
+/// Giờ không có giây: theo cài đặt Windows ("18:55" hoặc "6:55 PM") hoặc
+/// theo 24 hay 12 giờ, với chữ AM/PM theo ngôn ngữ Windows (D128).
 pub fn time_short(t: &LocalDateTime, f: TimeFormat) -> String {
-    // La caché es por minuto; con otro formato, otro texto.
+    // Bộ nhớ đệm theo từng phút; đổi định dạng thì đổi chuỗi.
     let key_fmt = f as u8;
     TIME_FMT.with(|last| {
         if last.get() != key_fmt {
@@ -113,14 +113,14 @@ pub fn time_short(t: &LocalDateTime, f: TimeFormat) -> String {
     cached(&TIME, t, |t| format_time(t, f))
 }
 
-/// "27/10/2026" o "10/27/2026", según Windows.
+/// "27/10/2026" hoặc "10/27/2026", tùy theo Windows.
 pub fn date_short(t: &LocalDateTime) -> String {
     cached(&DATE, t, format_date)
 }
 
-/// La fecha del notch cerrado (D126, D128), con las palabras del idioma de
-/// Windows: "martes, 3 de noviembre", "mar 3 nov.", "3 de noviembre" o la
-/// fecha corta de Windows.
+/// Ngày hiển thị khi notch đóng (D126, D128), dùng chữ theo ngôn ngữ
+/// Windows: "martes, 3 de noviembre", "mar 3 nov.", "3 de noviembre" hoặc
+/// ngày ngắn của Windows.
 pub fn date_long(t: &LocalDateTime, f: DateFormat) -> String {
     let key_fmt = f as u8;
     DATE_LONG_FMT.with(|last| {
@@ -148,7 +148,7 @@ fn format_date_long(t: &LocalDateTime, f: DateFormat) -> String {
         };
         utf16_to_string(&buf, n)
     };
-    // El patrón de mes y día del idioma ("d' de 'MMMM", "MMMM d").
+    // Mẫu tháng và ngày của ngôn ngữ ("d' de 'MMMM", "MMMM d").
     let month_day = || {
         let mut pattern = [0u16; 80];
         let n = unsafe { GetLocaleInfoEx(locale(), LOCALE_SMONTHDAY, Some(&mut pattern)) };
@@ -180,7 +180,7 @@ fn format_time(t: &LocalDateTime, f: TimeFormat) -> String {
         TimeFormat::H24 => plain(windows::core::w!("HH':'mm")).unwrap_or_else(fallback),
         TimeFormat::H12 => {
             let hm = plain(windows::core::w!("h':'mm")).unwrap_or_else(fallback);
-            // Hay regiones sin palabras de AM y PM: entonces, las nuestras.
+            // Có vùng không có chữ cho AM và PM: khi đó dùng bản dịch của chúng ta.
             let tt = plain(windows::core::w!("tt")).filter(|s| !s.trim().is_empty());
             let tt = tt.unwrap_or_else(|| {
                 if t.hour < 12 {
@@ -227,7 +227,7 @@ mod tests {
         };
         let s = date_long(&t, DateFormat::Full);
         assert!(s.contains('3') && s.contains(", "), "{s}");
-        assert!(!s.contains("2026"), "sin año: {s}");
+        assert!(!s.contains("2026"), "không có năm: {s}");
         let short = date_long(&t, DateFormat::Short);
         assert!(short.contains('3') && short.len() < s.len(), "{short}");
         let day_month = date_long(&t, DateFormat::DayMonth);
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(
             date_long(&t, DateFormat::Full),
             s,
-            "cambiar de formato no deja el anterior en la caché"
+            "đổi định dạng không để lại giá trị cũ trong bộ nhớ đệm"
         );
     }
 
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(
             time_short(&t, TimeFormat::H24),
             "18:55",
-            "cambiar de formato no deja el anterior en la caché"
+            "đổi định dạng không để lại giá trị cũ trong bộ nhớ đệm"
         );
     }
 

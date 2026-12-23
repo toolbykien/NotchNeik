@@ -27,8 +27,8 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             "Dữ liệu duy nhất NotchNeik gửi qua Internet: tên bài hát, nghệ sĩ, album và thời lượng tới LRCLIB."
         ),
     );
-    // Sin la página ni el ecualizador nadie mira lo que suena: la miniatura no
-    // podría salir, y su fila tampoco (D161).
+    // Khi không có cả trang lẫn bộ cân bằng âm thanh thì không ai xem thứ đang phát: ảnh thu nhỏ
+    // không thể hiện ra, nên hàng của nó cũng ẩn (D161).
     let thumb = s.pages.music || s.equalizer;
     let rows = p.card(ui, ctl, &[RowKind::Plain; 2][..if thumb { 2 } else { 1 }]);
     switch_row(
@@ -64,7 +64,7 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
 }
 
 pub(super) fn pomodoro(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    // El preajuste rellena todo; tocar cualquier valor lo deja en
+    // Cấu hình mẫu điền toàn bộ giá trị; chạm vào bất kỳ giá trị nào sẽ chuyển sang
     // "Personalizado" (D126).
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     let pm = &mut s.pomodoro;
@@ -90,7 +90,7 @@ pub(super) fn pomodoro(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settin
         }
     }
 
-    // Los nombres de las fases; vacíos, los de siempre.
+    // Tên các pha; nếu để trống sẽ dùng tên mặc định.
     let rows = p.card(ui, ctl, &[RowKind::Plain; 3]);
     let look = field_look(ctl);
     for (r, key, title, buf, phase) in [
@@ -225,7 +225,7 @@ pub(super) fn pomodoro(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settin
     );
 }
 
-/// Los colores de un campo de texto en Ajustes, con su tema (D126).
+/// Màu sắc của ô nhập văn bản trong Cài đặt theo chủ đề hiện tại (D126).
 pub(super) fn water(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let rows = p.card(ui, ctl, &[RowKind::Plain; 2]);
     let w = &mut s.water;
@@ -262,7 +262,7 @@ pub(super) fn water(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         None,
         &mut w.reminders,
     );
-    // Cada hora se para antes de la otra: nunca se cruzan (D108).
+    // Mỗi mốc giờ dừng trước mốc kia: không bao giờ giao nhau (D108).
     let (from_range, to_range) = water_hour_ranges(w.from_hour, w.to_hour);
     let mut from = w.from_hour as u32;
     let l = format!("{from}:00");

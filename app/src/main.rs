@@ -1,10 +1,10 @@
 //! NotchNeik: Thanh notch sống động cho Windows 10/11.
 //!
-//! Arquitectura (docs/superpowers/specs/2026-10-27-notch-app-design.md):
-//! - Un hilo de UI posee una ventana por capas siempre encima, el renderer
-//!   Direct2D y el estado. Solo se dibuja mientras algo se mueve.
-//! - Los servicios (medios, energía, Bluetooth…) corren en sus propios hilos
-//!   y hablan con la UI a través de [`events::EventSink`].
+//! Kiến trúc (docs/superpowers/specs/2026-10-27-notch-app-design.md):
+//! - Một luồng UI sở hữu cửa sổ phân lớp luôn nổi trên cùng, trình kết xuất
+//!   Direct2D và trạng thái. Chỉ vẽ khi có thứ gì đó đang chuyển động.
+//! - Các dịch vụ (đa phương tiện, nguồn điện, Bluetooth…) chạy trên luồng riêng
+//!   và giao tiếp với UI thông qua [`events::EventSink`].
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[macro_use]
@@ -40,7 +40,7 @@ fn main() {
 }
 
 fn entry() -> i32 {
-    // Antes del log: las carpetas de Notchi o StaBar pasan a ser las de NotchNeik (D115).
+    // Trước khi khởi tạo log: các thư mục của Notchi hoặc StaBar được đổi thành NotchNeik (D115).
     let moved = paths::migrate_from_legacy();
     plog::init(paths::log_path());
     for m in &moved {
@@ -56,17 +56,17 @@ fn entry() -> i32 {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    // Antes de que Rusty Files borre la carpeta (D151).
+    // Trước khi Rusty Files xóa thư mục (D151).
     if notchneik_core::addon::Remote::from_args(&args) == notchneik_core::addon::Remote::Uninstall {
         return addon::uninstall();
     }
-    // El lanzador de Rusty Files solo lanza la versión instalada (D141).
+    // Trình khởi chạy của Rusty Files chỉ khởi chạy phiên bản đã cài đặt (D141).
     if let Some(code) = addon::delegate_if_launcher(&args) {
         return code;
     }
-    // Instancia única: el mutex vive mientras el proceso. Si ya hay una, se
-    // le manda la orden de los argumentos (Abrir abre Ajustes; una versión
-    // más nueva la releva; D141).
+    // Thể hiện duy nhất: mutex tồn tại suốt vòng đời tiến trình. Nếu đã có một
+    // bản đang chạy, gửi lệnh từ tham số cho nó (Open sẽ mở Cài đặt; phiên
+    // bản mới hơn sẽ thay thế bản cũ; D141).
     let mutex = unsafe { CreateMutexW(None, true, w!("Local\\NotchNeik.Island")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         let remote = notchneik_core::addon::Remote::from_args(&args);

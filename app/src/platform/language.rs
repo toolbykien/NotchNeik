@@ -1,16 +1,17 @@
-//! Qué idioma habla la interfaz (D147): el elegido en Configuración o, con
-//! "Sistema", el de Rusty Files si fija uno y si no el de Windows. Se decide
-//! al arrancar y cada vez que cambia la elección; nada lo vigila mientras.
+//! Ngôn ngữ mà giao diện sử dụng (D147): ngôn ngữ đã chọn trong Cài đặt hoặc,
+//! với "Hệ thống", dùng ngôn ngữ của Rusty Files nếu có chỉ định và nếu không
+//! thì dùng ngôn ngữ của Windows. Được quyết định lúc khởi động và mỗi khi
+//! lựa chọn thay đổi; không có gì theo dõi liên tục trong lúc chạy.
 
 use notchneik_core::i18n::{self, Lang};
 use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
-/// El idioma que daría "Sistema", para enseñarlo en la lista ("Sistema
-/// (Español)"). 0: español, 1: inglés, 2: vietnamita.
+/// Ngôn ngữ mà "Hệ thống" sẽ chọn, để hiển thị trong danh sách ("Hệ thống
+/// (Tiếng Tây Ban Nha)"). 0: tiếng Tây Ban Nha, 1: tiếng Anh, 2: tiếng Việt.
 static SYSTEM: AtomicU8 = AtomicU8::new(0);
 
-/// El idioma de la interfaz de Windows.
+/// Ngôn ngữ giao diện của Windows.
 fn windows_lang() -> Lang {
     let mut buf = [0u16; 85];
     let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut buf), 0) };
@@ -20,13 +21,13 @@ fn windows_lang() -> Lang {
     Lang::from_tag(&String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
-/// El idioma fijo de Rusty Files, si está instalado y tiene uno: el de su
-/// `settings.toml` o el `--lang` con que abrió NotchNeik (D149).
+/// Ngôn ngữ cố định của Rusty Files, nếu đã cài và có đặt: lấy từ
+/// `settings.toml` của nó hoặc từ `--lang` lúc mở NotchNeik (D149).
 fn rusty_files_lang() -> Option<Lang> {
     crate::addon::rusty_files_setting("language").map(|code| Lang::from_tag(&code))
 }
 
-/// El idioma que daría "Sistema" ahora.
+/// Ngôn ngữ mà "Hệ thống" sẽ chọn vào lúc này.
 pub fn system() -> Lang {
     match SYSTEM.load(Ordering::Relaxed) {
         1 => Lang::En,
@@ -35,7 +36,7 @@ pub fn system() -> Lang {
     }
 }
 
-/// Decide el idioma con estos ajustes y lo pone en toda la app.
+/// Quyết định ngôn ngữ theo các thiết lập này và áp dụng cho toàn bộ app.
 pub fn apply(chosen: bool, lang: Lang) -> Lang {
     let rf = rusty_files_lang();
     let win = windows_lang();

@@ -1,16 +1,16 @@
-//! El idioma de la interfaz: español, inglés o vietnamita (D147, spec
-//! `superpowers/specs/2026-12-21-ingles-y-espanol-design.md`).
+//! Ngôn ngữ giao diện: tiếng Tây Ban Nha, tiếng Anh hoặc tiếng Việt (D147,
+//! spec `superpowers/specs/2026-12-21-ingles-y-espanol-design.md`).
 //!
-//! Cada texto lleva sus tres versiones donde se usa, con [`t!`] o [`tf!`]:
-//! el compilador no deja escribir una sin las otras. El idioma activo es uno
-//! para todo el proceso; los tests lo cambian solo en su hilo con
-//! [`scoped`], porque corren en paralelo.
+//! Mỗi văn bản đều mang đủ ba phiên bản ngay tại nơi dùng, với [`t!`] hoặc
+//! [`tf!`]: trình biên dịch không cho phép viết một bản mà thiếu các bản
+//! khác. Ngôn ngữ đang dùng là chung cho toàn tiến trình; các bài test chỉ
+//! đổi trong luồng riêng bằng [`scoped`], vì chúng chạy song song.
 
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// Los idiomas de la interfaz. En `settings.json` se llama `language`.
+/// Các ngôn ngữ giao diện. Trong `settings.json` có tên là `language`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Lang {
     #[default]
@@ -20,7 +20,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// El nombre del idioma en su propio idioma, para la lista de Configuración.
+    /// Tên của ngôn ngữ bằng chính ngôn ngữ đó, dùng cho danh sách ở Cài đặt.
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
@@ -29,9 +29,9 @@ impl Lang {
         }
     }
 
-    /// El idioma de una etiqueta BCP 47 o de un código de Rusty Files
-    /// (`"es-ES"`, `"vi-VN"`, `"en-US"`, `"de-DE"`): español si es cualquier
-    /// variante de español; vietnamita si es vietnamita; inglés si no.
+    /// Ngôn ngữ từ một thẻ BCP 47 hoặc mã của Rusty Files (`"es-ES"`,
+    /// `"vi-VN"`, `"en-US"`, `"de-DE"`): tiếng Tây Ban Nha cho mọi biến thể
+    /// tiếng Tây Ban Nha; tiếng Việt nếu là tiếng Việt; còn lại là tiếng Anh.
     pub fn from_tag(tag: &str) -> Lang {
         let primary = tag.trim().split(['-', '_']).next().unwrap_or("");
         if primary.eq_ignore_ascii_case("es") {
@@ -43,7 +43,7 @@ impl Lang {
         }
     }
 
-    /// El formato de texto de DirectWrite.
+    /// Định dạng văn bản của DirectWrite.
     pub fn locale(self) -> &'static str {
         match self {
             Lang::En => "en-us",
@@ -57,16 +57,15 @@ const ES: u8 = 0;
 const EN: u8 = 1;
 const VI: u8 = 2;
 
-/// El idioma de todo el proceso. De serie, español: es el que tenían los
-/// textos antes de D147 y el que esperan los tests que ya había.
+/// ngữ ban đầu của các chuỗi trước D147 và là ngôn ngữ mà các test cũ mong đợi.
 static ACTIVE: AtomicU8 = AtomicU8::new(ES);
 
 thread_local! {
-    /// El de un hilo en concreto, solo para los tests ([`scoped`]).
+    /// Ghi đè cho riêng một luồng, chỉ dùng trong các bài test ([`scoped`]).
     static OVERRIDE: Cell<Option<Lang>> = const { Cell::new(None) };
 }
 
-/// El idioma activo.
+/// Ngôn ngữ đang kích hoạt.
 pub fn lang() -> Lang {
     OVERRIDE.with(Cell::get).unwrap_or_else(|| match ACTIVE.load(Ordering::Relaxed) {
         EN => Lang::En,
@@ -75,12 +74,12 @@ pub fn lang() -> Lang {
     })
 }
 
-/// Si el idioma activo es el inglés (lo usan las macros y utilidades).
+/// Ngôn ngữ đang kích hoạt có phải tiếng Anh không (dùng cho macro và tiện ích).
 pub fn is_en() -> bool {
     lang() == Lang::En
 }
 
-/// Cambia el idioma de todo el proceso.
+/// Đổi ngôn ngữ cho toàn bộ tiến trình.
 pub fn set_lang(l: Lang) {
     let v = match l {
         Lang::Es => ES,
@@ -90,7 +89,7 @@ pub fn set_lang(l: Lang) {
     ACTIVE.store(v, Ordering::Relaxed);
 }
 
-/// El texto en el idioma activo.
+/// Văn bản theo ngôn ngữ đang kích hoạt.
 pub fn tr(es: &'static str, en: &'static str, vi: &'static str) -> &'static str {
     match lang() {
         Lang::Es => es,
@@ -99,13 +98,13 @@ pub fn tr(es: &'static str, en: &'static str, vi: &'static str) -> &'static str 
     }
 }
 
-/// Cambia el idioma solo en este hilo mientras viva lo que devuelve.
+/// Chỉ đổi ngôn ngữ trong luồng này khi giá trị trả về còn tồn tại.
 pub fn scoped(l: Lang) -> Scoped {
     let before = OVERRIDE.with(|o| o.replace(Some(l)));
     Scoped { before }
 }
 
-/// Devuelve el hilo a su idioma de antes al soltarse.
+/// Khôi phục ngôn ngữ trước đó của luồng khi bị drop.
 pub struct Scoped {
     before: Option<Lang>,
 }
@@ -116,21 +115,21 @@ impl Drop for Scoped {
     }
 }
 
-/// Qué idioma toca (spec, 3): el elegido; si no, el de Rusty Files si fija
-/// uno; si no, el de Windows.
+/// Ngôn ngữ được chọn (spec, 3): ưu tiên ngôn ngữ đã chọn; nếu không có,
+/// lấy của Rusty Files nếu được cố định; nếu không, lấy của Windows.
 pub fn resolve(chosen: Option<Lang>, rusty_files: Option<Lang>, windows: Lang) -> Lang {
     chosen.or(rusty_files).unwrap_or(windows)
 }
 
-/// El idioma fijo que tiene Rusty Files en su `settings.toml`, si tiene uno:
-/// la línea `language = "es-ES"` de arriba del todo (antes de cualquier
-/// `[tabla]`). `"system"`, una línea que falta o un archivo raro dan `None`.
+/// Ngôn ngữ cố định trong `settings.toml` của Rusty Files, nếu có: dòng
+/// `language = "es-ES"` ở đầu tệp (trước mọi `[bảng]`). `"system"`, dòng bị
+/// thiếu hoặc tệp không hợp lệ sẽ trả về `None`.
 pub fn rusty_files_lang(settings_toml: &str) -> Option<Lang> {
     crate::addon::fixed(crate::addon::rusty_files_value(settings_toml, "language")).map(Lang::from_tag)
 }
 
-/// Las opciones de la lista "Idioma" de Configuración, en orden: Sistema,
-/// English, Español, Tiếng Việt. Qué posición tiene lo guardado
+/// Các tùy chọn của danh sách "Ngôn ngữ" trong Cài đặt, theo thứ tự: Hệ thống,
+/// English, Español, Tiếng Việt. Trả về vị trí ứng với cấu hình đã lưu
 /// (`language_chosen`, `language`).
 pub fn choice_index(chosen: bool, lang: Lang) -> usize {
     match (chosen, lang) {
@@ -141,8 +140,8 @@ pub fn choice_index(chosen: bool, lang: Lang) -> usize {
     }
 }
 
-/// Lo que se guarda al elegir la opción `i` de la lista "Idioma":
-/// (`language_chosen`, `language`). "Sistema" deja el idioma que hubiera.
+/// Giá trị được lưu khi chọn mục `i` trong danh sách "Ngôn ngữ":
+/// (`language_chosen`, `language`). "Hệ thống" giữ nguyên ngôn ngữ hiện tại.
 pub fn from_choice(i: usize, current: Lang) -> (bool, Lang) {
     match i {
         1 => (true, Lang::En),
@@ -152,8 +151,8 @@ pub fn from_choice(i: usize, current: Lang) -> (bool, Lang) {
     }
 }
 
-/// Un número con decimales como se escribe en el idioma activo: coma en
-/// español y vietnamita (`1,5`), punto en inglés (`1.5`).
+/// Số thập phân định dạng theo ngôn ngữ đang dùng: dấu phẩy trong tiếng Tây
+/// Ban Nha và tiếng Việt (`1,5`), dấu chấm trong tiếng Anh (`1.5`).
 pub fn decimal(value: f64, decimals: usize) -> String {
     let s = format!("{value:.decimals$}");
     if is_en() {
@@ -163,9 +162,9 @@ pub fn decimal(value: f64, decimals: usize) -> String {
     }
 }
 
-/// Un texto con sus tres versiones que se puede guardar en una constante:
-/// `const EMPTY: Text = Text::new("Nada", "Nothing", "Không có gì");`. Se escribe
-/// con `{}` y se presta como `&str` (`&EMPTY`) en el idioma activo.
+/// Một văn bản mang đủ ba phiên bản có thể lưu trong hằng số:
+/// `const EMPTY: Text = Text::new("Nada", "Nothing", "Không có gì");`. Có thể
+/// định dạng bằng `{}` và mượn như `&str` (`&EMPTY`) theo ngôn ngữ đang dùng.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Text {
     pub es: &'static str,
@@ -178,7 +177,7 @@ impl Text {
         Text { es, en, vi }
     }
 
-    /// El del idioma activo.
+    /// Lấy chuỗi theo ngôn ngữ đang dùng.
     pub fn get(self) -> &'static str {
         tr(self.es, self.en, self.vi)
     }
@@ -197,8 +196,8 @@ impl std::fmt::Display for Text {
     }
 }
 
-/// Un porcentaje como se escribe en el idioma activo: `"50 %"` en español,
-/// con espacio (D111), y `"50%"` en inglés y vietnamita.
+/// Phần trăm định dạng theo ngôn ngữ đang dùng: `"50 %"` trong tiếng Tây Ban
+/// Nha (có khoảng trắng, D111) và `"50%"` trong tiếng Anh và tiếng Việt.
 pub fn percent(n: impl std::fmt::Display) -> String {
     match lang() {
         Lang::Es => format!("{n} %"),
@@ -206,8 +205,8 @@ pub fn percent(n: impl std::fmt::Display) -> String {
     }
 }
 
-/// `t!("Español", "English", "Tiếng Việt")`: el texto (`&'static str`) en el
-/// idioma activo.
+/// `t!("Español", "English", "Tiếng Việt")`: chuỗi (`&'static str`) theo ngôn
+/// ngữ đang dùng.
 #[macro_export]
 macro_rules! t {
     ($es:literal, $en:literal, $vi:literal $(,)?) => {
@@ -215,9 +214,8 @@ macro_rules! t {
     };
 }
 
-/// `tf!("{n} elementos", "{n} items", "{n} mục")`: `format!` con el texto del
-/// idioma activo. Admite los mismos argumentos que `format!` detrás de los tres
-/// textos.
+/// `tf!("{n} elementos", "{n} items", "{n} mục")`: `format!` với văn bản theo
+/// ngôn ngữ đang dùng. Nhận cùng các tham số như `format!` sau ba chuỗi văn bản.
 #[macro_export]
 macro_rules! tf {
     ($es:literal, $en:literal, $vi:literal $(, $arg:expr)* $(,)?) => {
@@ -267,20 +265,20 @@ mod tests {
         assert_eq!(rusty_files_lang("language = \"\""), None);
         assert_eq!(rusty_files_lang("languages = 3\n"), None);
         assert_eq!(rusty_files_lang(""), None);
-        // Uno dentro de una tabla no es el idioma de la app.
+        // Giá trị nằm trong một bảng không phải là ngôn ngữ của ứng dụng.
         assert_eq!(rusty_files_lang("[viewer]\nlanguage = \"es\"\n"), None);
     }
 
     #[test]
     fn scoped_changes_only_this_thread_and_comes_back() {
-        assert_eq!(lang(), Lang::Es, "de serie, español");
+        assert_eq!(lang(), Lang::Es, "mặc định là tiếng Tây Ban Nha");
         {
             let _en = scoped(Lang::En);
             assert_eq!(t!("Hola", "Hello", "Xin chào"), "Hello");
             let n = 3;
             assert_eq!(tf!("{n} elementos", "{n} items", "{n} mục"), "3 items");
             assert_eq!(tf!("{} de {}", "{} of {}", "{} / {}", 1, 2), "1 of 2");
-            std::thread::spawn(|| assert_eq!(lang(), Lang::Es, "otro hilo no lo ve"))
+            std::thread::spawn(|| assert_eq!(lang(), Lang::Es, "luồng khác không nhìn thấy"))
                 .join()
                 .unwrap();
         }

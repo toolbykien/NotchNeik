@@ -1,9 +1,9 @@
-//! Log mínimo a archivo: %LOCALAPPDATA%\NotchNeik\notchneik.log (rotado al pasar de 1 MB).
+//! Ghi log tối giản ra tệp: %LOCALAPPDATA%\NotchNeik\notchneik.log (xoay vòng khi vượt quá 1 MB).
 //!
-//! NotchNeik (O18, O19, D122): el archivo se abre una vez y no por línea; rota
-//! también con la app en marcha; una línea igual a la anterior no se repite
-//! (se cuenta y se anota "×N" con la siguiente distinta); y `pdebug!` solo
-//! escribe con `NOTCHNEIK_LOG=debug`, sin formatear nada si está apagado.
+//! NotchNeik (O18, O19, D122): tệp chỉ mở một lần chứ không mở mỗi dòng; cũng
+//! xoay vòng ngay khi app đang chạy; dòng giống hệt dòng trước không lặp lại
+//! (được đếm và ghi "×N" kèm dòng khác tiếp theo); và `pdebug!` chỉ ghi khi
+//! bật `NOTCHNEIK_LOG=debug`, không định dạng gì nếu tắt.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-/// Al pasar de aquí, el log pasa a `.old.log` y empieza otro.
+/// Khi vượt quá mức này, tệp log chuyển sang `.old.log` và bắt đầu tệp mới.
 const MAX_BYTES: u64 = 1_000_000;
 
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
@@ -22,12 +22,12 @@ struct Log {
     file: Option<File>,
     bytes: u64,
     repeat: Repeat,
-    /// Búferes que se reutilizan: una línea no reserva memoria (O43).
+    /// Các bộ đệm dùng lại: một dòng log không cấp phát bộ nhớ mới (O43).
     key: String,
     line: String,
 }
 
-/// Las líneas iguales seguidas: cuántas se callaron.
+/// Các dòng giống nhau liên tiếp: bao nhiêu dòng đã bị bỏ qua.
 #[derive(Default)]
 struct Repeat {
     last: String,
@@ -35,8 +35,8 @@ struct Repeat {
 }
 
 impl Repeat {
-    /// Si `key` repite la anterior, se calla (devuelve None). Si no, devuelve
-    /// cuántas se callaron de la anterior, para anotarlo antes.
+    /// Nếu `key` lặp lại dòng trước, im lặng bỏ qua (trả về None). Nếu không,
+    /// trả về số dòng trước đó đã bị bỏ qua để ghi chú lại trước.
     fn next(&mut self, key: &str) -> Option<u32> {
         if key == self.last {
             self.count += 1;
@@ -55,7 +55,7 @@ pub fn init(path: PathBuf) {
     );
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
-        // Los logs de antes del cambio de nombre: nadie los lee ni los rota.
+        // Các tệp log cũ trước khi đổi tên: không ai đọc hay xoay vòng chúng nữa.
         let _ = fs::remove_file(dir.join("notchi.log"));
         let _ = fs::remove_file(dir.join("stabar.log"));
     }
@@ -74,7 +74,7 @@ pub fn init(path: PathBuf) {
 }
 
 impl Log {
-    /// Abre el archivo para añadir; si ya pasa del tope, lo rota antes.
+    /// Mở tệp để ghi nối tiếp; nếu đã vượt giới hạn thì xoay vòng trước.
     fn open(&mut self) {
         let size = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
         if size > MAX_BYTES {
@@ -91,7 +91,7 @@ impl Log {
         }
         let ok = self.file.as_mut().is_some_and(|f| f.write_all(line.as_bytes()).is_ok());
         if !ok {
-            // Se reabre con la línea siguiente (el archivo pudo desaparecer).
+            // Mở lại ở dòng tiếp theo (tệp có thể đã biến mất).
             self.file = None;
             return;
         }
@@ -103,7 +103,7 @@ impl Log {
     }
 }
 
-/// Si `pdebug!` escribe (`NOTCHNEIK_LOG=debug`).
+/// Kiểm tra `pdebug!` có đang ghi không (`NOTCHNEIK_LOG=debug`).
 pub fn debug_on() -> bool {
     DEBUG.load(Ordering::Relaxed)
 }
@@ -125,7 +125,7 @@ pub fn write(level: &str, msg: &str) {
     }
     let Ok(mut g) = LOG.lock() else { return };
     let Some(log) = g.as_mut() else { return };
-    // La clave y la línea van en búferes que se reutilizan (O43).
+    // Khóa và dòng nằm trong các bộ đệm tái sử dụng (O43).
     log.key.clear();
     let _ = write!(log.key, "[{level}] {msg}");
     let Some(quiet) = log.repeat.next(&log.key) else { return };
@@ -157,8 +157,8 @@ macro_rules! perror {
     ($($t:tt)*) => { $crate::plog::write("ERROR", &format!($($t)*)) };
 }
 
-/// Detalle para diagnosticar: solo con `NOTCHNEIK_LOG=debug` (O19). Apagado no
-/// formatea nada.
+/// Chi tiết để chẩn đoán: chỉ ghi khi bật `NOTCHNEIK_LOG=debug` (O19). Khi
+/// tắt thì không định dạng gì cả.
 #[macro_export]
 macro_rules! pdebug {
     ($($t:tt)*) => {
@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(r.next("a"), Some(0));
         assert_eq!(r.next("a"), None);
         assert_eq!(r.next("a"), None);
-        assert_eq!(r.next("b"), Some(2), "con la siguiente distinta, cuántas se callaron");
+        assert_eq!(r.next("b"), Some(2), "khi gặp dòng khác tiếp theo, báo số dòng đã bỏ qua");
         assert_eq!(r.next("a"), Some(0));
     }
 
@@ -202,8 +202,8 @@ mod tests {
         }
         let old = fs::metadata(path.with_extension("old.log")).map(|m| m.len()).unwrap_or(0);
         let cur = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        assert!(old > MAX_BYTES, "lo de antes pasó a .old.log");
-        assert!(cur < MAX_BYTES, "y el log siguió desde cero");
+        assert!(old > MAX_BYTES, "phần cũ đã chuyển sang .old.log");
+        assert!(cur < MAX_BYTES, "và tệp log bắt đầu ghi lại từ đầu");
         drop(log);
         let _ = fs::remove_dir_all(&dir);
     }

@@ -22,7 +22,7 @@
 //! All drawing coordinates are DIPs; the render target's DPI is set to the
 //! monitor DPI so Direct2D does the scaling. Frames are only produced while
 //! something animates, so idle CPU stays at zero.
-// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+// Những phần chưa dùng sẽ được dùng ở các kế hoạch tiếp theo (Nhạc, Kệ tệp, cài đặt).
 #![allow(dead_code)]
 
 use crate::glass::{GlassParams, GlassPass};
@@ -131,8 +131,8 @@ pub(super) fn in_notch(body: Rect, radius: f32, shoulder: f32, p: Point) -> bool
     u * u + v * v >= 1.0
 }
 
-/// La capacidad del DIB para un frame de `w`×`h` píxeles: cada lado hacia
-/// arriba al múltiplo de 64.
+/// Dung lượng của DIB cho một khung hình `w`×`h` pixel: làm tròn lên
+/// bội số của 64 cho mỗi cạnh.
 pub(super) fn dib_capacity(w: i32, h: i32) -> (i32, i32) {
     (((w.max(1) + 63) / 64) * 64, ((h.max(1) + 63) / 64) * 64)
 }
@@ -238,9 +238,9 @@ pub struct Gfx {
     pub(super) family: Vec<u16>,
     /// How content is painted (the theme).
     pub(super) look: &'static Look,
-    /// El énfasis de Rusty Files en lugar del azul de NotchNeik (D157), si se sigue su skin.
+    /// Màu nhấn của Rusty Files thay cho màu xanh của NotchNeik (D157), nếu dùng giao diện của nó.
     pub(super) accent: Option<Color>,
-    /// Por tamaño, peso, ajuste de línea e idioma (el locale de DirectWrite, D147).
+    /// Theo kích thước, độ đậm, xuống dòng và ngôn ngữ (locale của DirectWrite, D147).
     pub(super) formats: HashMap<(u32, Weight, bool, notchneik_core::i18n::Lang), IDWriteTextFormat>,
     /// Text layouts with the frame they were last used in.
     pub(super) layouts: HashMap<LayoutKey, HashMap<String, (IDWriteTextLayout, u64)>>,
@@ -271,22 +271,21 @@ pub struct Gfx {
     pub(super) gpu_parked: bool,
     /// GPU failures in a row (a long healthy run forgives earlier ones).
     pub(super) gpu_failures: u32,
-    /// El dispositivo que se está creando en `notchneik-gpu` y desde cuándo (O30).
+    /// Thiết bị đang được tạo trên luồng `notchneik-gpu` và thời điểm bắt đầu (O30).
     gpu_pending: Option<(std::sync::mpsc::Receiver<Result<MadeDevice>>, std::time::Instant)>,
     pub(super) gpu_frames: u32,
     /// The renderer switched (GPU lost or started) since the app last asked.
     pub(super) renderer_changed: bool,
-    /// El sombreador y las texturas del cristal (solo GPU, hechos al usarlo
-    /// por primera vez; D113).
+    /// Shader và các texture của kính (chỉ GPU, tạo khi dùng lần đầu; D113).
     pub(super) glass: Option<GlassPass>,
-    /// El cristal congelado del reposo largo y dónde va (píxeles de la
-    /// superficie): se dibuja también por software, sin GPU (O23).
+    /// Lớp kính đóng băng khi nghỉ dài và vị trí đặt (pixel của bề mặt):
+    /// vẽ được cả bằng phần mềm, không cần GPU (O23).
     pub(super) frozen_glass: Option<(Image, RECT)>,
-    /// El sombreador no puede correr aquí (no compiló, GPU antigua): ahumado.
+    /// Shader không thể chạy ở đây (biên dịch lỗi, GPU cũ): dùng kiểu khói mờ.
     pub(super) glass_broken: bool,
     pub(super) glass_failures: u32,
     pub(super) glass_ok: u32,
-    /// `prepare_glass` dibujó el cristal de este frame.
+    /// `prepare_glass` đã vẽ lớp kính cho khung hình này.
     pub(super) glass_drawn: bool,
 }
 
@@ -323,16 +322,16 @@ pub(super) fn setup_target(rt: &ID2D1RenderTarget) {
 }
 
 impl Gfx {
-    /// Un `Gfx` para una ventana normal (la de ajustes, D106): siempre por
-    /// software, a un DIB que `blit_to` copia en la ventana en `WM_PAINT`.
+    /// `Gfx` cho một cửa sổ thông thường (cửa sổ cài đặt, D106): luôn dùng
+    /// phần mềm, vẽ vào DIB để `blit_to` sao chép lên cửa sổ khi `WM_PAINT`.
     pub fn software(dpi: f32, hwnd: HWND) -> Result<Self> {
         let mut g = Self::new(dpi, hwnd)?;
         g.gpu_allowed = false;
         Ok(g)
     }
 
-    /// Copia en `hdc` la parte `r` (píxeles) del último frame por software:
-    /// solo lo que Windows pide repintar (O40).
+    /// Sao chép vào `hdc` phần `r` (pixel) của khung hình phần mềm cuối cùng:
+    /// chỉ phần mà Windows yêu cầu vẽ lại (O40).
     pub fn blit_to(&self, hdc: HDC, r: RECT) {
         let (x0, y0) = (r.left.clamp(0, self.surf_w), r.top.clamp(0, self.surf_h));
         let (x1, y1) = (r.right.clamp(x0, self.surf_w), r.bottom.clamp(y0, self.surf_h));
@@ -404,9 +403,9 @@ impl Gfx {
                 dirty: RECT::default(),
                 soft_full: true,
                 gpu_allowed,
-                // O5: se nace aparcado, como tras el reposo de D25. El notch
-                // cerrado y quieto se dibuja por software; la GPU llega con el
-                // primer movimiento real, al abrir o con el cristal (`wake`).
+                // O5: khởi tạo ở trạng thái đỗ, giống sau khi nghỉ của D25. Notch
+                // đóng và đứng yên được vẽ bằng phần mềm; GPU chỉ bật lên khi có
+                // chuyển động thực sự đầu tiên, khi mở ra hoặc khi dùng kính (`wake`).
                 gpu_parked: true,
                 gpu_failures: 0,
                 gpu_pending: None,
@@ -515,8 +514,8 @@ impl Gfx {
         if self.gpu.is_some() || !self.gpu_allowed || self.gpu_parked || self.surf_w <= 0 {
             return;
         }
-        // Lo caro (cargar el driver, 50-100 ms) va en un hilo corto; mientras,
-        // los frames siguen por software (O30).
+        // Phần tốn kém (nạp driver, 50-100 ms) chạy trên một luồng ngắn; trong
+        // lúc đó, các khung hình vẫn tiếp tục vẽ bằng phần mềm (O30).
         let dev = match self.gpu_pending.as_ref().map(|(rx, _)| rx.try_recv()) {
             None => return self.start_device(),
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return,
@@ -569,8 +568,8 @@ impl Gfx {
         }
     }
 
-    /// Crea el dispositivo D3D11 en el hilo `notchneik-gpu`, que avisa a la
-    /// ventana al acabar para que el siguiente frame lo recoja (O30).
+    /// Tạo thiết bị D3D11 trên luồng `notchneik-gpu`; luồng này báo cho cửa sổ
+    /// khi xong để khung hình tiếp theo nhận lấy (O30).
     pub(super) fn start_device(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
         let hwnd = crate::events::SendHwnd::new(self.hwnd);
@@ -625,7 +624,7 @@ impl Gfx {
 
     /// Let go of the GPU device and draw in software from the next frame.
     pub(super) fn drop_gpu(&mut self) {
-        // El cristal vive en el dispositivo: se va con él.
+        // Lớp kính nằm trên thiết bị: đi cùng với nó.
         self.glass = None;
         self.gpu = None;
         // The software renderer draws in the island's own window.
@@ -646,7 +645,7 @@ impl Gfx {
     /// Idle for a while: release the GPU device and the frame caches so the
     /// process sits near the software renderer's memory. `wake` brings it back.
     pub fn release_gpu_for_idle(&mut self) {
-        // Un dispositivo a medio crear se suelta en su hilo al no poder entregarse.
+        // Thiết bị đang tạo dở sẽ tự được giải phóng trên luồng của nó khi không thể bàn giao.
         self.gpu_pending = None;
         if self.gpu.is_none() {
             return;
@@ -655,7 +654,7 @@ impl Gfx {
         self.layouts.clear();
         self.layout_count = 0;
         self.formats.clear();
-        // Los iconos y las formas son de la fábrica: se quedan (O37).
+        // Biểu tượng và hình khối thuộc về factory: giữ lại chúng (O37).
         self.gpu_parked = true;
         crate::pinfo!("renderer: GPU released while idle");
     }
@@ -669,9 +668,9 @@ impl Gfx {
         self.gpu.is_some()
     }
 
-    /// El sombreador del cristal, hecho al usarlo por primera vez. False con
-    /// el renderer por software, con WARP o donde no pueda correr (el notch
-    /// pinta entonces el ahumado).
+    /// Shader của kính, được tạo khi dùng lần đầu. Trả về false với trình kết
+    /// xuất phần mềm, với WARP hoặc nơi không chạy được (khi đó notch vẽ
+    /// kiểu khói mờ).
     pub(super) fn ensure_glass(&mut self) -> bool {
         if self.glass.is_some() {
             return true;
@@ -696,9 +695,9 @@ impl Gfx {
         }
     }
 
-    /// Cristal: entrega una copia de la pantalla (BGRA, el rectángulo de la
-    /// ventana) y la esmerila con `sigmas`. False si aquí no sirve (software,
-    /// sin sombreador).
+    /// Kính: truyền bản sao màn hình (BGRA, hình chữ nhật của cửa sổ) và làm
+    /// mờ bằng `sigmas`. Trả về false nếu không dùng được ở đây (phần mềm,
+    /// không có shader).
     pub fn glass_copy(&mut self, px: &[u8], w: i32, h: i32, sigmas: (f32, f32), quality: notchneik_core::glass_prefs::BlurQuality) -> bool {
         if !self.ensure_glass() {
             return false;
@@ -716,23 +715,23 @@ impl Gfx {
         }
     }
 
-    /// Suelta la copia de la pantalla de la GPU.
+    /// Giải phóng bản sao màn hình khỏi GPU.
     pub fn glass_clear_copy(&mut self) {
         if let Some(p) = self.glass.as_mut() {
             p.clear_copy();
         }
     }
 
-    /// Hay una copia de la pantalla en la GPU (se pierde con el dispositivo;
-    /// la app vuelve a subir la última cuando esto da false).
-    /// El sombreador del cristal puede correr aquí (no se rompió al
-    /// compilarlo ni al dibujar): si no, ni copia de pantalla ni GPU por él.
+    /// Có một bản sao màn hình trên GPU (bị mất cùng thiết bị; ứng dụng tải
+    /// lại bản gần nhất khi hàm này trả về false).
+    /// Shader kính có thể chạy ở đây (không lỗi khi biên dịch hay vẽ): nếu
+    /// không thì không giữ bản sao màn hình cũng như không bật GPU vì nó.
     pub fn glass_available(&self) -> bool {
         !self.glass_broken
     }
 
-    /// Guarda en memoria el cristal que se dibujó en `area` (píxeles de la
-    /// superficie) para el reposo largo (O23). True si ya lo hay.
+    /// Lưu vào bộ nhớ lớp kính đã vẽ trong `area` (pixel của bề mặt) cho
+    /// trạng thái nghỉ dài (O23). Trả về true nếu đã có sẵn.
     pub fn freeze_glass(&mut self, area: RECT) -> bool {
         if self.frozen_glass.as_ref().is_some_and(|(_, a)| *a == area) {
             return true;
@@ -753,8 +752,8 @@ impl Gfx {
         }
     }
 
-    /// Hay un cristal congelado para `area` (el que `Canvas::frozen_glass`
-    /// dibuja en lugar del vivo).
+    /// Có lớp kính đóng băng cho `area` (lớp mà `Canvas::frozen_glass` vẽ
+    /// thay cho kính động).
     pub fn has_frozen_glass(&self, area: RECT) -> bool {
         self.frozen_glass.as_ref().is_some_and(|(_, a)| *a == area)
     }
@@ -763,11 +762,11 @@ impl Gfx {
         self.glass.as_ref().is_some_and(|p| p.has_copy())
     }
 
-    /// Dibuja el cristal de este frame (antes de [`Gfx::begin`]) dentro de
-    /// `area` (píxeles de la superficie). False: el frame pinta el ahumado.
+    /// Vẽ lớp kính của khung hình này (trước [`Gfx::begin`]) trong `area`
+    /// (pixel của bề mặt). Trả về false: khung hình vẽ kiểu khói mờ.
     pub fn prepare_glass(&mut self, params: &GlassParams, area: RECT) -> bool {
         self.glass_drawn = false;
-        // (Sin arrancar la GPU desde aquí: eso lo hace `begin`, una vez por frame.)
+        // (Không khởi động GPU từ đây: việc đó do `begin` làm, mỗi khung hình một lần.)
         if !self.ensure_glass() {
             return false;
         }
@@ -778,9 +777,9 @@ impl Gfx {
         match unsafe { p.render(&g.d3d, &g.ctx, &g.dc, w, h, dpi, params, area) } {
             Ok(()) => {
                 self.glass_drawn = true;
-                // El cristal vivo otra vez: fuera el congelado (O23).
+                // Kính động hoạt động lại: bỏ lớp đóng băng (O23).
                 self.frozen_glass = None;
-                // Un rato largo sin fallos perdona los de antes (reinicios del driver).
+                // Hoạt động ổn định đủ lâu sẽ xóa bỏ các lỗi trước đó (khởi động lại driver).
                 self.glass_ok = self.glass_ok.saturating_add(1);
                 if self.glass_ok > 600 {
                     self.glass_failures = 0;
@@ -942,7 +941,7 @@ impl Gfx {
 
     /// The app shows or hides the island: the visual window follows while
     /// the GPU renderer draws in it.
-    /// La ventana visual de DirectComposition, si el renderer GPU la usa.
+    /// Cửa sổ hiển thị của DirectComposition, nếu trình kết xuất GPU đang dùng nó.
     pub fn visual_hwnd(&self) -> Option<HWND> {
         self.visual.filter(|_| self.gpu.is_some() && self.visual_at.is_some())
     }
@@ -1301,7 +1300,7 @@ impl<G: Clone> ShapeCache<G> {
     }
 }
 
-/// `c` con el énfasis en lugar del azul de NotchNeik, si lo hay (D157).
+/// `c` với màu nhấn thay cho màu xanh của NotchNeik, nếu có (D157).
 pub(super) fn accented(c: Color, accent: Option<Color>) -> Color {
     match accent {
         Some(a) => notchneik_core::rusty_skin::with_accent(c, a),

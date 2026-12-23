@@ -1,16 +1,16 @@
-//! Volumen maestro (Core Audio): avisos de cambio y ajuste desde el notch.
+//! Âm lượng chính (Core Audio): thông báo thay đổi và điều chỉnh từ notch.
 //!
-//! Un hilo MTA propio posee el `IMMDeviceEnumerator` y el
-//! `IAudioEndpointVolume` del dispositivo de salida por defecto (rol consola).
-//! Los cambios de volumen llegan en un hilo del motor de audio por
-//! [`VolumeCallback::OnNotify`], que solo toma un cerrojo breve, descarta
-//! duplicados y dispositivos viejos, y envía `AppEvent::Volume`.
-//! Los cambios de dispositivo por defecto llegan por [`DeviceClient`], que
-//! solo despierta al hilo; el hilo se vuelve a enlazar al dispositivo nuevo
-//! (Core Audio prohíbe (des)registrar desde sus propias devoluciones) e
-//! informa de su estado. `set_volume` viaja por el mismo canal.
+//! Một MTA thread riêng giữ `IMMDeviceEnumerator` và
+//! `IAudioEndpointVolume` của thiết bị đầu ra mặc định (vai trò console).
+//! Thay đổi âm lượng đến từ một thread của audio engine qua
+//! [`VolumeCallback::OnNotify`], hàm này chỉ lấy lock ngắn, loại bỏ
+//! bản trùng và thiết bị cũ rồi gửi `AppEvent::Volume`.
+//! Thay đổi thiết bị mặc định đến qua [`DeviceClient`], chỉ
+//! đánh thức thread; thread tự gắn lại vào thiết bị mới
+//! (Core Audio cấm đăng ký/hủy đăng ký từ chính các callback của nó) và
+//! báo trạng thái mới. `set_volume` đi qua cùng một channel.
 //!
-//! Coste en reposo: el hilo duerme en un `recv` bloqueante; nada sondea.
+//! Chi phí khi rảnh: thread ngủ trong `recv` chặn; không có vòng lặp polling.
 
 use crate::events::{AppEvent, EventSink};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -27,10 +27,10 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
-/// Cuánto espera `Drop` a que el hilo se desregistre antes de soltarlo.
+/// Thời gian `Drop` chờ thread hủy đăng ký trước khi tách ra.
 const STOP_TIMEOUT: Duration = Duration::from_millis(800);
 
-/// Vigilante del volumen maestro. Al soltarlo se desregistra todo.
+/// Trình theo dõi âm lượng chính. Khi drop sẽ hủy đăng ký toàn bộ.
 pub struct AudioService {
     tx: Sender<Msg>,
     done: Receiver<()>,
@@ -56,12 +56,12 @@ impl AudioService {
         })
     }
 
-    /// Pone el volumen maestro (0..=1); nunca bloquea.
+    /// Đặt âm lượng chính (0..=1); không bao giờ block.
     pub fn set_volume(&self, level: f32) {
         let _ = self.tx.send(Msg::Set(level));
     }
 
-    /// Silencia o quita el silencio del volumen maestro; nunca bloquea.
+    /// Tắt tiếng hoặc bật tiếng âm lượng chính; không bao giờ block.
     pub fn set_mute(&self, muted: bool) {
         let _ = self.tx.send(Msg::Mute(muted));
     }
@@ -72,7 +72,7 @@ impl Drop for AudioService {
         let _ = self.tx.send(Msg::Shutdown);
         let Some(thread) = self.thread.take() else { return };
         match self.done.recv_timeout(STOP_TIMEOUT) {
-            // Terminó (o murió): el join es inmediato.
+            // Đã kết thúc (hoặc dừng): join ngay lập tức.
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
                 let _ = thread.join();
             }
@@ -82,39 +82,39 @@ impl Drop for AudioService {
 }
 
 enum Msg {
-    /// El dispositivo de salida por defecto (rol consola o multimedia) cambió.
+    /// Thiết bị đầu ra mặc định (vai trò console hoặc multimedia) đã đổi.
     DefaultChanged,
-    /// Poner el volumen maestro a este nivel (0..=1).
+    /// Đặt âm lượng chính về mức này (0..=1).
     Set(f32),
-    /// Silenciar (true) o quitar el silencio.
+    /// Tắt tiếng (true) hoặc bật tiếng.
     Mute(bool),
     Shutdown,
 }
 
 // ---------------------------------------------------------------------------
-// Publicación: deduplicación y filtro de dispositivos viejos, compartida con
-// las devoluciones COM.
+// Phát sự kiện: khử trùng lặp và lọc thiết bị cũ, dùng chung với
+// các callback COM.
 
 struct GateState {
-    /// Sube en cada re-enlace; las devoluciones de dispositivos viejos se ignoran.
+    /// Tăng lên mỗi lần gắn lại; các callback của thiết bị cũ bị bỏ qua.
     generation: u32,
-    /// Último informe (nivel en pasos de 1/10000, silenciado).
+    /// Báo cáo gần nhất (mức âm lượng theo bước 1/10000, trạng thái tắt tiếng).
     last: Option<(u32, bool)>,
-    /// Aún no llegó ningún informe de esta generación: el siguiente es el
-    /// del dispositivo recién enlazado, no un cambio del usuario (D92).
+    /// Chưa có báo cáo nào của thế hệ này: báo cáo tiếp theo là của
+    /// thiết bị vừa gắn vào, không phải thay đổi do người dùng (D92).
     fresh: bool,
 }
 
 impl GateState {
-    /// Qué informar por `level`/`muted` de la generación `generation`: nada
-    /// si viene de un dispositivo viejo o repite el último informe.
+    /// Quyết định có báo `level`/`muted` cho thế hệ `generation` hay không: bỏ qua
+    /// nếu đến từ thiết bị cũ hoặc lặp lại báo cáo gần nhất.
     #[cfg(test)]
     fn accept(&mut self, generation: u32, level: f32, muted: bool) -> Option<(f32, bool)> {
         self.accept_user(generation, level, muted).map(|(l, m, _)| (l, m))
     }
 
-    /// Como [`GateState::accept`], y si el informe es un cambio del usuario
-    /// (todos menos el primero de cada generación).
+    /// Giống [`GateState::accept`], kèm cờ cho biết báo cáo có phải thay đổi từ người dùng
+    /// (tất cả trừ báo cáo đầu tiên của mỗi thế hệ).
     fn accept_user(&mut self, generation: u32, level: f32, muted: bool) -> Option<(f32, bool, bool)> {
         let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
         let key = ((level * 10_000.0).round() as u32, muted);
@@ -137,12 +137,12 @@ struct Gate {
 
 impl Gate {
     fn lock(&self) -> MutexGuard<'_, GateState> {
-        // Un cerrojo envenenado solo significa que otro hilo falló a medias;
-        // los dos campos planos siguen teniendo sentido.
+        // Lock bị poisoned chỉ có nghĩa là thread khác gặp lỗi giữa chừng;
+        // hai trường dữ liệu thuần túy vẫn còn ý nghĩa.
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Empieza una generación nueva (antes de enlazar otro dispositivo).
+    /// Bắt đầu một thế hệ mới (trước khi gắn thiết bị khác).
     fn next_generation(&self) -> u32 {
         let mut s = self.lock();
         s.generation = s.generation.wrapping_add(1);
@@ -150,10 +150,10 @@ impl Gate {
         s.generation
     }
 
-    /// Informa de `level`/`muted` salvo que venga de un dispositivo viejo o
-    /// repita el último informe. Barato: un cerrojo, sin reservar memoria en
-    /// el camino del duplicado. Enviar con el cerrojo tomado mantiene los
-    /// informes ordenados respecto a los re-enlaces.
+    /// Báo `level`/`muted` trừ khi đến từ thiết bị cũ hoặc
+    /// lặp lại báo cáo cuối. Chi phí thấp: một lần lock, không cấp phát bộ nhớ trên
+    /// nhánh trùng lặp. Gửi khi đang giữ lock giúp các báo cáo
+    /// giữ đúng thứ tự theo các lần gắn lại.
     fn publish(&self, generation: u32, level: f32, muted: bool) {
         let mut s = self.lock();
         if let Some((level, muted, user)) = s.accept_user(generation, level, muted) {
@@ -163,7 +163,7 @@ impl Gate {
 }
 
 // ---------------------------------------------------------------------------
-// Devoluciones COM.
+// Các callback COM.
 
 #[implement(IAudioEndpointVolumeCallback)]
 struct VolumeCallback {
@@ -173,8 +173,8 @@ struct VolumeCallback {
 
 impl IAudioEndpointVolumeCallback_Impl for VolumeCallback_Impl {
     fn OnNotify(&self, pnotify: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
-        // SAFETY: Core Audio pasa null o una estructura válida mientras dura
-        // esta llamada; solo se leen dos campos.
+        // SAFETY: Core Audio truyền null hoặc struct hợp lệ trong suốt
+        // lời gọi này; chỉ đọc hai trường.
         if let Some(data) = unsafe { pnotify.as_ref() } {
             self.gate.publish(self.generation, data.fMasterVolume, data.bMuted.as_bool());
         }
@@ -201,7 +201,7 @@ impl IMMNotificationClient_Impl for DeviceClient_Impl {
     }
 
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> Result<()> {
-        // Nunca tocar Core Audio desde aquí: solo despertar al hilo.
+        // Không bao giờ chạm vào Core Audio từ đây: chỉ đánh thức thread.
         if flow == eRender && (role == eConsole || role == eMultimedia) {
             let _ = self.tx.send(Msg::DefaultChanged);
         }
@@ -214,17 +214,17 @@ impl IMMNotificationClient_Impl for DeviceClient_Impl {
 }
 
 // ---------------------------------------------------------------------------
-// Hilo de servicio.
+// Thread dịch vụ.
 
-/// Pertenencia del hilo actual a un apartamento COM.
+/// Tư cách thành viên của thread hiện tại trong một COM apartment.
 struct ComApartment {
     initialized: bool,
 }
 
 impl ComApartment {
     fn enter_mta() -> Self {
-        // S_OK y S_FALSE necesitan su CoUninitialize; un fallo
-        // (p. ej. RPC_E_CHANGED_MODE) no debe equilibrarse.
+        // S_OK và S_FALSE đều cần CoUninitialize tương ứng; lỗi
+        // (ví dụ RPC_E_CHANGED_MODE) không được gọi cân bằng.
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr.is_err() {
             crate::pwarn!("audio: CoInitializeEx failed ({hr:?})");
@@ -241,8 +241,8 @@ impl Drop for ComApartment {
     }
 }
 
-/// El dispositivo que se escucha. El objeto de devolución vive (y queda
-/// registrado) exactamente lo que dura este enlace.
+/// Thiết bị đang được lắng nghe. Đối tượng callback tồn tại (và được
+/// đăng ký) đúng bằng thời gian tồn tại của liên kết này.
 struct Binding {
     id: String,
     volume: IAudioEndpointVolume,
@@ -252,7 +252,7 @@ struct Binding {
 impl Binding {
     fn unbind(self) {
         match unsafe { self.volume.UnregisterControlChangeNotify(&self.callback) } {
-            // Un dispositivo desconectado ya no está, ni su registro.
+            // Thiết bị đã rút ra thì không còn nữa, việc đăng ký cũng vậy.
             Err(e) if e.code() == AUDCLNT_E_DEVICE_INVALIDATED => {}
             Err(e) => crate::pwarn!("audio: UnregisterControlChangeNotify failed ({e})"),
             Ok(()) => {}
@@ -261,7 +261,7 @@ impl Binding {
 }
 
 fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
-    // Declarado primero para que se suelte el último, tras todo objeto COM.
+    // Khai báo đầu tiên để được giải phóng cuối cùng, sau mọi đối tượng COM.
     let com = ComApartment::enter_mta();
     if !com.initialized {
         return;
@@ -292,7 +292,7 @@ fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
             fresh: true,
         }),
     });
-    // El primer informe hace de estado inicial, que la app muestra sin aviso.
+    // Báo cáo đầu tiên đóng vai trò trạng thái khởi đầu, app hiển thị không hiện thông báo.
     let mut binding = rebind(&enumerator, &gate, None);
 
     while let Ok(msg) = rx.recv() {
@@ -301,12 +301,12 @@ fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
             Msg::Set(level) => {
                 let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
                 if let Some(b) = &binding {
-                    // El OnNotify que esto provoca pasa por el mismo Gate.
+                    // OnNotify mà thao tác này kích hoạt sẽ đi qua cùng Gate.
                     if let Err(e) = unsafe { b.volume.SetMasterVolumeLevelScalar(level, std::ptr::null()) } {
                         crate::pwarn!("audio: setting the volume failed ({e})");
                     }
-                    // Como el deslizador de Windows: mover el volumen por encima
-                    // de cero quita el silencio.
+                    // Giống thanh trượt của Windows: kéo âm lượng lên trên 0
+                    // sẽ tự bỏ tắt tiếng.
                     if level > 0.001 {
                         let _ = unsafe { b.volume.SetMute(false, std::ptr::null()) };
                     }
@@ -314,14 +314,14 @@ fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
             }
             Msg::Mute(muted) => {
                 if let Some(b) = &binding {
-                    // Como con el nivel, el OnNotify que provoca pasa por el Gate.
+                    // Như với mức âm lượng, OnNotify phát sinh đi qua cùng Gate.
                     if let Err(e) = unsafe { b.volume.SetMute(muted, std::ptr::null()) } {
                         crate::pwarn!("audio: setting mute failed ({e})");
                     }
                 }
             }
             Msg::DefaultChanged => {
-                // Un cambio dispara una vez por rol; atender la ráfaga una vez.
+                // Một lần đổi phát sinh một tín hiệu cho mỗi vai trò; xử lý cả đợt trong một lần.
                 let mut shutdown = false;
                 while let Ok(m) = rx.try_recv() {
                     match m {
@@ -348,16 +348,16 @@ fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
             crate::pwarn!("audio: UnregisterEndpointNotificationCallback failed ({e})");
         }
     }
-    // `client`, `enumerator` y luego `com` se sueltan aquí, en ese orden.
+    // `client`, `enumerator` rồi đến `com` được giải phóng tại đây, theo đúng thứ tự đó.
 }
 
-/// Enlaza con el dispositivo por defecto actual (salvo que sea el ya
-/// enlazado) e informa de su estado.
+/// Gắn với thiết bị mặc định hiện tại (trừ khi đã gắn với chính nó)
+/// và báo trạng thái của nó.
 fn rebind(enumerator: &IMMDeviceEnumerator, gate: &Arc<Gate>, current: Option<Binding>) -> Option<Binding> {
     let device = match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
         Ok(d) => d,
         Err(e) => {
-            // Sin ningún dispositivo de salida (todos desconectados o desactivados).
+            // Không có thiết bị đầu ra nào (tất cả đã ngắt kết nối hoặc bị tắt).
             crate::pinfo!("audio: no default output device ({e})");
             gate.next_generation();
             if let Some(b) = current {
@@ -368,15 +368,15 @@ fn rebind(enumerator: &IMMDeviceEnumerator, gate: &Arc<Gate>, current: Option<Bi
     };
     let id = device_id(&device);
     if let Some(b) = &current {
-        // El mismo dispositivo (repetición por rol de un cambio) y aún vivo.
-        // Desconectar y reconectar rápido conserva el id pero invalida el
-        // objeto viejo, que entonces falla esta lectura y se re-enlaza abajo.
+        // Cùng một thiết bị (lặp theo vai trò của một lần đổi) và vẫn còn sống.
+        // Ngắt và cắm lại nhanh giữ nguyên id nhưng làm đối tượng cũ mất hiệu lực,
+        // khi đó lần đọc này sẽ thất bại và được gắn lại bên dưới.
         if !id.is_empty() && b.id == id && unsafe { b.volume.GetMasterVolumeLevelScalar() }.is_ok() {
             return current;
         }
     }
 
-    // Una generación nueva acalla las devoluciones tardías del dispositivo viejo.
+    // Thế hệ mới giúp bỏ qua các callback trễ từ thiết bị cũ.
     let generation = gate.next_generation();
     if let Some(b) = current {
         b.unbind();
@@ -407,12 +407,12 @@ fn bind(device: &IMMDevice, id: String, gate: &Arc<Gate>, generation: u32) -> Re
     Ok(Binding { id, volume, callback })
 }
 
-/// El id del dispositivo ("" si no se puede leer).
+/// ID của thiết bị ("" nếu không đọc được).
 fn device_id(device: &IMMDevice) -> String {
     match unsafe { device.GetId() } {
         Ok(p) if !p.is_null() => {
-            // SAFETY: GetId devuelve una cadena terminada en NUL reservada con
-            // CoTaskMemAlloc que es nuestra y se libera exactamente una vez.
+            // SAFETY: GetId trả về chuỗi kết thúc bằng NUL cấp phát bằng
+            // CoTaskMemAlloc thuộc về ta và được giải phóng đúng một lần.
             let id = unsafe { p.to_string() }.unwrap_or_default();
             unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
             id
@@ -433,13 +433,13 @@ mod tests {
             fresh: false,
         };
         assert_eq!(g.accept(1, 0.5, false), Some((0.5, false)));
-        // El mismo informe seguido no se repite.
+        // Báo cáo giống hệt ngay sau đó không lặp lại.
         assert_eq!(g.accept(1, 0.5, false), None);
-        // Un cambio de silencio sí.
+        // Thay đổi trạng thái tắt tiếng thì có.
         assert_eq!(g.accept(1, 0.5, true), Some((0.5, true)));
-        // Una generación vieja se ignora aunque traiga otro valor.
+        // Thế hệ cũ bị bỏ qua dù mang giá trị khác.
         assert_eq!(g.accept(0, 0.9, false), None);
-        // Valores raros se acotan.
+        // Giá trị bất thường được giới hạn trong khoảng.
         assert_eq!(g.accept(1, 1.7, false), Some((1.0, false)));
         assert_eq!(g.accept(1, f32::NAN, false), Some((0.0, false)));
     }
@@ -451,11 +451,11 @@ mod tests {
             last: None,
             fresh: true,
         };
-        // Lo primero tras enlazar un dispositivo (arranque o cambio del de
-        // por defecto) no lo hizo el usuario: no saca el HUD (D92).
+        // Giá trị đầu tiên sau khi gắn thiết bị (khởi động hoặc đổi thiết bị mặc định)
+        // không phải do người dùng chỉnh: không bật HUD (D92).
         assert!(!g.accept_user(1, 0.5, false).unwrap().2);
         assert!(g.accept_user(1, 0.6, false).unwrap().2);
-        // Un primer informe repetido se descarta y aun así gasta la marca.
+        // Báo cáo đầu tiên bị trùng sẽ bị bỏ qua nhưng vẫn tiêu thụ cờ fresh.
         g.fresh = true;
         assert_eq!(g.accept_user(1, 0.6, false), None);
         assert!(g.accept_user(1, 0.7, false).unwrap().2);

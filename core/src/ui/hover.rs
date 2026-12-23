@@ -1,12 +1,12 @@
-//! Autómata de hover del notch: pasar el ratón por encima lo abre tras un
-//! pequeño retardo (así un puntero que cruza el borde superior sin pararse
-//! no lo abre), y salir lo cierra tras otro (así una salida fugaz y vuelta
-//! no lo cierra ni parpadea). Puro: la app le da el tiempo y programa un
-//! temporizador para `next_deadline`.
+//! Máy trạng thái hữu hạn (FSM) xử lý di chuột vào notch: đưa chuột qua sẽ mở
+//! sau một khoảng trễ ngắn (nhờ vậy con trỏ lướt ngang cạnh trên mà không dừng
+//! lại sẽ không mở notch), và đưa ra ngoài sẽ đóng sau một khoảng trễ khác
+//! (nhờ vậy việc rời ra rồi quay lại nhanh không làm đóng hay nhấp nháy). Hàm
+//! thuần túy: app truyền thời gian vào và đặt bộ đếm thời gian cho `next_deadline`.
 
-/// Lo que tiene que pasar antes de abrir, con el puntero dentro (segundos).
+/// Thời gian phải chờ trước khi mở khi con trỏ ở bên trong (giây).
 pub const OPEN_DELAY_S: f64 = 0.12;
-/// Lo que tiene que pasar fuera antes de cerrar (segundos).
+/// Thời gian phải chờ ở bên ngoài trước khi đóng (giây).
 pub const CLOSE_DELAY_S: f64 = 0.35;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,21 +17,21 @@ pub enum HoverEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
-    /// Cerrado, puntero fuera.
+    /// Đang đóng, con trỏ ở ngoài.
     Idle,
-    /// Cerrado, puntero dentro desde `since`: abrir en `since + OPEN_DELAY_S`.
+    /// Đang đóng, con trỏ ở trong từ `since`: sẽ mở tại `since + OPEN_DELAY_S`.
     Arming { since: f64 },
-    /// Abierto, puntero dentro.
+    /// Đang mở, con trỏ ở trong.
     Open,
-    /// Abierto, puntero fuera desde `since`: cerrar en `since + CLOSE_DELAY_S`.
+    /// Đang mở, con trỏ ở ngoài từ `since`: sẽ đóng tại `since + CLOSE_DELAY_S`.
     Leaving { since: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HoverFsm {
     state: State,
-    /// Lo que espera el puntero dentro antes de abrir; `None`: solo con
-    /// clic (ajuste "Open the notch", D105).
+    /// Thời gian chờ con trỏ ở trong trước khi mở; `None`: chỉ mở khi nhấp
+    /// chuột (tùy chỉnh "Open the notch", D105).
     open_delay: Option<f64>,
 }
 
@@ -49,7 +49,7 @@ impl HoverFsm {
         }
     }
 
-    /// Cambia el retardo de apertura (`None`: el puntero no abre, un clic sí).
+    /// Đổi độ trễ khi mở (`None`: di chuột không mở, nhấp chuột vẫn mở).
     pub fn set_open_delay(&mut self, delay: Option<f64>) {
         self.open_delay = delay;
         if delay.is_none() && matches!(self.state, State::Arming { .. }) {
@@ -57,7 +57,7 @@ impl HoverFsm {
         }
     }
 
-    /// El puntero está sobre el notch en `now`.
+    /// Con trỏ đang nằm trên notch tại `now`.
     pub fn pointer_inside(&mut self, now: f64) {
         self.state = match self.state {
             State::Idle if self.open_delay.is_none() => State::Idle,
@@ -67,7 +67,7 @@ impl HoverFsm {
         };
     }
 
-    /// El puntero ha salido del notch en `now`.
+    /// Con trỏ đã rời khỏi notch tại `now`.
     pub fn pointer_outside(&mut self, now: f64) {
         self.state = match self.state {
             State::Arming { .. } => State::Idle,
@@ -80,7 +80,7 @@ impl HoverFsm {
         matches!(self.state, State::Open | State::Leaving { .. })
     }
 
-    /// Cuándo hay que llamar a [`HoverFsm::tick`] para que pase algo.
+    /// Thời điểm cần gọi [`HoverFsm::tick`] để trạng thái chuyển tiếp.
     pub fn next_deadline(&self) -> Option<f64> {
         match self.state {
             State::Arming { since } => Some(since + self.open_delay.unwrap_or(OPEN_DELAY_S)),
@@ -89,7 +89,7 @@ impl HoverFsm {
         }
     }
 
-    /// Avanza el reloj a `now`: abre o cierra si venció el plazo.
+    /// Đẩy đồng hồ tới `now`: mở hoặc đóng nếu đã hết hạn chờ.
     pub fn tick(&mut self, now: f64) -> Option<HoverEvent> {
         match self.state {
             State::Arming { since } if now + 1e-9 >= since + self.open_delay.unwrap_or(OPEN_DELAY_S) => {
@@ -104,14 +104,14 @@ impl HoverFsm {
         }
     }
 
-    /// Abrir ya, sin esperar el retardo: un clic sobre el notch cerrado, o
-    /// el puntero que vuelve mientras aún se está cerrando. Salir después
-    /// lo cierra como siempre.
+    /// Mở ngay lập tức, không chờ độ trễ: khi nhấp lên notch đang đóng, hoặc
+    /// khi con trỏ quay lại lúc đang đóng dở. Rời chuột sau đó vẫn đóng lại
+    /// như bình thường.
     pub fn open_now(&mut self) {
         self.state = State::Open;
     }
 
-    /// Cerrar ya, pase lo que pase (pantalla completa, Salir, un menú).
+    /// Đóng ngay lập tức bằng mọi giá (toàn màn hình, Thoát, hoặc mở menu).
     pub fn force_close(&mut self) {
         self.state = State::Idle;
     }
@@ -176,8 +176,8 @@ mod tests {
 
     #[test]
     fn open_now_then_leaving_closes_after_350ms() {
-        // Reapertura inmediata (el puntero vuelve mientras aún se cierra) o clic:
-        // el autómata queda Open y la salida sigue cerrándolo.
+        // Mở lại ngay lập tức (con trỏ quay lại lúc đang đóng) hoặc nhấp chuột:
+        // FSM giữ trạng thái Open và việc rời chuột vẫn đóng nó lại như thường.
         let mut h = HoverFsm::new();
         h.open_now();
         assert!(h.is_open());
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(h.next_deadline(), None);
         assert_eq!(h.tick(11.0), None);
         h.open_now();
-        assert!(h.is_open(), "un clic sigue abriendo");
+        assert!(h.is_open(), "nhấp chuột vẫn mở như thường");
     }
 
     #[test]

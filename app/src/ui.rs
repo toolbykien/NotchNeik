@@ -4,7 +4,7 @@
 //! region is recorded as a [`Hit`]. Mouse presses/releases from the window are
 //! resolved against the previous frame's hits, so a click shows up as
 //! `clicked == true` on the next frame (the app always repaints after input).
-// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+// Những phần chưa dùng sẽ được dùng trong các kế hoạch tiếp theo (Âm nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
 use crate::gfx::{Align, Canvas, TextStyle, Weight};
@@ -47,11 +47,11 @@ pub enum MouseButton {
     Right,
 }
 
-/// Una tecla para el campo de texto enfocado (o para `key_focus`).
+/// Một phím gửi tới ô nhập liệu đang được chọn (hoặc tới `key_focus`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyInput {
     Char(char),
-    /// Ctrl+V: el texto del portapapeles (la app lo lee).
+    /// Ctrl+V: văn bản từ clipboard (ứng dụng tự đọc).
     Paste(String),
     Backspace,
     Delete,
@@ -59,7 +59,7 @@ pub enum KeyInput {
     Escape,
     Up,
     Down,
-    /// Flechas, Inicio y Fin; el `bool` es "con Mayús" (extiende la selección).
+    /// Phím mũi tên, Home và End; `bool` là "có giữ Shift" (mở rộng vùng chọn).
     Move(Motion, bool),
     /// Ctrl+A.
     SelectAll,
@@ -69,19 +69,19 @@ pub enum KeyInput {
     Cut,
 }
 
-/// El campo que tiene el teclado: su texto con cursor y selección, y cuánto
-/// se ha desplazado el texto para que el cursor se vea.
+/// Ô đang nhận bàn phím: văn bản kèm con trỏ và vùng chọn, cùng khoảng
+/// cuộn của văn bản để con trỏ luôn hiển thị.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldEdit {
     pub id: WidgetId,
     pub edit: TextEdit,
     pub scroll: f32,
-    /// Las paradas del cursor y los grupos de DirectWrite del texto: se
-    /// miden cuando el texto cambia, no dos veces por frame (O39).
+    /// Các điểm dừng con trỏ và cụm ký tự DirectWrite của văn bản: chỉ đo
+    /// khi văn bản thay đổi, không đo hai lần mỗi khung hình (O39).
     pub measures: Memo<String, Measures>,
 }
 
-/// Los colores de un campo de texto.
+/// Bộ màu của một ô nhập liệu.
 pub struct FieldLook {
     pub bg: Color,
     pub hover: Color,
@@ -94,7 +94,7 @@ pub struct FieldLook {
 }
 
 impl FieldLook {
-    /// El del notch: claro sobre negro con acento aurora.
+    /// Giao diện cho notch: chữ sáng trên nền đen với màu nhấn aurora.
     pub const NOTCH: FieldLook = FieldLook {
         bg: Color::white(0.07),
         hover: Color::white(0.11),
@@ -107,7 +107,7 @@ impl FieldLook {
     };
 }
 
-/// Dónde puede ir el cursor (x de cada parada) y el largo de cada grupo.
+/// Các vị trí đặt được con trỏ (tọa độ x của mỗi điểm dừng) và độ dài từng cụm ký tự.
 pub type Measures = (Vec<f32>, Vec<u16>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,17 +147,17 @@ pub struct Input {
     pub keys: Vec<KeyInput>,
     /// Widget that owns keyboard focus.
     pub focused: Option<WidgetId>,
-    /// El campo de texto enfocado, con su cursor y su selección.
+    /// Ô nhập liệu đang được chọn, kèm con trỏ và vùng chọn của nó.
     pub edit: Option<FieldEdit>,
-    /// Mayús estaba pulsada en la última pulsación del ratón.
+    /// Phím Shift đang được giữ trong lần nhấn chuột gần nhất.
     pub shift: bool,
-    /// Ctrl estaba pulsado en la última pulsación del ratón.
+    /// Phím Ctrl đang được giữ trong lần nhấn chuột gần nhất.
     pub ctrl: bool,
-    /// Texto que un campo copió o cortó; la app lo lleva al portapapeles
-    /// tras el frame.
+    /// Văn bản mà một ô đã sao chép hoặc cắt; ứng dụng sẽ đưa vào clipboard
+    /// sau khi kết thúc khung hình.
     pub copy_out: Option<String>,
-    /// El cursor del campo enfocado (dp de la ventana), para colocar la
-    /// ventana de composición del IME; la app lo recoge tras el frame.
+    /// Vị trí con trỏ của ô đang được chọn (tính theo dp của cửa sổ), để đặt
+    /// cửa sổ nhập liệu IME; ứng dụng thu thập giá trị này sau khung hình.
     pub caret_rect: Option<Rect>,
 }
 
@@ -218,8 +218,8 @@ pub enum PillStyle {
     Primary(Color),
     /// A utility capsule whose label is in an accent colour (e.g. "Undo").
     UtilityAccent(Color),
-    /// Una acción que ahora no se puede hacer: fondo neutro quieto y la
-    /// etiqueta atenuada (anterior o siguiente sin otra canción).
+    /// Một hành động hiện không thể thực hiện: nền trung tính tĩnh và nhãn
+    /// mờ đi (bài trước hoặc bài tiếp theo khi không có bài nào khác).
     Disabled,
 }
 
@@ -267,9 +267,9 @@ impl<'a, 'g> Ui<'a, 'g> {
         self.live = true;
     }
 
-    /// Frames ambientales a `fps` como mucho (O7, O8): lo que se mueve
-    /// despacio pide solo lo que necesita. Manda el mayor de lo pedido en el
-    /// frame; sin ninguno, el ritmo de siempre (`ambient_fps`).
+    /// Khung hình nền ở tốc độ tối đa `fps` (O7, O8): thành phần chuyển động chậm
+    /// chỉ yêu cầu vừa đủ mức nó cần. Lấy mức cao nhất được yêu cầu trong
+    /// khung hình; nếu không có ai yêu cầu thì dùng nhịp mặc định (`ambient_fps`).
     pub fn request_live_fps(&mut self, fps: f64) {
         self.live = true;
         self.live_fps = Some(self.live_fps.map_or(fps, |f| f.max(fps)));
@@ -279,7 +279,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         self.live
     }
 
-    /// El ritmo que pidió `request_live_fps`, si alguien lo pidió.
+    /// Tốc độ khung hình do `request_live_fps` yêu cầu, nếu có thành phần gọi nó.
     pub fn live_fps(&self) -> Option<f64> {
         self.live_fps
     }
@@ -328,9 +328,8 @@ impl<'a, 'g> Ui<'a, 'g> {
         }
     }
 
-    /// Un interruptor: pista redondeada en `accent` si está activado, círculo
-    /// blanco al lado que toca. Devuelve `true` al hacer clic (quien llama
-    /// cambia el valor).
+    /// Công tắc bật/tắt: rãnh bo tròn màu `accent` khi bật, chấm tròn trắng
+    /// nằm ở phía tương ứng. Trả về `true` khi được nhấp (bên gọi tự đổi giá trị).
     pub fn switch(&mut self, id: WidgetId, r: Rect, on: bool, accent: Color) -> bool {
         let resp = self.button(id, r);
         let track = if on {
@@ -540,16 +539,16 @@ impl<'a, 'g> Ui<'a, 'g> {
         }
     }
 
-    /// Campo de texto de una línea (D54). Una pulsación lo enfoca y pone el
-    /// cursor donde cae el ratón (con Mayús, extiende la selección);
-    /// arrastrar selecciona. Con el foco atiende las teclas de `input.keys`:
-    /// Enter avisa (`submitted`) y conserva el foco, Escape lo suelta
-    /// (`cancelled`). Copiar y cortar dejan el texto en `input.copy_out`.
+    /// Ô nhập văn bản một dòng (D54). Một lần nhấn sẽ chọn ô và đặt con trỏ
+    /// tại vị trí chuột (giữ Shift để mở rộng vùng chọn); kéo chuột để bôi đen.
+    /// Khi đang chọn sẽ xử lý các phím trong `input.keys`: Enter báo (`submitted`)
+    /// và giữ nguyên chọn, Escape bỏ chọn (`cancelled`). Sao chép và cắt đưa
+    /// văn bản vào `input.copy_out`.
     pub fn text_field(&mut self, id: WidgetId, r: Rect, buf: &mut String, placeholder: &str, max_chars: usize) -> TextInputResp {
         self.text_field_with(id, r, buf, placeholder, max_chars, &FieldLook::NOTCH)
     }
 
-    /// [`Ui::text_field`] con otros colores (la ventana de Ajustes, D126).
+    /// [`Ui::text_field`] với bộ màu khác (cửa sổ Cài đặt, D126).
     pub fn text_field_with(
         &mut self,
         id: WidgetId,
@@ -580,8 +579,8 @@ impl<'a, 'g> Ui<'a, 'g> {
             if fe.edit.text() != *buf {
                 fe.edit.set_text(buf);
             }
-            // Dónde puede ir el cursor: fuera de los emoji compuestos y en cada
-            // letra de un texto de derecha a izquierda (D71, D76).
+            // Các vị trí đặt được con trỏ: không tách giữa emoji ghép và đặt đúng
+            // từng chữ cái trong văn bản phải sang trái (D71, D76).
             let text = fe.edit.text();
             let c = &mut *self.c;
             let (stops, clusters) = fe
@@ -589,8 +588,7 @@ impl<'a, 'g> Ui<'a, 'g> {
                 .get(text.clone(), || (c.char_stops(&text, &st), c.text_clusters(&text, &st)))
                 .clone();
             fe.edit.set_stops(cluster_starts(&text, &clusters));
-            // El ratón: la pulsación pone el cursor donde se pulsó, el
-            // arrastre selecciona hasta donde está.
+            // Chuột: nhấn đặt con trỏ tại chỗ nhấn, kéo chọn tới vị trí hiện tại.
             let at = if press {
                 self.input.press_pos
             } else if resp.pressed {
@@ -650,7 +648,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         let focused = self.input.focused == Some(id) && self.input.edit.as_ref().is_some_and(|e| e.id == id);
         out.focused = focused;
 
-        // Dibujo.
+        // Vẽ giao diện.
         let bg = if focused {
             look.focus
         } else if resp.hovered {
@@ -742,14 +740,14 @@ impl<'a, 'g> Ui<'a, 'g> {
     }
 }
 
-/// Si un campo de texto se pulsó este frame: con el botón aún abajo, o con
-/// un toque tan rápido (touchpad, lápiz) que el botón subió antes del frame
-/// y solo queda el clic.
+/// Kiểm tra ô nhập liệu có được nhấn trong khung hình này không: khi nút chuột
+/// vẫn đang giữ, hoặc khi chạm quá nhanh (touchpad, bút) khiến nút đã nhả
+/// trước khi tới khung hình này và chỉ còn lại sự kiện nhấp.
 fn field_press(pressed: bool, clicked: bool, just_pressed: bool) -> bool {
     just_pressed && (pressed || clicked)
 }
 
-/// La tecla de un campo de texto enfocado (en el notch y en Ajustes).
+/// Ánh xạ phím cho ô nhập liệu đang được chọn (trong notch và trong Cài đặt).
 pub fn map_key(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, ctrl: bool, shift: bool) -> Option<KeyInput> {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let k = match vk {
@@ -783,13 +781,13 @@ mod tests {
 
     #[test]
     fn a_quick_tap_still_presses_a_field() {
-        // Botón aún abajo en el frame de la pulsación.
+        // Nút vẫn đang giữ ở khung hình nhấn chuột.
         assert!(field_press(true, false, true));
-        // Un toque de touchpad: el botón ya subió antes del frame; queda el clic.
+        // Chạm nhẹ touchpad: nút đã nhả trước khung hình; chỉ còn sự kiện nhấp.
         assert!(field_press(false, true, true));
-        // Arrastrar (botón abajo, pulsación de un frame anterior) no es pulsar.
+        // Kéo chuột (nút đang giữ, nhấn từ khung hình trước) không phải là nhấn mới.
         assert!(!field_press(true, false, false));
-        // Un clic que no empezó aquí.
+        // Lần nhấp chuột không bắt đầu từ đây.
         assert!(!field_press(false, false, true));
     }
 }

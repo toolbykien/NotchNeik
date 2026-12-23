@@ -1,9 +1,9 @@
-//! Decodificación de imágenes con WIC (carátulas). [`decode_art`] corre en
-//! el hilo que llama: entra en el apartamento multihilo si el hilo aún no
-//! tiene ninguno y también funciona dentro de un STA existente.
+//! Giải mã ảnh bằng WIC (ảnh bìa). [`decode_art`] chạy trên luồng đang gọi:
+//! nó vào multithreaded apartment nếu luồng chưa thuộc apartment nào và cũng
+//! hoạt động được bên trong một STA sẵn có.
 //!
-//! El trabajador de miniaturas del Shelf está en `shelf_worker`, que usa los
-//! ayudantes de WIC de aquí.
+//! Worker xử lý ảnh thu nhỏ của Shelf nằm ở `shelf_worker`, dùng các hàm
+//! hỗ trợ WIC tại đây.
 
 use crate::gfx::{Image, ImageData};
 use windows::core::{Interface, Result as WinResult};
@@ -11,12 +11,12 @@ use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT, COINIT_MULTITHREADED};
 
-/// Decodificación más grande que se produce (contra valores absurdos de `max_px`).
+/// Kích thước giải mã lớn nhất cho phép (chống các giá trị `max_px` vô lý).
 const MAX_DECODE_PX: u32 = 4096;
 
-/// `CoInitializeEx` equilibrado para el hilo actual. Un hilo que ya vive en
-/// el otro tipo de apartamento (`RPC_E_CHANGED_MODE`) puede usar COM igual,
-/// así que no es un error; solo hay que no desinicializarlo.
+/// `CoInitializeEx` cân bằng cho luồng hiện tại. Luồng vốn đã ở loại
+/// apartment khác (`RPC_E_CHANGED_MODE`) vẫn dùng COM được bình thường, nên
+/// không phải lỗi; chỉ cần không hủy khởi tạo nó.
 pub(crate) struct ComInit(bool);
 
 impl ComInit {
@@ -38,9 +38,9 @@ pub(crate) fn wic_factory() -> WinResult<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
 
-/// Decodifica la carátula o la miniatura de lo que suena (PNG/JPEG/BMP/…) a
-/// BGRA premultiplicado, al tamaño al que se dibuja (O31): `side_px` de lado
-/// como mucho, o más ancha si es la de un vídeo.
+/// Giải mã ảnh bìa hoặc ảnh thu nhỏ của nội dung đang phát (PNG/JPEG/BMP/…)
+/// sang BGRA nhân trước (premultiplied), đúng kích thước vẽ (O31): cạnh dài
+/// tối đa `side_px`, hoặc rộng hơn nếu là ảnh của video.
 pub fn decode_art(bytes: &[u8], side_px: u32) -> Result<Image, String> {
     if bytes.is_empty() {
         return Err("no image data".into());
@@ -54,8 +54,8 @@ pub fn decode_art(bytes: &[u8], side_px: u32) -> Result<Image, String> {
 }
 
 unsafe fn decode_with(factory: &IWICImagingFactory, bytes: &[u8], side_px: u32) -> WinResult<Image> {
-    // El stream lee `bytes` en el sitio; todo objeto WIC creado aquí se
-    // libera antes de volver, así que el préstamo los sobrevive.
+    // Stream đọc trực tiếp từ `bytes`; mọi đối tượng WIC tạo ở đây đều được
+    // giải phóng trước khi trả về, nên tham chiếu mượn sống lâu hơn chúng.
     let stream = factory.CreateStream()?;
     stream.InitializeFromMemory(bytes)?;
     let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
@@ -78,7 +78,7 @@ pub(crate) unsafe fn source_size(src: &IWICBitmapSource) -> WinResult<(u32, u32)
     Ok((w, h))
 }
 
-/// Escala para que el lado mayor sea como mucho `max` (nunca amplía).
+/// Thu tỷ lệ để cạnh dài nhất tối đa bằng `max` (không bao giờ phóng to).
 pub(crate) fn fit_within(w: u32, h: u32, max: u32) -> (u32, u32) {
     let max = max.max(1);
     if w <= max && h <= max {
@@ -91,11 +91,11 @@ pub(crate) fn fit_within(w: u32, h: u32, max: u32) -> (u32, u32) {
     )
 }
 
-/// Formatos que el escalador puede tomar directamente del decodificador
-/// (opacos o ya premultiplicados). Escalarlos primero deja a JPEG usar su
-/// decodificación escalada rápida; el resto (alfa recto, paletas, CMYK, alta
-/// profundidad) se convierte antes a BGRA premultiplicado, para que los
-/// bordes transparentes no cojan franjas oscuras.
+/// Các định dạng mà bộ thu tỷ lệ có thể nhận trực tiếp từ bộ giải mã
+/// (không trong suốt hoặc đã nhân trước alpha). Thu tỷ lệ trước giúp JPEG dùng
+/// được bước giải mã thu gọn nhanh; phần còn lại (alpha thẳng, bảng màu, CMYK,
+/// độ sâu màu cao) được chuyển sang BGRA nhân trước trước đó, để viền trong suốt
+/// không bị dính dải tối.
 fn scale_first(fmt: &windows::core::GUID) -> bool {
     [
         GUID_WICPixelFormat24bppBGR,
@@ -121,8 +121,8 @@ unsafe fn convert_pbgra(factory: &IWICImagingFactory, src: &IWICBitmapSource) ->
     conv.cast()
 }
 
-/// Escala `src` (`size`) a `target` con Fant y devuelve filas BGRA
-/// premultiplicadas bien empaquetadas.
+/// Thu tỷ lệ `src` (`size`) về `target` bằng Fant và trả về các hàng BGRA
+/// nhân trước được đóng gói khít.
 pub(crate) unsafe fn to_pbgra(
     factory: &IWICImagingFactory,
     src: &IWICBitmapSource,
@@ -160,8 +160,8 @@ mod tests {
         assert_eq!(fit_within(10, 10, 0), (1, 1));
     }
 
-    /// Un BMP de 2×2 a 24 bits escrito a mano: cabecera de archivo (14 bytes),
-    /// cabecera DIB (40) y dos filas de 6 bytes rellenas a 8.
+    /// Một ảnh BMP 2×2 24-bit viết tay: header tệp (14 byte),
+    /// header DIB (40) và hai hàng 6 byte được đệm thành 8.
     fn tiny_bmp() -> Vec<u8> {
         let mut b = Vec::new();
         let u32le = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
@@ -181,7 +181,7 @@ mod tests {
         u32le(&mut b, 2835);
         u32le(&mut b, 0);
         u32le(&mut b, 0);
-        // Fila inferior: rojo, verde; fila superior: azul, blanco (BGR).
+        // Hàng dưới: đỏ, xanh lá; hàng trên: xanh dương, trắng (BGR).
         b.extend_from_slice(&[0, 0, 255, 0, 255, 0, 0, 0]);
         b.extend_from_slice(&[255, 0, 0, 255, 255, 255, 0, 0]);
         assert_eq!(b.len(), 70);
@@ -192,15 +192,15 @@ mod tests {
     fn decodes_a_tiny_bmp() {
         let img = decode_art(&tiny_bmp(), 160).expect("a decoded image");
         assert_eq!((img.width, img.height, img.pixels.len()), (2, 2, 16));
-        // Primera fila (arriba): azul opaco en BGRA premultiplicado.
+        // Hàng đầu (trên cùng): xanh dương đục ở dạng BGRA nhân trước.
         assert_eq!(&img.pixels[0..4], &[255, 0, 0, 255]);
         assert_eq!(&img.pixels[4..8], &[255, 255, 255, 255]);
-        // Reducida a 1 px de lado mayor.
+        // Thu nhỏ xuống cạnh dài nhất 1 px.
         let small = decode_art(&tiny_bmp(), 1).expect("a scaled image");
         assert_eq!((small.width, small.height), (1, 1));
     }
 
-    /// Un BMP gris de `w`×`h` a 24 bits.
+    /// Một ảnh BMP xám kích thước `w`×`h` 24-bit.
     fn gray_bmp(w: u32, h: u32) -> Vec<u8> {
         let row = (w * 3).div_ceil(4) * 4;
         let mut b = b"BM".to_vec();
@@ -217,11 +217,11 @@ mod tests {
 
     #[test]
     fn a_video_thumbnail_keeps_its_height() {
-        // La de una canción, como hasta ahora; la de un vídeo, más ancha.
+        // Ảnh bài hát giữ như trước; ảnh video thì rộng hơn.
         let size = |bmp: Vec<u8>| decode_art(&bmp, 62).map(|i| (i.width, i.height)).expect("a decoded image");
         assert_eq!(size(gray_bmp(300, 300)), (62, 62));
         assert_eq!(size(gray_bmp(480, 270)), (110, 62));
-        assert_eq!(size(gray_bmp(30, 20)), (30, 20), "nunca amplía");
+        assert_eq!(size(gray_bmp(30, 20)), (30, 20), "không bao giờ phóng to");
     }
 
     #[test]

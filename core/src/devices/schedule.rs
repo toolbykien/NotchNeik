@@ -1,17 +1,17 @@
-//! Cuándo se pregunta a los dispositivos (spec 5.3).
+//! Thời điểm hỏi thăm dò các thiết bị (spec 5.3).
 
-/// La ronda de fondo, si algún dispositivo necesita pregunta.
+/// Chu kỳ thăm dò nền nếu có thiết bị cần hỏi.
 pub const POLL_EVERY_S: f64 = 300.0;
-/// Al abrir el notch, una lectura más vieja que esto pide ronda.
+/// Khi mở notch, dữ liệu đọc cũ hơn ngưỡng này sẽ kích hoạt một đợt hỏi mới.
 pub const STALE_AFTER_S: f64 = 60.0;
-/// El plazo de cada consulta a un dispositivo.
+/// Thời gian chờ tối đa cho mỗi lần truy vấn thiết bị.
 pub const QUERY_TIMEOUT_MS: u32 = 500;
 
 pub fn stale(last_round_s: Option<f64>, now_s: f64) -> bool {
     last_round_s.is_none_or(|t| now_s - t > STALE_AFTER_S)
 }
 
-/// Cuándo toca la próxima ronda de fondo; `None` si nada necesita pregunta.
+/// Thời điểm diễn ra đợt thăm dò nền tiếp theo; `None` nếu không cần hỏi thiết bị nào.
 pub fn next_round(last_round_s: Option<f64>, now_s: f64, any_polled: bool) -> Option<f64> {
     if !any_polled {
         return None;

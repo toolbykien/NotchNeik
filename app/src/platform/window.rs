@@ -1,5 +1,5 @@
-//! Creación de ventanas, elección de monitor y reloj de frames enganchado al vblank.
-// Lo que aún no se usa lo usarán los planes siguientes (Música, Shelf, ajustes).
+//! Tạo cửa sổ, chọn màn hình và đồng hồ khung hình bám theo vblank.
+// Những phần chưa dùng tới sẽ được các kế hoạch tiếp theo sử dụng (Nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
 use crate::clock;
@@ -24,18 +24,18 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub const ISLAND_CLASS: PCWSTR = w!("NotchNeik.Island");
 pub const HELPER_CLASS: PCWSTR = w!("NotchNeik.Helper");
 pub const VISUAL_CLASS: PCWSTR = w!("NotchNeik.Visual");
-/// La ventana de ajustes (D106).
+/// Cửa sổ cài đặt (D106).
 pub const SETTINGS_CLASS: PCWSTR = w!("NotchNeik.Settings");
 
 pub type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> windows::Win32::Foundation::LRESULT;
 
-/// La ventana visual no recibe entrada y casi no tiene nada que atender.
+/// Cửa sổ hiển thị không nhận đầu vào và hầu như không cần xử lý gì.
 unsafe extern "system" fn visual_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     match msg {
-        // WS_EX_TRANSPARENT ya aparta los hit tests; si uno llega, sigue a la ventana del notch (mismo hilo).
+        // WS_EX_TRANSPARENT đã bỏ qua hit test; nếu lọt vào thì chuyển tiếp cho cửa sổ notch (cùng luồng).
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
-        // El renderer la coloca y dimensiona; cambiar de monitor no debe redimensionarla.
+        // Renderer tự đặt vị trí và kích thước cho nó; đổi màn hình không được đổi kích thước.
         WM_DPICHANGED => LRESULT(0),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
@@ -97,9 +97,9 @@ pub fn register_classes(island_proc: WndProc, helper_proc: WndProc, settings_pro
     }
 }
 
-/// El notch: ventana de herramienta sin borde, siempre encima, que no se
-/// activa, por capas con alfa por píxel (sin botón en la barra de tareas,
-/// nunca roba el foco al hacer clic).
+/// Notch: cửa sổ công cụ không viền, luôn trên cùng, không kích hoạt, phân lớp
+/// với kênh alpha từng pixel (không có nút trên thanh tác vụ, không bao giờ
+/// cướp tiêu điểm khi nhấp).
 pub fn create_island_window() -> Result<HWND> {
     unsafe {
         let hinst = GetModuleHandleW(None)?;
@@ -120,11 +120,11 @@ pub fn create_island_window() -> Result<HWND> {
     }
 }
 
-/// La ventana del renderer GPU, creada con su primer frame: muestra lo que
-/// dibuja DirectComposition y nunca recibe entrada. La ventana del notch solo
-/// lleva entonces la máscara de clics (un bitmap por capas), y ratón, lápiz y
-/// toque siguen su alfa. Es propiedad de la del notch, así que queda justo
-/// encima de ella cada vez que se eleva.
+/// Cửa sổ của GPU renderer, được tạo ở khung hình đầu tiên: hiển thị nội dung
+/// DirectComposition vẽ và không bao giờ nhận đầu vào. Khi đó cửa sổ notch
+/// chỉ giữ mặt nạ nhấp chuột (một bitmap phân lớp), và chuột, bút hay cảm ứng
+/// đi theo độ alpha của nó. Nó thuộc sở hữu của cửa sổ notch nên luôn nằm
+/// ngay phía trên mỗi khi được nâng lên.
 pub fn create_visual_window(island: HWND) -> Result<HWND> {
     let visual = unsafe {
         CreateWindowExW(
@@ -143,7 +143,7 @@ pub fn create_visual_window(island: HWND) -> Result<HWND> {
         )?
     };
     VISUAL.with(|v| v.set(visual.0 as isize));
-    // Lleva los píxeles: fuera de las capturas también si el cristal lo pide (D113).
+    // Mang các pixel hiển thị: cũng ẩn khỏi ảnh chụp nếu kính mờ yêu cầu (D113).
     if CAPTURE.with(|c| c.get()) {
         unsafe {
             let _ = SetWindowDisplayAffinity(visual, WDA_EXCLUDEFROMCAPTURE);
@@ -152,44 +152,44 @@ pub fn create_visual_window(island: HWND) -> Result<HWND> {
     Ok(visual)
 }
 
-// Ventanas fuera de las capturas (`exclude_from_capture`, `windows_build`):
-// lo piden el cristal y el ajuste "Ocultar en capturas" (D117).
+// Cửa sổ ẩn khỏi ảnh chụp (`exclude_from_capture`, `windows_build`):
+// do kính mờ và tùy chọn "Ẩn khi chụp màn hình" yêu cầu (D117).
 thread_local! {
-    // Lo que Windows tiene dicho ahora: el notch fuera de las capturas. Solo
-    // el hilo de la UI.
+    // Trạng thái Windows đang áp dụng hiện tại: notch có đang ẩn khỏi ảnh chụp
+    // không. Chỉ dùng trên luồng UI.
     static CAPTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    // Quién lo pide: el cristal y el usuario. Fuera si cualquiera lo pide.
+    // Ai yêu cầu: kính mờ và người dùng. Ẩn nếu một trong hai yêu cầu.
     static GLASS_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static USER_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    // La ventana visual, cuando el renderer GPU la creó (0 antes).
+    // Cửa sổ hiển thị, khi GPU renderer đã tạo (trước đó bằng 0).
     static VISUAL: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
-/// La ventana visual, si el renderer GPU creó una.
+/// Cửa sổ hiển thị, nếu GPU renderer đã tạo một cái.
 fn visual() -> Option<HWND> {
     let v = VISUAL.with(|v| v.get());
     (v != 0).then_some(HWND(v as *mut core::ffi::c_void))
 }
 
-/// El cristal pide dejar el notch fuera de capturas, grabaciones y
-/// pantallas compartidas (`on`), o ya no lo pide (D113). Sigue fuera si el
-/// usuario lo pidió. True si Windows tiene el notch como se pidió.
+/// Kính mờ yêu cầu giữ notch khỏi ảnh chụp, quay màn hình và chia sẻ màn hình
+/// (`on`), hoặc không yêu cầu nữa (D113). Vẫn ẩn nếu người dùng yêu cầu.
+/// Trả về true nếu Windows đang đặt đúng như yêu cầu.
 pub fn exclude_from_capture(hwnd: HWND, on: bool) -> bool {
     GLASS_WANTS.with(|g| g.set(on));
     let want = on || USER_WANTS.with(|u| u.get());
     apply_capture(hwnd, want)
 }
 
-/// El ajuste "Ocultar en capturas" (D117): el notch fuera de las capturas
-/// con cualquier estilo. Sin él, fuera solo si el cristal lo pide.
+/// Tùy chọn "Ẩn khi chụp màn hình" (D117): ẩn notch khỏi ảnh chụp với mọi
+/// kiểu dáng. Nếu tắt, chỉ ẩn khi kính mờ yêu cầu.
 pub fn hide_in_capture(hwnd: HWND, on: bool) {
     USER_WANTS.with(|u| u.set(on));
     let want = on || GLASS_WANTS.with(|g| g.get());
     apply_capture(hwnd, want);
 }
 
-/// Deja el notch fuera de las capturas (`on`) o dentro: la ventana del notch
-/// y la visual, donde dibuja el renderer GPU. True si Windows tiene lo pedido.
+/// Đặt notch ra ngoài ảnh chụp (`on`) hoặc đưa lại vào trong: gồm cửa sổ
+/// notch và cửa sổ hiển thị nơi GPU renderer vẽ. Trả về true nếu Windows áp dụng đúng.
 fn apply_capture(hwnd: HWND, on: bool) -> bool {
     if CAPTURE.with(|c| c.get()) == on {
         return true;
@@ -202,14 +202,14 @@ fn apply_capture(hwnd: HWND, on: bool) -> bool {
         let mut got = 0u32;
         GetWindowDisplayAffinity(h, &mut got).is_ok() && got == want.0
     };
-    // Las dos, aunque la primera se niegue.
+    // Áp dụng cho cả hai, kể cả khi cái đầu tiên từ chối.
     let island = set(hwnd);
     let ok = visual().is_none_or(set) && island;
     if ok {
         CAPTURE.with(|c| c.set(on));
         crate::pinfo!("capture: notch {}", if on { "left out" } else { "back in" });
     } else if on {
-        // A medias no sirve: las dos vuelven a las capturas.
+        // Áp dụng nửa vời không có tác dụng: đưa cả hai trở lại ảnh chụp.
         unsafe {
             let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
             if let Some(v) = visual() {
@@ -223,9 +223,8 @@ fn apply_capture(hwnd: HWND, on: bool) -> bool {
     ok
 }
 
-/// El número de compilación de Windows (19041 = Windows 10 versión 2004, la
-/// primera que sabe dejar una ventana fuera de las capturas en vez de
-/// pintarla de negro).
+/// Số bản dựng (build) của Windows (19041 = Windows 10 phiên bản 2004, bản
+/// đầu tiên hỗ trợ ẩn cửa sổ khỏi ảnh chụp thay vì tô đen nó).
 pub fn windows_build() -> Option<u32> {
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     let mut buf = [0u16; 32];
@@ -248,8 +247,8 @@ pub fn windows_build() -> Option<u32> {
     String::from_utf16_lossy(&buf[..len]).trim().parse().ok()
 }
 
-/// Ventana auxiliar oculta: icono de bandeja, registro AppBar (avisos de
-/// pantalla completa) y mensajes de energía.
+/// Cửa sổ phụ ẩn: biểu tượng khay hệ thống, đăng ký AppBar (thông báo toàn
+/// màn hình) và thông điệp nguồn điện.
 pub fn create_helper_window() -> Result<HWND> {
     unsafe {
         let hinst = GetModuleHandleW(None)?;
@@ -273,9 +272,9 @@ pub fn create_helper_window() -> Result<HWND> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonitorInfo {
     pub handle: isize,
-    /// Rectángulo completo del monitor en píxeles físicos.
+    /// Hình chữ nhật đầy đủ của màn hình theo pixel vật lý.
     pub rect: RECT,
-    /// Área de trabajo (sin la barra de tareas).
+    /// Vùng làm việc (không tính thanh tác vụ).
     pub work: RECT,
     pub dpi: u32,
 }
@@ -284,7 +283,7 @@ impl MonitorInfo {
     pub fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
     }
-    /// Y de la que cuelga el notch: bajo una barra de tareas arriba, si no el borde del monitor.
+    /// Tọa độ Y nơi notch treo xuống: bên dưới thanh tác vụ ở cạnh trên, nếu không thì cạnh trên màn hình.
     pub fn top(&self) -> i32 {
         if self.work.top > self.rect.top && self.work.left <= self.rect.left && self.work.right >= self.rect.right {
             self.work.top
@@ -317,9 +316,9 @@ pub fn monitor_info(hmon: HMONITOR) -> Option<MonitorInfo> {
     }
 }
 
-/// Un monitor conectado: su asa, su identificador de dispositivo (no cambia
-/// al reconectarlo; D103), su nombre (`\\.\DISPLAY1`), su rectángulo en
-/// píxeles de pantalla y si es el principal.
+/// Một màn hình đang kết nối: handle, mã định danh thiết bị (không đổi khi
+/// cắm lại; D103), tên (`\\.\DISPLAY1`), hình chữ nhật theo pixel màn hình
+/// và có phải màn hình chính không.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Display {
     pub handle: isize,
@@ -329,8 +328,8 @@ pub struct Display {
     pub primary: bool,
 }
 
-/// El `DeviceID` del monitor conectado a la salida `name` (`\\.\DISPLAY1`),
-/// o el nombre si Windows no lo da.
+/// `DeviceID` của màn hình nối với đầu ra `name` (`\\.\DISPLAY1`), hoặc tên
+/// nếu Windows không cung cấp.
 fn monitor_id(name: &[u16]) -> Option<String> {
     let mut dd = DISPLAY_DEVICEW {
         cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
@@ -341,7 +340,7 @@ fn monitor_id(name: &[u16]) -> Option<String> {
     (ok && len > 0).then(|| String::from_utf16_lossy(&dd.DeviceID[..len]))
 }
 
-/// Los monitores conectados ahora mismo.
+/// Các màn hình đang kết nối ngay lúc này.
 pub fn displays() -> Vec<Display> {
     unsafe extern "system" fn each(hmon: HMONITOR, _hdc: HDC, _rect: *mut RECT, lp: LPARAM) -> BOOL {
         let out = &mut *(lp.0 as *mut Vec<Display>);
@@ -371,8 +370,8 @@ pub fn pick_monitor(choice: &MonitorChoice) -> MonitorInfo {
     let all = displays();
     let keys: Vec<(String, String, bool)> = all.iter().map(|d| (d.id.clone(), d.name.clone(), d.primary)).collect();
     let picked = choose_monitor(choice, &keys).and_then(|(id, _, _)| all.iter().find(|d| &d.id == id));
-    // El elegido no está conectado: se usa el principal y la elección se
-    // conserva (vuelve sola al reconectarlo; D103).
+    // Màn hình đã chọn không còn kết nối: dùng màn hình chính và vẫn giữ lựa
+    // chọn cũ (sẽ tự quay lại khi cắm lại; D103).
     let found = picked.is_some_and(|d| match choice {
         MonitorChoice::Primary => true,
         MonitorChoice::Named(n) => &d.name == n,
@@ -403,9 +402,9 @@ pub fn pick_monitor(choice: &MonitorChoice) -> MonitorInfo {
     })
 }
 
-// ---------------------------------------------------------------- reloj de frames
+// ---------------------------------------------------------------- đồng hồ khung hình
 
-/// Frecuencia de refresco de `hmon` en Hz según su modo actual (0 si no se sabe).
+/// Tần số quét của `hmon` theo Hz dựa trên chế độ hiện tại (0 nếu không rõ).
 pub fn refresh_hz(hmon: HMONITOR) -> u32 {
     unsafe {
         let mut mi = MONITORINFOEXW::default();
@@ -425,7 +424,7 @@ pub fn refresh_hz(hmon: HMONITOR) -> u32 {
     }
 }
 
-/// La salida DXGI (pantalla) que muestra `hmon`, si algún adaptador la gobierna.
+/// Đầu ra DXGI (màn hình) hiển thị `hmon`, nếu có adapter điều khiển nó.
 fn output_for(hmon: HMONITOR) -> Option<IDXGIOutput> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
@@ -444,13 +443,13 @@ fn output_for(hmon: HMONITOR) -> Option<IDXGIOutput> {
     }
 }
 
-/// A qué espera el reloj en cada barrido vertical.
+/// Nguồn mà đồng hồ chờ ở mỗi lần quét dọc.
 enum Vblank {
-    /// `WaitForVBlank` en la pantalla del notch: su refresco real (60, 144, 240 Hz).
+    /// `WaitForVBlank` trên màn hình của notch: tần số quét thực (60, 144, 240 Hz).
     Output(IDXGIOutput),
-    /// Sin salida DXGI (algunas sesiones remotas): esperar a que DWM componga.
+    /// Không có đầu ra DXGI (một số phiên điều khiển từ xa): chờ DWM kết xuất.
     Dwm,
-    /// Ninguna de las dos bloquea bien: dormir un periodo (temporizador).
+    /// Cả hai đều không chặn ổn định: ngủ một chu kỳ (bộ đếm thời gian).
     Timer,
 }
 
@@ -470,8 +469,8 @@ impl Vblank {
         }
     }
 
-    /// Bloquea hasta el siguiente vblank. False si la fuente falló. El
-    /// temporizador lleva su propio horario en `next_due` (segundos mono).
+    /// Chặn cho tới vblank tiếp theo. Trả về false nếu nguồn lỗi. Bộ đếm thời
+    /// gian tự giữ lịch trong `next_due` (giây đơn điệu).
     fn wait(&self, period: f64, next_due: &mut f64) -> bool {
         match self {
             Vblank::Output(o) => unsafe { o.WaitForVBlank().is_ok() },
@@ -500,24 +499,24 @@ fn f64_store(a: &AtomicU64, v: f64) {
 struct ClockShared {
     active: Mutex<bool>,
     cv: Condvar,
-    /// Hay un WM_APP_FRAME en cola sin atender.
+    /// Đang có một WM_APP_FRAME trong hàng đợi chưa xử lý.
     pending: AtomicBool,
     stop: AtomicBool,
-    /// Enviar un frame cada n vblanks (1 = a la frecuencia completa).
+    /// Gửi một khung hình mỗi n vblank (1 = toàn bộ tần số quét).
     divisor: AtomicU32,
-    /// Tiempo enganchado (segundos mono) del último vblank.
+    /// Thời điểm gắn nhịp (giây đơn điệu) của vblank gần nhất.
     latest: AtomicU64,
-    /// Estimación del periodo de refresco (segundos).
+    /// Ước lượng chu kỳ làm tươi (giây).
     period: AtomicU64,
-    /// El monitor del notch (HMONITOR); el reloj sigue su pantalla.
+    /// Màn hình của notch (HMONITOR); đồng hồ bám theo màn hình này.
     monitor: AtomicIsize,
-    /// El reloj se reanudó tras estar parado (lo limpia la UI).
+    /// Đồng hồ vừa chạy lại sau khi dừng (UI xóa cờ này).
     resumed: AtomicBool,
-    /// Vblanks entre el frame anterior enviado y el más reciente.
+    /// Số vblank giữa khung hình đã gửi trước đó và khung hình mới nhất.
     periods: AtomicU32,
-    /// Frecuencia del modo de pantalla (Hz, 0 = desconocida).
+    /// Tần số của chế độ màn hình (Hz, 0 = chưa rõ).
     nominal_hz: AtomicU32,
-    /// Cambió la configuración de pantalla: releer la frecuencia y la salida.
+    /// Cấu hình màn hình đã thay đổi: đọc lại tần số và đầu ra.
     display_changed: AtomicBool,
 }
 
@@ -539,8 +538,8 @@ impl ClockShared {
         }
     }
 
-    /// Cambia el divisor; si baja, despierta una siesta en curso para que el
-    /// siguiente frame llegue en el próximo vblank y no al final de la siesta.
+    /// Đổi bộ chia; nếu giảm xuống, đánh thức giấc ngủ ngắn đang chạy để khung
+    /// hình tiếp theo đến ngay ở vblank kế tiếp chứ không đợi hết giấc ngủ.
     fn set_divisor(&self, n: u32) {
         let n = n.max(1);
         let old = self.divisor.swap(n, Ordering::Relaxed);
@@ -550,9 +549,9 @@ impl ClockShared {
         }
     }
 
-    /// Duerme `dur` entre frames ambientales tomados con divisor `div`. Vuelve
-    /// antes si el divisor baja, el reloj se para o se apaga. Devuelve true si
-    /// la siesta se cortó.
+    /// Ngủ `dur` giữa các khung hình nền được lấy với bộ chia `div`. Quay lại
+    /// sớm hơn nếu bộ chia giảm, đồng hồ dừng hoặc tắt hẳn. Trả về true nếu
+    /// giấc ngủ bị cắt ngang.
     fn nap(&self, div: u32, dur: std::time::Duration) -> bool {
         let deadline = std::time::Instant::now() + dur;
         let mut active = self.active.lock().unwrap();
@@ -569,23 +568,22 @@ impl ClockShared {
     }
 }
 
-/// Un frame dirigido por vblank, tal como lo ve el hilo de UI.
+/// Một khung hình điều phối bởi vblank, như luồng UI nhìn thấy.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameTick {
-    /// Tiempo enganchado (segundos mono) del vblank de este frame.
+    /// Thời điểm gắn nhịp (giây đơn điệu) của vblank cho khung hình này.
     pub vblank: f64,
-    /// Periodo de refresco (segundos).
+    /// Chu kỳ làm tươi (giây).
     pub period: f64,
-    /// Primer frame tras estar parado el reloj.
+    /// Khung hình đầu tiên sau khi đồng hồ tạm dừng.
     pub resumed: bool,
-    /// Vblanks desde el frame anterior enviado (1 = ninguno saltado).
+    /// Số vblank kể từ khung hình đã gửi trước đó (1 = không bỏ nhịp nào).
     pub periods: u32,
 }
 
-/// Envía `WM_APP_FRAME` en cada barrido vertical de la pantalla del notch
-/// mientras está activo, y duerme (cero CPU) mientras está parado. Los
-/// tiempos de frame van enganchados a la pantalla, así que cada paso de
-/// animación es un múltiplo exacto de su periodo.
+/// Gửi `WM_APP_FRAME` ở mỗi lần quét dọc của màn hình notch khi đang chạy,
+/// và ngủ (0% CPU) khi dừng. Thời điểm khung hình được gắn vào nhịp màn
+/// hình nên mỗi bước hoạt ảnh là bội số chính xác của chu kỳ quét.
 pub struct FrameClock {
     shared: Arc<ClockShared>,
 }
@@ -602,7 +600,7 @@ impl FrameClock {
         Self { shared }
     }
 
-    /// Arrancar (true) o parar (false) el reloj.
+    /// Bắt đầu (true) hoặc dừng (false) đồng hồ.
     pub fn set_active(&self, on: bool) {
         let mut a = self.shared.active.lock().unwrap();
         if *a != on {
@@ -611,19 +609,19 @@ impl FrameClock {
         }
     }
 
-    /// Enviar cada `n` vblanks (1 = cada refresco).
+    /// Gửi mỗi `n` vblank (1 = mỗi lần làm tươi).
     pub fn set_divisor(&self, n: u32) {
         self.shared.set_divisor(n);
     }
 
-    /// Seguir la pantalla en la que está el notch y releer su frecuencia
-    /// (puede haber cambiado entre 60 y 144 Hz en el mismo monitor).
+    /// Bám theo màn hình mà notch đang nằm trên và đọc lại tần số của nó
+    /// (có thể đã đổi giữa 60 và 144 Hz trên cùng một màn hình).
     pub fn set_monitor(&self, hmon: isize) {
         self.shared.monitor.store(hmon, Ordering::Relaxed);
         self.shared.display_changed.store(true, Ordering::Release);
     }
 
-    /// Frecuencia del modo de pantalla en Hz (estable, a diferencia de [`Self::period`]).
+    /// Tần số chế độ màn hình theo Hz (ổn định, khác với [`Self::period`]).
     pub fn nominal_hz(&self) -> f64 {
         match self.shared.nominal_hz.load(Ordering::Relaxed) {
             hz if hz >= 20 => hz as f64,
@@ -631,12 +629,12 @@ impl FrameClock {
         }
     }
 
-    /// Periodo de refresco de la pantalla del notch (segundos).
+    /// Chu kỳ làm tươi của màn hình notch (giây).
     pub fn period(&self) -> f64 {
         f64_load(&self.shared.period)
     }
 
-    /// Llamar cuando llega un `WM_APP_FRAME`: el vblank al que pertenece.
+    /// Gọi khi nhận được `WM_APP_FRAME`: thông tin vblank tương ứng.
     pub fn tick(&self) -> FrameTick {
         FrameTick {
             vblank: f64_load(&self.shared.latest),
@@ -646,7 +644,7 @@ impl FrameClock {
         }
     }
 
-    /// Llamar cuando un `WM_APP_FRAME` se ha atendido.
+    /// Gọi khi đã xử lý xong một `WM_APP_FRAME`.
     pub fn frame_handled(&self) {
         self.shared.pending.store(false, Ordering::Release);
     }
@@ -665,16 +663,16 @@ fn clock_thread(s: Arc<ClockShared>, hwnd: SendHwnd) {
     let mut src = Vblank::for_monitor(hmon(monitor));
     let mut timeline = VsyncTimeline::new(f64_load(&s.period));
     let mut hz = s.nominal_hz.load(Ordering::Relaxed);
-    // Cuándo se leyó por última vez el modo de pantalla (se relee cada
-    // segundo mientras corre: los modos cambian sin avisar a un hilo de fondo).
+    // Thời điểm đọc chế độ màn hình gần nhất (đọc lại mỗi giây khi đang chạy:
+    // chế độ có thể đổi mà không báo trước cho luồng nền).
     let mut checked_at = clock::mono();
     crate::pinfo!("frame clock: {} at {:.1} Hz", src.name(), 1.0 / timeline.period());
-    // Vblanks contados desde el último frame enviado.
+    // Số vblank đếm được từ khung hình gửi gần nhất.
     let mut since_post = u32::MAX;
-    // Esperas que volvieron al instante o fallaron seguidas (una fuente que no bloquea).
+    // Các lần chờ trả về ngay lập tức hoặc lỗi liên tiếp (nguồn không chịu chặn).
     let mut bad = 0u32;
-    // Cuándo cayó el reloj al temporizador (reintenta la pantalla de vez en
-    // cuando), y el siguiente tic del temporizador.
+    // Thời điểm đồng hồ chuyển sang bộ đếm thời gian (thử lại màn hình định
+    // kỳ), và mốc tiếp theo của bộ đếm thời gian.
     let mut timer_since = 0.0f64;
     let mut next_due = 0.0f64;
     let mut parked = true;
@@ -717,22 +715,21 @@ fn clock_thread(s: Arc<ClockShared>, hwnd: SendHwnd) {
                 timeline.reset();
             }
         } else if matches!(src, Vblank::Timer) && clock::mono() - timer_since > 5.0 {
-            // Puede que la pantalla vuelva a bloquear bien (estaba apagada, cambió de modo).
+            // Có thể màn hình đã chặn ổn định trở lại (trước đó tắt hoặc đổi chế độ).
             src = Vblank::for_monitor(hmon(m));
             bad = 0;
         }
 
         let period = timeline.period();
-        // Con divisor n (frames ambientales), dormir n-1 periodos menos un
-        // margen y esperar solo el vblank que toca: despertar en cada
-        // refresco para descartar 5 de cada 6 costaba más CPU que los
-        // propios frames.
+        // Với bộ chia n (khung hình nền), ngủ n-1 chu kỳ trừ một khoảng dự phòng
+        // rồi chỉ chờ đúng vblank cần thiết: thức dậy ở mỗi lần làm tươi để bỏ
+        // qua 5 trong 6 lần tốn CPU hơn cả chính việc vẽ khung hình.
         let div = s.divisor.load(Ordering::Relaxed);
         if div > 1 && since_post != u32::MAX && since_post + 1 < div {
             let skip = (div - since_post - 1) as f64;
             let nap = period * skip - 0.5 * period;
-            // Interrumpible: si la UI baja el divisor (empieza un movimiento),
-            // el frame siguiente llega en el próximo vblank.
+            // Có thể ngắt: nếu UI hạ bộ chia (bắt đầu chuyển động), khung hình
+            // tiếp theo sẽ tới ngay ở vblank kế tiếp.
             if nap > 0.001 && s.nap(div, std::time::Duration::from_secs_f64(nap)) {
                 continue;
             }
@@ -740,8 +737,8 @@ fn clock_thread(s: Arc<ClockShared>, hwnd: SendHwnd) {
         let t0 = clock::mono();
         let ok = src.wait(period, &mut next_due);
         let raw = clock::mono();
-        // Una espera que vuelve en mucho menos de un periodo, una y otra vez,
-        // no espera nada: marcar el paso con el temporizador en vez de girar.
+        // Lần chờ trả về nhanh hơn nhiều so với một chu kỳ, lặp đi lặp lại,
+        // nghĩa là không hề chờ: chuyển sang giữ nhịp bằng bộ đếm thời gian thay vì quay vòng.
         if !ok || raw - t0 < 0.15 * period {
             bad += 1;
             if bad >= 3 && !matches!(src, Vblank::Timer) {
@@ -806,9 +803,9 @@ mod tests {
         let t0 = std::time::Instant::now();
         let cut = s.nap(6, std::time::Duration::from_millis(800));
         t.join().unwrap();
-        assert!(cut, "la siesta debía cortarse");
+        assert!(cut, "giấc ngủ ngắn lẽ ra phải bị cắt ngang");
         assert!(t0.elapsed() < std::time::Duration::from_millis(300), "{:?}", t0.elapsed());
-        // Sin cambios, la siesta dura lo pedido.
+        // Không thay đổi gì thì giấc ngủ kéo dài đúng thời gian yêu cầu.
         let t1 = std::time::Instant::now();
         assert!(!s.nap(1, std::time::Duration::from_millis(40)));
         assert!(t1.elapsed() >= std::time::Duration::from_millis(35));

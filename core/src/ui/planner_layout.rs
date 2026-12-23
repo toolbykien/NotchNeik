@@ -1,48 +1,48 @@
-//! Disposición del planificador (spec del planificador, 6.2) para un cuerpo
-//! de `w`×`h` dp: 760×460, o menos si no cabe en la pantalla. Todo en dp
-//! relativos a la esquina superior izquierda del cuerpo. En pantallas
-//! bajas se pierden filas de las listas, no columnas (D64); en pantallas
-//! estrechas el calendario encoge antes que la columna derecha (D72).
+//! Bố cục trình lập lịch (spec trình lập lịch, 6.2) cho phần thân kích thước
+//! `w`×`h` dp: 760×460, hoặc nhỏ hơn nếu không vừa màn hình. Mọi thứ tính bằng
+//! dp tương đối theo góc trên trái của phần thân. Trên màn hình thấp sẽ bớt
+//! hàng trong danh sách chứ không bớt cột (D64); trên màn hình hẹp lịch co
+//! lại trước cột bên phải (D72).
 
 use crate::geom::{Point, Rect};
 
-/// Alto de una fila de tarea.
+/// Chiều cao một hàng tác vụ.
 pub const ROW_H: f32 = 26.0;
-/// Alto de una opción de un menú desplegable.
+/// Chiều cao một mục trong menu thả xuống.
 pub const MENU_ITEM_H: f32 = 24.0;
-/// Alto del encabezado de un día en "Next 7 days".
+/// Chiều cao tiêu đề của một ngày trong "Next 7 days".
 pub const AGENDA_HEADER_H: f32 = 22.0;
-/// Lo que hay que mover el puntero con el botón pulsado para empezar a
-/// arrastrar una fila (D74).
+/// Khoảng cách cần di chuyển con trỏ khi nhấn giữ nút để bắt đầu kéo một
+/// hàng (D74).
 pub const DRAG_START: f32 = 4.0;
 
-/// Si un movimiento de (`dx`, `dy`) con el botón pulsado ya es un arrastre.
+/// Kiểm tra xem di chuyển (`dx`, `dy`) khi đang nhấn giữ nút đã tính là kéo chưa.
 pub fn is_drag(dx: f32, dy: f32) -> bool {
     dx.hypot(dy) >= DRAG_START
 }
 
-/// Dónde se suelta una fila arrastrada (D74).
+/// Nơi thả một hàng đang kéo (D74).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropTarget {
-    /// Una celda del calendario.
+    /// Một ô trên lịch.
     Day(usize),
     /// "No date".
     NoDate,
 }
-/// Columna izquierda (calendario) y derecha (listas).
+/// Cột trái (lịch) và cột phải (danh sách).
 const LEFT_X: f32 = 24.0;
 const MAX_GRID_W: f32 = 330.0;
 const MIN_GRID_W: f32 = 240.0;
-/// Lo que el resto del panel ocupa a lo ancho además del calendario.
+/// Độ rộng phần còn lại của bảng ngoài lịch.
 const BESIDE_GRID: f32 = 430.0;
 const GRID_Y: f32 = 68.0;
 const MAX_CELL_H: f32 = 44.0;
 const GAP: f32 = 24.0;
 const RIGHT_MARGIN: f32 = 24.0;
-/// Lo que queda por debajo de la última fila útil (el radio de 32 de las esquinas).
+/// Phần chừa bên dưới hàng hữu ích cuối cùng (bán kính bo góc 32).
 const BOTTOM: f32 = 30.0;
 const FIELD_H: f32 = 26.0;
-/// Etiquetas del editor a la izquierda; sus valores empiezan aquí.
+/// Nhãn của trình chỉnh sửa ở bên trái; giá trị bắt đầu từ đây.
 const LABEL_W: f32 = 56.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +54,7 @@ pub struct PlannerLayout {
     pub next: Rect,
     pub today: Rect,
     pub close: Rect,
-    /// El selector de vista: "Month" y "Next 7 days" (D73).
+    /// Bộ chọn chế độ xem: "Month" và "Next 7 days" (D73).
     pub view_month: Rect,
     pub view_week: Rect,
     pub weekdays: Rect,
@@ -68,14 +68,14 @@ pub struct PlannerLayout {
     pub nodate_title: Rect,
     pub nodate_rows: Rect,
     pub nodate_add: Rect,
-    /// La columna derecha entera en "Next 7 days".
+    /// Toàn bộ cột phải trong chế độ "Next 7 days".
     pub agenda: Rect,
-    /// El editor de una tarea, que sustituye a la columna derecha.
+    /// Trình chỉnh sửa một tác vụ, thay thế cho cột phải.
     pub editor: EditorLayout,
 }
 
-/// El editor de una tarea (spec 6.2): "‹ Back", título, día, hora, lista,
-/// repetición, nota, Delete y Done, en la columna derecha.
+/// Trình chỉnh sửa tác vụ (spec 6.2): "‹ Back", tiêu đề, ngày, giờ, danh sách,
+/// lặp lại, ghi chú, Delete và Done, nằm ở cột bên phải.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EditorLayout {
     pub back: Rect,
@@ -125,7 +125,7 @@ impl EditorLayout {
     }
 }
 
-/// El editor de lista (D72): nombre, cinco colores, Delete y Done.
+/// Trình chỉnh sửa danh sách (D72): tên, năm màu, Delete và Done.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ListEditorLayout {
     pub panel: Rect,
@@ -135,9 +135,9 @@ pub struct ListEditorLayout {
     pub done: Rect,
 }
 
-/// El editor para un cuerpo de `w`×`h` con la columna derecha desde `x`:
-/// las filas cuelgan de arriba, los botones del borde de abajo, y lo que va
-/// a la derecha se pega al borde.
+/// Trình chỉnh sửa cho phần thân `w`×`h` với cột phải bắt đầu từ `x`:
+/// các hàng neo từ trên xuống, các nút neo ở cạnh dưới, và phần bên phải
+/// bám sát lề phải.
 fn editor(x: f32, w: f32, h: f32) -> EditorLayout {
     let right = w - RIGHT_MARGIN;
     let right_w = (right - x).max(0.0);
@@ -168,8 +168,8 @@ fn editor(x: f32, w: f32, h: f32) -> EditorLayout {
     }
 }
 
-/// Un menú desplegable de `items` opciones bajo `anchor` (de su ancho), o
-/// encima si no cabe hasta `h − 16`.
+/// Menu thả xuống gồm `items` mục bên dưới `anchor` (cùng chiều rộng), hoặc
+/// bên trên nếu không đủ chỗ tới `h − 16`.
 pub fn menu_rect(anchor: Rect, items: usize, h: f32) -> Rect {
     let mh = items as f32 * MENU_ITEM_H;
     let below = anchor.bottom() + 4.0;
@@ -181,13 +181,13 @@ pub fn menu_rect(anchor: Rect, items: usize, h: f32) -> Rect {
     Rect::new(anchor.x, y, anchor.w, mh)
 }
 
-/// La opción `i` de un menú.
+/// Mục thứ `i` của menu.
 pub fn menu_item(menu: Rect, i: usize) -> Rect {
     Rect::new(menu.x, menu.y + i as f32 * MENU_ITEM_H, menu.w, MENU_ITEM_H)
 }
 
-/// El editor de lista bajo `anchor` (el selector de lista del editor) y
-/// hasta `right`, o encima si no cabe hasta `h − 16`.
+/// Trình chỉnh sửa danh sách bên dưới `anchor` (bộ chọn danh sách của trình
+/// chỉnh sửa) và kéo dài tới `right`, hoặc bên trên nếu không vừa tới `h − 16`.
 pub fn list_editor(anchor: Rect, right: f32, h: f32) -> ListEditorLayout {
     let ph = 104.0;
     let below = anchor.bottom() + 4.0;
@@ -206,9 +206,9 @@ pub fn list_editor(anchor: Rect, right: f32, h: f32) -> ListEditorLayout {
     }
 }
 
-/// La disposición para un cuerpo de `w`×`h`. La barra superior y el
-/// calendario cuelgan de arriba; "No date" y su campo, del borde de abajo;
-/// la lista del día ocupa lo que queda entre medias.
+/// Bố cục cho phần thân `w`×`h`. Thanh trên cùng và lịch neo từ trên xuống;
+/// "No date" và ô nhập của nó neo ở cạnh dưới; danh sách của ngày chiếm
+/// phần không gian còn lại ở giữa.
 pub fn layout(w: f32, h: f32) -> PlannerLayout {
     let grid_w = (w - BESIDE_GRID).clamp(MIN_GRID_W, MAX_GRID_W);
     let divider_x = LEFT_X + grid_w + GAP;
@@ -248,7 +248,7 @@ pub fn layout(w: f32, h: f32) -> PlannerLayout {
 }
 
 impl PlannerLayout {
-    /// La celda `i` (0..42) del calendario: fila `i / 7`, columna `i % 7`.
+    /// Ô thứ `i` (0..42) của lịch: hàng `i / 7`, cột `i % 7`.
     pub fn cell_rect(&self, i: usize) -> Rect {
         let (row, col) = ((i / 7) as f32, (i % 7) as f32);
         Rect::new(
@@ -259,7 +259,7 @@ impl PlannerLayout {
         )
     }
 
-    /// La celda bajo `p`, si hay una.
+    /// Ô nằm dưới điểm `p`, nếu có.
     pub fn cell_at(&self, p: Point) -> Option<usize> {
         if !self.grid.contains(p) || self.cell_w <= 0.0 || self.cell_h <= 0.0 {
             return None;
@@ -269,8 +269,8 @@ impl PlannerLayout {
         (row < 6 && col < 7).then_some(row * 7 + col)
     }
 
-    /// El destino bajo `p` al soltar una fila: una celda del calendario, o
-    /// "No date" (su título y sus filas) si se ve.
+    /// Đích dưới điểm `p` khi thả một hàng: một ô trên lịch, hoặc "No date"
+    /// (tiêu đề và các hàng của nó) nếu đang hiển thị.
     pub fn drop_target(&self, p: Point, nodate_visible: bool) -> Option<DropTarget> {
         if let Some(i) = self.cell_at(p) {
             return Some(DropTarget::Day(i));
@@ -278,13 +278,13 @@ impl PlannerLayout {
         (nodate_visible && self.nodate_zone().contains(p)).then_some(DropTarget::NoDate)
     }
 
-    /// "No date" como destino de un arrastre: su título y sus filas.
+    /// "No date" làm đích thả khi kéo: gồm tiêu đề và các hàng của nó.
     pub fn nodate_zone(&self) -> Rect {
         let r = self.nodate_rows;
         Rect::new(r.x, self.nodate_title.y, r.w, r.bottom() - self.nodate_title.y)
     }
 
-    /// Cuántas filas de tarea caben en `r`.
+    /// Số hàng tác vụ vừa trong `r`.
     pub fn rows_fit(&self, r: Rect) -> usize {
         (r.h / ROW_H).floor().max(0.0) as usize
     }
@@ -404,7 +404,7 @@ mod tests {
         }
         let l = layout(760.0, 460.0);
         assert_eq!(l.view_month, Rect::new(536.0, 15.0, 64.0, 22.0));
-        assert_eq!(l.view_week, Rect::new(604.0, 15.0, 100.0, 22.0), "\"Próximos 7 días\" (D111)");
+        assert_eq!(l.view_week, Rect::new(604.0, 15.0, 100.0, 22.0), "nhãn \"Próximos 7 días\" (D111)");
         assert_eq!(l.agenda, Rect::new(402.0, 48.0, 334.0, 382.0));
     }
 

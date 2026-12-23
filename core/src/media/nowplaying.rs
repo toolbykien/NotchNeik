@@ -1,9 +1,8 @@
-//! Metadatos tal como los reproductores los informan a los controles
-//! multimedia de Windows: qué controles ofrece el notch y qué sesiones son un
-//! navegador.
+//! Siêu dữ liệu như các trình phát báo cho bộ điều khiển đa phương tiện của
+//! Windows: notch cung cấp nút điều khiển nào và phiên nào thuộc trình duyệt.
 
-/// Controles de transporte: lo que un reproductor informa a los controles
-/// multimedia de Windows, y lo que el notch ofrece para él.
+/// Điều khiển phát lại: những gì trình phát báo cho bộ điều khiển đa phương tiện
+/// của Windows và những gì notch hiển thị cho nó.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Controls {
     pub prev: bool,
@@ -12,8 +11,8 @@ pub struct Controls {
     pub seek: bool,
 }
 
-/// Lo que el notch ofrece para un reproductor que informa `reported`. Saltar
-/// dentro de la canción necesita una duración conocida.
+/// Những nút điều khiển notch cung cấp cho trình phát báo cáo `reported`.
+/// Tua trong bài hát đòi hỏi phải biết thời lượng.
 pub fn notch_controls(reported: Controls, has_duration: bool) -> Controls {
     Controls {
         seek: reported.seek && has_duration,
@@ -21,7 +20,7 @@ pub fn notch_controls(reported: Controls, has_duration: bool) -> Controls {
     }
 }
 
-/// Lo que suena: una canción o un vídeo. Decide la disposición de la pestaña.
+/// Nội dung đang phát: bài hát hoặc video. Quyết định bố cục của thẻ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MediaKind {
     #[default]
@@ -29,17 +28,17 @@ pub enum MediaKind {
     Video,
 }
 
-/// Desde qué proporción (ancho / alto) una miniatura es de vídeo.
+/// Ngưỡng tỷ lệ (rộng / cao) để xem ảnh thu nhỏ là của video.
 pub const VIDEO_ART_RATIO: f32 = 1.5;
 
-/// Si una imagen de `w`×`h` es apaisada como la de un vídeo.
+/// Ảnh kích thước `w`×`h` có nằm ngang như ảnh video hay không.
 pub fn is_wide_art(w: u32, h: u32) -> bool {
     h > 0 && w as f32 / h as f32 >= VIDEO_ART_RATIO
 }
 
-/// Si suena una canción o un vídeo (D156). `reported_video`: la app dice que
-/// es un vídeo; los navegadores Chromium dicen siempre "música", así que
-/// también cuenta la miniatura (`art`: ancho y alto en píxeles).
+/// Phân biệt đang phát nhạc hay video (D156). `reported_video`: app báo là
+/// video; các trình duyệt Chromium luôn báo là "nhạc", nên xét thêm ảnh thu
+/// nhỏ (`art`: chiều rộng và chiều cao theo pixel).
 pub fn media_kind(reported_video: bool, art: Option<(u32, u32)>) -> MediaKind {
     if reported_video || art.is_some_and(|(w, h)| is_wide_art(w, h)) {
         MediaKind::Video
@@ -48,7 +47,7 @@ pub fn media_kind(reported_video: bool, art: Option<(u32, u32)>) -> MediaKind {
     }
 }
 
-/// La segunda línea de un vídeo: el canal y la app, o lo que haya.
+/// Dòng thứ hai của video: kênh và app, hoặc bất kỳ phần nào có sẵn.
 pub fn video_line(artist: &str, app: &str) -> String {
     match (artist.trim(), app.trim()) {
         ("", app) => app.to_string(),
@@ -57,9 +56,9 @@ pub fn video_line(artist: &str, app: &str) -> String {
     }
 }
 
-/// Si `app_id` es un navegador web (sus pestañas informan títulos de vídeo con
-/// el canal como artista). Las web apps instaladas desde un navegador
-/// (`…_crx_…`, p. ej. YouTube Music) informan metadatos correctos y no cuentan.
+/// Kiểm tra `app_id` có phải trình duyệt web không (các tab báo tiêu đề video
+/// với tên kênh làm nghệ sĩ). Các web app cài từ trình duyệt (`…_crx_…`, ví dụ
+/// YouTube Music) báo siêu dữ liệu chuẩn nên không tính.
 pub fn is_browser(app_id: &str) -> bool {
     let id = app_id.trim().to_ascii_lowercase();
     if id.contains("_crx_") {
@@ -68,9 +67,9 @@ pub fn is_browser(app_id: &str) -> bool {
     is_firefox_hash(&id) || BROWSERS.iter().any(|b| id.contains(b))
 }
 
-/// La velocidad a la que avanza lo que suena. Un navegador que carga sigue
-/// diciendo "reproduciendo", pero a 0: la barra se queda quieta (D162). De los
-/// demás no se cree el 0, que puede ser un dato sin rellenar.
+/// Tốc độ tiến triển của nội dung đang phát. Trình duyệt đang tải vẫn báo
+/// "đang phát" nhưng tốc độ 0: thanh tiến trình đứng yên (D162). Với các ứng
+/// dụng khác thì không tin giá trị 0 vì có thể là trường chưa được điền.
 pub fn playback_rate(reported: Option<f64>, app_id: &str) -> f64 {
     match reported {
         Some(r) if r.is_finite() && r > 0.0 => r,
@@ -81,13 +80,13 @@ pub fn playback_rate(reported: Option<f64>, app_id: &str) -> f64 {
 
 const BROWSERS: [&str; 7] = ["chrome", "msedge", "microsoftedge", "brave", "opera", "firefox", "vivaldi"];
 
-/// Firefox registra un hash hexadecimal de 16 cifras de su ruta de instalación.
+/// Firefox đăng ký một mã băm thập lục phân 16 chữ số từ đường dẫn cài đặt.
 fn is_firefox_hash(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Una ventana del escritorio: su título, su programa (sin carpeta ni `.exe`)
-/// y el identificador de app que lleva puesto, si lleva.
+/// Một cửa sổ trên màn hình: tiêu đề, tên chương trình (không gồm thư mục hay
+/// `.exe`) và định danh ứng dụng gắn trên nó nếu có.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowInfo {
     pub title: String,
@@ -95,9 +94,9 @@ pub struct WindowInfo {
     pub app_id: String,
 }
 
-/// El índice de la ventana que reproduce `media_title` en la app `app_id`
-/// (D159). `windows` va de arriba abajo: gana la que lleva el título del vídeo
-/// y, si ninguna lo lleva (está en una pestaña de fondo), la primera de la app.
+/// Chỉ số của cửa sổ đang phát `media_title` trong ứng dụng `app_id` (D159).
+/// `windows` được xếp từ trên xuống dưới: ưu tiên cửa sổ có tiêu đề video và,
+/// nếu không cửa sổ nào có (đang ở tab nền), lấy cửa sổ đầu tiên của ứng dụng.
 pub fn pick_window(windows: &[WindowInfo], app_id: &str, media_title: &str) -> Option<usize> {
     let id = app_id.trim().to_lowercase();
     if id.is_empty() {
@@ -108,7 +107,7 @@ pub fn pick_window(windows: &[WindowInfo], app_id: &str, media_title: &str) -> O
     let of_app = |w: &WindowInfo| {
         let exe = w.exe_stem.to_lowercase();
         let own = w.app_id.to_lowercase();
-        // Una web app instalada corre en el navegador, pero no es él.
+        // Web app đã cài chạy bên trong trình duyệt, nhưng không phải bản thân trình duyệt.
         if own == id || own.contains("_crx_") {
             return own == id;
         }
@@ -123,11 +122,10 @@ pub fn pick_window(windows: &[WindowInfo], app_id: &str, media_title: &str) -> O
     with_title.or_else(|| windows.iter().position(of_app))
 }
 
-/// El sitio que reproduce una pestaña, juzgado por el título de la ventana del
-/// navegador ("Paper Boats - YouTube - Google Chrome"); los controles
-/// multimedia solo nombran el navegador. Solo cuenta una ventana que también
-/// muestre `media_title`, para que otra ventana con YouTube abierto no
-/// etiquete audio ajeno.
+/// Trang web đang phát trong một tab, suy ra từ tiêu đề cửa sổ trình duyệt
+/// ("Paper Boats - YouTube - Google Chrome"); bộ điều khiển đa phương tiện chỉ
+/// nêu tên trình duyệt. Chỉ xét cửa sổ cũng hiển thị `media_title` để tránh
+/// cửa sổ khác đang mở YouTube gắn nhầm nhãn cho âm thanh từ nguồn khác.
 pub fn site_from_window_title(window_title: &str, media_title: &str) -> Option<&'static str> {
     let media_title = media_title.trim();
     if media_title.is_empty() || !window_title.contains(media_title) {
@@ -142,21 +140,22 @@ pub fn site_from_window_title(window_title: &str, media_title: &str) -> Option<&
     }
 }
 
-/// Segundos que el notch sigue enseñando la canción anterior cuando el
-/// reproductor deja de informar una: al pasar de canción muchos dejan el
-/// título vacío (o la sesión desaparece) un momento antes de dar la nueva.
+/// Số giây notch tiếp tục hiển thị bài trước khi trình phát ngừng báo bài:
+/// khi chuyển bài, nhiều trình phát để trống tiêu đề (hoặc phiên biến mất)
+/// một lúc trước khi gửi bài mới.
 pub const NOTHING_GRACE_S: f64 = 1.5;
 
-/// La espera antes de decir "No suena nada" (D117).
+/// Thời gian chờ trước khi báo "Không có gì đang phát" (D117).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NothingGrace {
     since: Option<f64>,
 }
 
 impl NothingGrace {
-    /// El reproductor no informa ninguna canción en `now`; `showing` dice si
-    /// el notch enseña una. True cuando toca dejar de enseñarla: enseguida si
-    /// no había ninguna, o tras [`NOTHING_GRACE_S`] seguidos sin canción.
+    /// Trình phát không báo bài hát nào tại `now`; `showing` cho biết notch có
+    /// đang hiển thị bài nào không. Trả về `true` khi cần ngừng hiển thị: ngay lập
+    /// tức nếu trước đó chưa có bài nào, hoặc sau [`NOTHING_GRACE_S`] liên tiếp
+    /// không có bài.
     pub fn nothing(&mut self, now: f64, showing: bool) -> bool {
         if !showing {
             self.since = None;
@@ -170,29 +169,29 @@ impl NothingGrace {
         false
     }
 
-    /// Volvió a haber canción: se olvida la espera.
+    /// Đã có bài hát trở lại: đặt lại thời gian chờ.
     pub fn something(&mut self) {
         self.since = None;
     }
 
-    /// Cuándo vence la espera en marcha, si la hay.
+    /// Thời điểm hết hạn của khoảng chờ hiện tại, nếu đang chờ.
     pub fn deadline(&self) -> Option<f64> {
         self.since.map(|s| s + NOTHING_GRACE_S)
     }
 }
 
-/// La espera antes de enseñar con el nombre de su app algo que suena sin
-/// título (D160). Al pasar de canción muchos reproductores dejan el título
-/// vacío un momento: eso no cuenta (D117).
+/// Thời gian chờ trước khi hiển thị tên ứng dụng cho nội dung đang phát không có
+/// tiêu đề (D160). Khi chuyển bài, nhiều trình phát để trống tiêu đề một lúc:
+/// khoảng đó không được tính (D117).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UntitledGrace {
     since: Option<f64>,
 }
 
 impl UntitledGrace {
-    /// La sesión no tiene título en `now`. True cuando toca enseñarla con el
-    /// nombre de la app: tras [`NOTHING_GRACE_S`] sonando así o si ya se
-    /// enseñaba (`shown`), aunque esté en pausa.
+    /// Phiên phát không có tiêu đề tại `now`. Trả về `true` khi cần hiển thị kèm
+    /// tên app: sau [`NOTHING_GRACE_S`] phát không tiêu đề hoặc nếu đã đang hiển
+    /// thị (`shown`), kể cả khi đang tạm dừng.
     pub fn untitled(&mut self, now: f64, playing: bool, shown: bool) -> bool {
         if shown {
             return true;
@@ -204,12 +203,12 @@ impl UntitledGrace {
         now - *self.since.get_or_insert(now) >= NOTHING_GRACE_S
     }
 
-    /// Hay título, o la sesión es otra: se olvida la espera.
+    /// Đã có tiêu đề hoặc chuyển sang phiên khác: đặt lại thời gian chờ.
     pub fn titled(&mut self) {
         self.since = None;
     }
 
-    /// Cuándo vence la espera en marcha, si la hay.
+    /// Thời điểm hết hạn của khoảng chờ hiện tại, nếu đang chờ.
     pub fn deadline(&self) -> Option<f64> {
         self.since.map(|s| s + NOTHING_GRACE_S)
     }
@@ -241,16 +240,28 @@ mod tests {
             w("Reproductor", "ApplicationFrameHost", PLAYER),
             w("Otra cosa", "firefox", ""),
         ];
-        assert_eq!(pick_window(&ws, "MSEdge", "Mi vídeo"), Some(1), "la del título, no la primera");
-        assert_eq!(pick_window(&ws, "MSEdge", "Otro"), Some(0), "sin título, la primera de la app");
+        assert_eq!(
+            pick_window(&ws, "MSEdge", "Mi vídeo"),
+            Some(1),
+            "cửa sổ chứa tiêu đề, không phải cái đầu tiên"
+        );
+        assert_eq!(
+            pick_window(&ws, "MSEdge", "Otro"),
+            Some(0),
+            "không khớp tiêu đề thì lấy cái đầu tiên của app"
+        );
         assert_eq!(pick_window(&ws, "MSEdge", ""), Some(0));
         assert_eq!(pick_window(&ws, "msedge.exe", "Mi vídeo"), Some(1));
         assert_eq!(pick_window(&ws, r"C:\Program Files\Edge\msedge.exe", "Mi vídeo"), Some(1));
         assert_eq!(pick_window(&ws, PLAYER, "x"), Some(3));
-        assert_eq!(pick_window(&ws, "308046B0AF4A39CB", "x"), Some(4), "Firefox informa un hash");
-        assert_eq!(pick_window(&ws, "Spotify.exe", "Mi vídeo"), None, "nunca la de otra app");
+        assert_eq!(pick_window(&ws, "308046B0AF4A39CB", "x"), Some(4), "Firefox báo bằng mã hash");
+        assert_eq!(
+            pick_window(&ws, "Spotify.exe", "Mi vídeo"),
+            None,
+            "không bao giờ lấy cửa sổ app khác"
+        );
         assert_eq!(pick_window(&ws, "", "Mi vídeo"), None);
-        // Opera informa un identificador largo que lleva su nombre dentro.
+        // Opera báo một định danh dài có chứa tên của nó bên trong.
         let opera = [w("Mi vídeo - Opera", "opera", "")];
         assert_eq!(pick_window(&opera, "OperaSoftware.OperaWebBrowser.1700", "Mi vídeo"), Some(0));
     }
@@ -269,11 +280,11 @@ mod tests {
     #[test]
     fn what_plays_untitled_is_shown_after_the_grace() {
         let mut g = UntitledGrace::default();
-        assert!(!g.untitled(10.0, true, false), "el hueco entre dos canciones");
+        assert!(!g.untitled(10.0, true, false), "khoảng trống giữa hai bài hát");
         assert_eq!(g.deadline(), Some(10.0 + NOTHING_GRACE_S));
         assert!(!g.untitled(11.0, true, false));
-        assert!(g.untitled(11.5, true, false), "sigue sonando sin título");
-        // Ya enseñado, se queda en pausa: si no, no se podría reanudar.
+        assert!(g.untitled(11.5, true, false), "vẫn đang phát không tiêu đề");
+        // Đã hiển thị rồi thì giữ nguyên khi tạm dừng: nếu không sẽ không thể phát tiếp.
         assert!(g.untitled(20.0, false, true));
     }
 
@@ -281,9 +292,9 @@ mod tests {
     fn a_pause_or_a_title_restarts_the_untitled_grace() {
         let mut g = UntitledGrace::default();
         g.untitled(10.0, true, false);
-        assert!(!g.untitled(11.0, false, false), "parado no cuenta");
+        assert!(!g.untitled(11.0, false, false), "đang dừng thì không tính");
         assert_eq!(g.deadline(), None);
-        assert!(!g.untitled(12.0, true, false), "empieza de nuevo");
+        assert!(!g.untitled(12.0, true, false), "bắt đầu đếm lại");
         g.titled();
         assert_eq!(g.deadline(), None);
         assert!(!g.untitled(14.0, true, false));
@@ -309,14 +320,14 @@ mod tests {
 
     #[test]
     fn a_video_is_told_by_the_app_or_by_a_wide_thumbnail() {
-        assert_eq!(media_kind(true, None), MediaKind::Video, "sin miniatura, manda la app");
+        assert_eq!(media_kind(true, None), MediaKind::Video, "không có ảnh thu nhỏ thì theo app");
         assert_eq!(media_kind(true, Some((300, 300))), MediaKind::Video);
         assert_eq!(media_kind(false, Some((1280, 720))), MediaKind::Video);
-        assert_eq!(media_kind(false, Some((150, 83))), MediaKind::Video, "la de YouTube en Edge");
-        assert_eq!(media_kind(false, Some((110, 62))), MediaKind::Video, "también ya reducida");
-        assert_eq!(media_kind(false, Some((640, 480))), MediaKind::Music, "4:3 no llega a 1,5");
+        assert_eq!(media_kind(false, Some((150, 83))), MediaKind::Video, "ảnh YouTube trên Edge");
+        assert_eq!(media_kind(false, Some((110, 62))), MediaKind::Video, "cả khi đã thu nhỏ");
+        assert_eq!(media_kind(false, Some((640, 480))), MediaKind::Music, "4:3 chưa đạt 1,5");
         assert_eq!(media_kind(false, Some((300, 300))), MediaKind::Music);
-        assert_eq!(media_kind(false, Some((720, 1280))), MediaKind::Music, "vertical");
+        assert_eq!(media_kind(false, Some((720, 1280))), MediaKind::Music, "ảnh dọc");
         assert_eq!(media_kind(false, Some((100, 0))), MediaKind::Music);
         assert_eq!(media_kind(false, None), MediaKind::Music);
     }
@@ -376,7 +387,7 @@ mod tests {
             site_from_window_title("Paper Boats - YouTube Music - Google Chrome", "Paper Boats"),
             Some("YouTube Music")
         );
-        // Otra pestaña o sitio delante, o sin título que comparar.
+        // Tab hoặc trang khác nằm trước, hoặc không có tiêu đề để đối chiếu.
         assert_eq!(site_from_window_title("Other Video - YouTube - Google Chrome", t), None);
         assert_eq!(site_from_window_title(&format!("{t} - Vimeo - Google Chrome"), t), None);
         assert_eq!(site_from_window_title("Something - YouTube - Google Chrome", " "), None);
@@ -385,11 +396,11 @@ mod tests {
     #[test]
     fn a_short_gap_between_tracks_is_not_nothing() {
         let mut g = NothingGrace::default();
-        // Se pasa de canción: el reproductor no informa nada un momento.
+        // Đang chuyển bài: trình phát tạm thời không báo gì.
         assert!(!g.nothing(10.0, true));
         assert_eq!(g.deadline(), Some(10.0 + NOTHING_GRACE_S));
-        assert!(!g.nothing(10.5, true), "el reloj no vuelve a empezar");
-        // Llega la canción nueva: se olvida la espera.
+        assert!(!g.nothing(10.5, true), "đồng hồ không chạy lại từ đầu");
+        // Có bài mới: xóa trạng thái chờ.
         g.something();
         assert_eq!(g.deadline(), None);
         assert!(!g.nothing(20.0, true));

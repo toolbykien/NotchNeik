@@ -1,5 +1,5 @@
-//! Caché de letras en disco y elección de la letra que se muestra: lógica
-//! pura; el servicio `lyrics` de la app pone los archivos y las peticiones.
+//! Bộ nhớ đệm lời bài hát trên đĩa và chọn lời hiển thị: logic thuần túy;
+//! dịch vụ `lyrics` của app đảm nhiệm việc đọc/ghi tệp và gửi yêu cầu mạng.
 
 use crate::lrc::{parse_lrc, LyricLine, Lyrics};
 use crate::lrclib::{timing_fits, LrclibRecord, MIN_LINES};
@@ -152,11 +152,11 @@ pub fn prune_victims(mut files: Vec<(Option<SystemTime>, PathBuf)>, max: usize, 
     files.into_iter().take(excess).map(|(_, p)| p).collect()
 }
 
-/// El disyuntor de LRCLIB (O4): tras `fails` fallos seguidos del servidor o
-/// de la red sin ninguna respuesta buena en medio, cuánto esperar antes de
-/// la siguiente petición, sea de la canción que sea. Un fallo suelto no
-/// para nada; a partir del segundo, 60 s, 2, 5 y 15 min, o lo que pida el
-/// `Retry-After` del servidor si es más (con el mismo techo de 15 min).
+/// Bộ ngắt mạch của LRCLIB (O4): sau `fails` lần lỗi liên tiếp từ máy chủ hoặc
+/// mạng mà không có phản hồi thành công nào xen giữa, trả về thời gian cần chờ
+/// trước yêu cầu tiếp theo bất kể bài hát nào. Một lỗi đơn lẻ không chặn gì;
+/// từ lần thứ hai trở đi là 60 giây, 2, 5 và 15 phút, hoặc theo `Retry-After`
+/// của máy chủ nếu lớn hơn (vẫn giữ trần 15 phút).
 pub fn breaker_wait(fails: u32, retry_after_s: Option<u64>) -> Option<Duration> {
     const STEPS: [u64; 4] = [60, 120, 300, 900];
     if fails < 2 {
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn the_breaker_opens_on_the_second_failure_and_grows() {
         assert_eq!(breaker_wait(0, None), None);
-        assert_eq!(breaker_wait(1, Some(30)), None, "un fallo suelto no para");
+        assert_eq!(breaker_wait(1, Some(30)), None, "một lỗi đơn lẻ không chặn");
         assert_eq!(breaker_wait(2, None), Some(Duration::from_secs(60)));
         assert_eq!(breaker_wait(3, None), Some(Duration::from_secs(120)));
         assert_eq!(breaker_wait(4, None), Some(Duration::from_secs(300)));
@@ -181,9 +181,9 @@ mod tests {
         assert_eq!(
             breaker_wait(2, Some(400)),
             Some(Duration::from_secs(400)),
-            "manda el Retry-After si es más"
+            "ưu tiên Retry-After nếu lớn hơn"
         );
-        assert_eq!(breaker_wait(2, Some(9999)), Some(Duration::from_secs(900)), "con techo");
+        assert_eq!(breaker_wait(2, Some(9999)), Some(Duration::from_secs(900)), "có giới hạn trần");
     }
 
     // Fixtures are original placeholder text, not real lyrics.
@@ -210,7 +210,7 @@ mod tests {
         let l = lyrics_for(&r, 200).unwrap();
         assert!(!l.synced);
         assert_eq!(l.text_lines(), 4);
-        // Con la duración correcta sigue sincronizada.
+        // Với đúng thời lượng thì vẫn giữ đồng bộ.
         r.duration = Some(201.0);
         assert!(lyrics_for(&r, 200).unwrap().synced);
     }

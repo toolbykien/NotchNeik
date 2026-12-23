@@ -1,5 +1,5 @@
-//! Aparatos Bluetooth que se conectan o desconectan, con su batería; la app
-//! solo avisa de los de audio que se conectan (D96).
+//! Thiết bị Bluetooth kết nối hoặc ngắt kết nối kèm mức pin; app
+//! chỉ thông báo khi thiết bị âm thanh kết nối (D96).
 //!
 //! Bluetooth connect/disconnect pop-ups with battery level.
 //!
@@ -101,12 +101,12 @@ impl BluetoothService {
 }
 
 impl BluetoothService {
-    /// Enciende o apaga la batería de los dispositivos (NotchNeik).
+    /// Bật hoặc tắt theo dõi pin của các thiết bị (NotchNeik).
     pub fn set_devices(&self, on: bool) {
         let _ = self.tx.send(Msg::SetDevices(on));
     }
 
-    /// Una ronda de batería ya (NotchNeik).
+    /// Chạy một lượt đọc pin ngay (NotchNeik).
     pub fn refresh_devices(&self) {
         let _ = self.tx.send(Msg::RefreshDevices);
     }
@@ -239,9 +239,9 @@ enum Msg {
         kind: Kind,
         aborted: bool,
     },
-    /// La batería de los dispositivos se enciende o se apaga (NotchNeik).
+    /// Bật hoặc tắt theo dõi pin của các thiết bị (NotchNeik).
     SetDevices(bool),
-    /// Una ronda de batería ya (NotchNeik).
+    /// Chạy một lượt đọc pin ngay (NotchNeik).
     RefreshDevices,
     Shutdown,
 }
@@ -449,8 +449,8 @@ struct Worker {
     /// Endpoint id -> device key.
     keys: HashMap<String, String>,
     slots: [Slot; 2],
-    /// La batería de los dispositivos (NotchNeik, spec de dispositivos 5.3):
-    /// encendida, cuándo toca la próxima ronda y lo último que se mandó.
+    /// Pin của các thiết bị (NotchNeik, spec thiết bị 5.3):
+    /// đang bật hay tắt, thời điểm lượt tiếp theo và dữ liệu gửi gần nhất.
     devices_on: bool,
     battery_due: Option<Instant>,
     battery_sent: HashMap<String, notchneik_core::devices::DeviceReading>,
@@ -576,7 +576,7 @@ impl Worker {
                 if self.live(kind, gen).is_some() {
                     self.slots[kind.index()].enumerated = true;
                     crate::pinfo!("bluetooth: {} watcher ready", kind.label());
-                    // Los ya conectados al arrancar: su batería también.
+                    // Các thiết bị đã kết nối sẵn lúc khởi động: đọc pin của chúng luôn.
                     if self.devices_on {
                         self.battery_due = Some(Instant::now());
                     }
@@ -812,9 +812,9 @@ impl Worker {
         });
     }
 
-    /// Lee la batería de los conectados (con los plazos de siempre) y manda
-    /// lo que cambió; los que se fueron, `DeviceGone`. La próxima ronda, en
-    /// `POLL_EVERY_S` si queda alguno conectado (spec de dispositivos, 5.3).
+    /// Đọc pin của các thiết bị đang kết nối (với các giới hạn thời gian như thường lệ) và gửi
+    /// những gì thay đổi; thiết bị đã ngắt thì gửi `DeviceGone`. Lượt tiếp theo sau
+    /// `POLL_EVERY_S` nếu còn ít nhất một thiết bị kết nối (spec thiết bị, 5.3).
     fn battery_round(&mut self, now: Instant) {
         use notchneik_core::devices::{Battery, DeviceReading, Source};
         let connected: Vec<String> = self.devices.iter().filter(|(_, d)| d.connected()).map(|(k, _)| k.clone()).collect();
@@ -859,13 +859,13 @@ impl Worker {
             }
         }
         let poll = Duration::from_secs_f64(notchneik_core::devices::schedule::POLL_EVERY_S);
-        // Solo si alguno da batería: si no, hasta que se conecte otro.
+        // Chỉ lặp lại nếu có thiết bị trả về pin: nếu không thì chờ đến khi có thiết bị khác kết nối.
         self.battery_due = (!seen.is_empty()).then(|| now + poll);
     }
 }
 
-/// El id de un dispositivo Bluetooth: su contenedor, con el mismo formato
-/// que el de HID (`{GUID}` en mayúsculas), para que se unan (D139).
+/// ID của một thiết bị Bluetooth: container của nó, cùng định dạng
+/// với HID (`{GUID}` viết hoa), để gộp chung lại (D139).
 fn device_id(key: &str, container: Option<GUID>) -> notchneik_core::devices::DeviceId {
     match container {
         Some(g) => notchneik_core::devices::DeviceId::container(&format!("{{{g:?}}}").to_uppercase(), None),
@@ -873,8 +873,8 @@ fn device_id(key: &str, container: Option<GUID>) -> notchneik_core::devices::Dev
     }
 }
 
-/// El tipo de un dispositivo Bluetooth: de audio, cascos; si no, por su
-/// nombre (la clase de Windows solo dice "periférico").
+/// Loại của một thiết bị Bluetooth: thiết bị âm thanh là tai nghe; nếu không thì
+/// đoán theo tên (lớp thiết bị của Windows chỉ báo là "thiết bị ngoại vi").
 fn kind_from(audio: bool, name: &str) -> notchneik_core::devices::DeviceKind {
     use notchneik_core::devices::DeviceKind;
     if audio {

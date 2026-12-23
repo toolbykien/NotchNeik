@@ -211,11 +211,11 @@ pub mod palette {
     pub const AURORA_SKY: Color = Color::hex(0x38BDF8);
     pub const AURORA_INDIGO: Color = Color::hex(0x6366F1);
     pub const AURORA_VIOLET: Color = Color::hex(0xA855F7);
-    /// Acentos propios de las páginas: concentración y descanso del Pomodoro, agua.
+    /// Màu nhấn riêng của các trang: tập trung và nghỉ ngơi của Pomodoro, nước uống.
     pub const FOCUS: Color = Color::hex(0xFF7A59);
     pub const BREAK: Color = Color::hex(0x5ED6A0);
     pub const WATER: Color = Color::hex(0x4AB3FF);
-    /// Los colores de las listas de tareas (`todo::ListColor`).
+    /// Màu của các danh sách công việc (`todo::ListColor`).
     pub const TASK_SKY: Color = Color::hex(0x62B6FF);
     pub const TASK_CORAL: Color = Color::hex(0xFF7F6E);
     pub const TASK_MINT: Color = Color::hex(0x4FD9B0);

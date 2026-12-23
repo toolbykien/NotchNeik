@@ -1,35 +1,35 @@
-//! Disposición de la columna de letra del modo Letras: qué filas se ven, a
-//! qué altura, con qué escala y qué alfa, con la línea actual centrada y un
-//! desplazamiento continuo hacia la siguiente. Una línea larga se parte en
-//! varias filas en vez de cortarse con puntos suspensivos: cada línea trae su
-//! alto medido y las vecinas se apartan lo que ocupa.
+//! Bố cục cột lời bài hát của chế độ Lời bài hát: những dòng nào hiển thị,
+//! ở độ cao nào, với tỉ lệ và alpha bao nhiêu, giữ dòng hiện tại ở chính giữa
+//! và cuộn liên tục sang dòng tiếp theo. Một dòng dài được ngắt thành nhiều
+//! hàng thay vì cắt bằng dấu ba chấm: mỗi dòng mang theo chiều cao đã đo và
+//! các dòng lân cận tự giãn ra vừa đúng phần nó chiếm.
 
-/// Una fila de letra a dibujar.
+/// Một dòng lời bài hát cần vẽ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    /// Índice de la línea en la letra.
+    /// Chỉ mục của câu hát trong lời bài hát.
     pub index: usize,
-    /// Centro vertical, relativo al borde superior del área.
+    /// Tâm theo chiều dọc, tính từ cạnh trên của vùng hiển thị.
     pub y: f32,
-    /// Alto de la línea (una o varias filas de texto).
+    /// Chiều cao của câu hát (một hoặc nhiều hàng chữ).
     pub h: f32,
-    /// 1 la línea actual, menor las demás.
+    /// 1 cho dòng hiện tại, nhỏ hơn cho các dòng khác.
     pub scale: f32,
-    /// 1 la línea actual, atenuadas las demás.
+    /// 1 cho dòng hiện tại, mờ đi cho các dòng khác.
     pub alpha: f32,
 }
 
-/// Escala y alfa de las líneas que no son la actual.
+/// Tỉ lệ thu phóng và alpha của các dòng không phải dòng hiện tại.
 pub const OTHER_SCALE: f32 = 0.93;
 pub const OTHER_ALPHA: f32 = 0.30;
 
-/// Las filas visibles de una letra cuyas líneas miden `heights` (una por
-/// línea), separadas por `gap`, con `current` como línea actual (None:
-/// ninguna aún, todas atenuadas) y `progress` (0..1) dentro de la línea
-/// actual hacia la siguiente. La actual queda centrada en el área de alto
-/// `viewport_h`; el avance desplaza la lista hacia arriba de forma continua
-/// (smoothstep) hasta centrar la siguiente. Solo se devuelven las filas que
-/// tocan el área, más un margen de una línea por cada lado.
+/// Các hàng hiển thị của một bài hát có chiều cao từng câu `heights` (mỗi phần
+/// tử ứng với một câu), cách nhau `gap`, với `current` là câu hiện tại (None:
+/// chưa đến câu nào, tất cả đều mờ) và `progress` (0..1) tiến độ trong câu
+/// hiện tại hướng tới câu kế tiếp. Câu hiện tại nằm ở giữa vùng cao `viewport_h`;
+/// tiến độ sẽ cuộn danh sách lên một cách mượt mà (smoothstep) cho đến khi đưa
+/// câu kế tiếp vào giữa. Chỉ trả về những câu chạm vào vùng hiển thị, cộng thêm
+/// lề một dòng ở mỗi đầu.
 pub fn rows(heights: &[f32], current: Option<usize>, progress: f32, viewport_h: f32, gap: f32) -> Vec<Row> {
     let n = heights.len();
     if n == 0 {
@@ -37,8 +37,8 @@ pub fn rows(heights: &[f32], current: Option<usize>, progress: f32, viewport_h: 
     }
     let centers = centers(heights, gap);
     let p = smoothstep(progress.clamp(0.0, 1.0));
-    // Qué punto de la lista ocupa el centro: la actual, desplazada `p` hacia
-    // la siguiente.
+    // Điểm nào trên danh sách nằm ở chính giữa: câu hiện tại, dịch đi `p` hướng
+    // tới câu tiếp theo.
     let anchor = match current {
         Some(c) if c < n => {
             let next = centers.get(c + 1).copied().unwrap_or(centers[c]);
@@ -72,7 +72,7 @@ pub fn rows(heights: &[f32], current: Option<usize>, progress: f32, viewport_h: 
         .collect()
 }
 
-/// El centro de cada línea desde el borde superior de la primera.
+/// Tâm của từng câu tính từ cạnh trên của câu đầu tiên.
 fn centers(heights: &[f32], gap: f32) -> Vec<f32> {
     offsets(heights, gap)
         .into_iter()
@@ -81,8 +81,8 @@ fn centers(heights: &[f32], gap: f32) -> Vec<f32> {
         .collect()
 }
 
-/// El borde superior de cada línea apilada (letra plana): la primera en 0 y
-/// cada una tras la anterior más `gap`.
+/// Cạnh trên của từng câu khi xếp chồng (lời dạng văn bản thuần): câu đầu tại
+/// 0 và mỗi câu sau đặt cách câu trước một khoảng `gap`.
 pub fn offsets(heights: &[f32], gap: f32) -> Vec<f32> {
     let mut y = 0.0;
     heights
@@ -95,15 +95,16 @@ pub fn offsets(heights: &[f32], gap: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Lo que mide la letra apilada entera (sin el hueco tras la última).
+/// Tổng chiều cao của toàn bộ lời bài hát khi xếp chồng (không tính khoảng
+/// trống sau câu cuối).
 pub fn content_height(heights: &[f32], gap: f32) -> f32 {
     let sum: f32 = heights.iter().map(|h| h.max(0.0)).sum();
     sum + gap * heights.len().saturating_sub(1) as f32
 }
 
-/// Si una letra se muestra sincronizada: solo si lo es y la canción tiene
-/// duración conocida. Sin duración (radio, directos) la posición no casa con
-/// la letra y se muestra como texto plano.
+/// Lời bài hát có hiển thị dạng đồng bộ hay không: chỉ khi lời có đồng bộ và
+/// bài hát biết trước thời lượng. Khi không rõ thời lượng (radio, phát trực
+/// tiếp), vị trí phát không khớp với lời nên hiển thị dưới dạng văn bản thuần.
 pub fn synced_view(synced: bool, has_duration: bool) -> bool {
     synced && has_duration
 }
@@ -120,7 +121,7 @@ mod tests {
         r.iter().find(|x| x.index == i).unwrap()
     }
 
-    /// Las alturas de `n` líneas de una fila cada una.
+    /// Chiều cao của `n` câu mà mỗi câu chỉ có một hàng.
     fn even(n: usize) -> Vec<f32> {
         vec![24.0; n]
     }
@@ -144,16 +145,16 @@ mod tests {
         let c = rows(&even(10), Some(4), 1.0, 108.0, 0.0);
         let (ya, yb, yc) = (row(&a, 5).y, row(&b, 5).y, row(&c, 5).y);
         assert!(yb < ya && yb > 54.0);
-        // Al completar el avance la siguiente ocupa el centro.
+        // Khi hoàn tất bước chuyển, câu tiếp theo nằm vào chính giữa.
         assert!((yc - 54.0).abs() < 1e-3);
-        // Y la actual pierde tamaño y alfa a la vez que la siguiente los gana.
+        // Và câu hiện tại thu nhỏ, mờ đi cùng lúc câu tiếp theo lớn lên, rõ dần.
         assert!(row(&b, 4).scale < 1.0 && row(&b, 5).scale > OTHER_SCALE);
         assert!(row(&b, 4).alpha < 1.0 && row(&b, 5).alpha > OTHER_ALPHA);
     }
 
     #[test]
     fn wrapped_lines_take_their_height_and_never_overlap() {
-        // La línea 2 ocupa tres filas: las vecinas se apartan lo que mide.
+        // Câu 2 chiếm ba hàng: các câu lân cận tự giãn ra theo đúng chiều cao của nó.
         let h = [20.0, 20.0, 60.0, 20.0, 20.0];
         let r = rows(&h, Some(2), 0.0, 108.0, 6.0);
         let cur = row(&r, 2);
@@ -163,7 +164,7 @@ mod tests {
         for w in r.windows(2) {
             assert!(w[0].y + w[0].h / 2.0 + 6.0 <= w[1].y - w[1].h / 2.0 + 1e-3);
         }
-        // A mitad de avance hacia la siguiente, el centro está entre las dos.
+        // Ở giữa tiến độ chuyển sang câu kế tiếp, tâm nằm giữa hai câu.
         let half = rows(&h, Some(2), 0.5, 108.0, 6.0);
         assert!(row(&half, 3).y > 54.0 && row(&half, 3).y < 100.0);
         let done = rows(&h, Some(2), 1.0, 108.0, 6.0);
@@ -191,7 +192,7 @@ mod tests {
         let r = rows(&even(100), Some(50), 0.0, 108.0, 0.0);
         assert!(r.len() <= 8, "{}", r.len());
         assert!(r.iter().all(|x| x.y > -24.0 && x.y < 132.0));
-        // Sin línea actual (antes de la primera), la primera se centra y todas van atenuadas.
+        // Khi không có câu hiện tại (trước câu đầu tiên), câu đầu nằm giữa và tất cả đều mờ.
         let none = rows(&even(5), None, 0.0, 108.0, 0.0);
         assert!(none.iter().all(|x| x.alpha < 1.0));
         assert!((row(&none, 0).y - 54.0).abs() < 1e-3);

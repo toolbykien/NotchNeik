@@ -1,14 +1,14 @@
-//! La tabla de modelos y familias (spec 5.4): qué colección HID se pregunta,
-//! con qué bytes y dónde viene la batería en la respuesta.
+//! Bảng các mẫu và dòng thiết bị (spec 5.4): bộ sưu tập HID nào cần truy vấn,
+//! gửi những byte nào và vị trí của giá trị pin trong phản hồi.
 //!
-//! Los bytes de HyperX son hechos de protocolo sacados de Wireless Device
-//! Battery Monitor y HeadsetControl (GPL): aquí no hay código de ellos, solo
-//! qué se envía y qué byte se lee (ver `docs/devices/hyperx.md`).
+//! Các byte của HyperX là thông số giao thức lấy từ Wireless Device Battery
+//! Monitor và HeadsetControl (GPL): không có mã nguồn nào từ đó ở đây, chỉ có
+//! dữ liệu gửi đi và byte cần đọc (xem `docs/devices/hyperx.md`).
 
 use super::DeviceKind;
 
-/// Una colección HID tal como la ve la enumeración. Las longitudes son las
-/// de `HidP_GetCaps`, con el byte del identificador de informe.
+/// Một bộ sưu tập HID như khi liệt kê thiết bị. Độ dài lấy từ
+/// `HidP_GetCaps`, đã bao gồm byte ID báo cáo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Collection {
     pub vid: u16,
@@ -21,60 +21,60 @@ pub struct Collection {
 }
 
 impl Collection {
-    /// Las colecciones que Windows abre en exclusiva: nunca se les escribe.
+    /// Các bộ sưu tập mà Windows mở độc quyền: không bao giờ ghi vào chúng.
     pub fn is_mouse_or_keyboard(&self) -> bool {
         self.usage_page == 0x01 && matches!(self.usage, 0x02 | 0x06)
     }
 }
 
-/// A qué colecciones se aplica una fila. `pids` vacío = familia (cualquier
-/// modelo del fabricante con esa forma, decidido por el propietario).
-/// `usage_page: None` = cualquier página de fabricante (≥ 0xFF00).
+/// Điều kiện khớp cho một hàng. `pids` rỗng = khớp theo dòng sản phẩm (mọi mẫu
+/// của hãng có cấu trúc đó, do chủ sở hữu quyết định).
+/// `usage_page: None` = bất kỳ trang nào của nhà sản xuất (≥ 0xFF00).
 #[derive(Clone, Copy, Debug)]
 pub struct Match {
     pub vid: u16,
     pub pids: &'static [u16],
     pub usage_page: Option<u16>,
     pub usage: Option<u16>,
-    /// La longitud del informe que usa la consulta (salida o característica).
+    /// Độ dài báo cáo mà truy vấn sử dụng (output hoặc feature).
     pub len: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {
-    /// Informe de salida y respuesta por informe de entrada.
+    /// Báo cáo output và phản hồi qua báo cáo input.
     Output,
-    /// `HidD_SetFeature` y `HidD_GetFeature`.
+    /// `HidD_SetFeature` và `HidD_GetFeature`.
     Feature,
 }
 
-/// Una consulta de solo lectura. `request` empieza por el identificador de
-/// informe; la app lo rellena con ceros hasta la longitud del informe.
+/// Truy vấn chỉ đọc. `request` bắt đầu bằng ID báo cáo; ứng dụng sẽ đệm
+/// thêm byte 0 cho đủ độ dài báo cáo.
 #[derive(Clone, Copy, Debug)]
 pub struct Query {
     pub transport: Transport,
     pub request: &'static [u8],
-    /// La respuesta que vale empieza por esto (las demás se ignoran).
+    /// Phản hồi hợp lệ phải bắt đầu bằng tiền tố này (các phản hồi khác bị bỏ qua).
     pub reply_prefix: &'static [u8],
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Level {
-    /// El porcentaje está en ese byte.
+    /// Phần trăm pin nằm tại byte này.
     Percent(usize),
-    /// Milivoltios en dos bytes desde `at`; se pasan a % con la curva.
+    /// Milivolt trên hai byte bắt đầu từ `at`; chuyển sang % theo đường cong điện áp.
     Millivolts { at: usize, big_endian: bool },
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Charge {
     None,
-    /// En la misma respuesta: cargando si el byte `at` es uno de `values`.
+    /// Trong cùng phản hồi: đang sạc nếu byte `at` nằm trong `values`.
     ByteEq {
         at: usize,
         values: &'static [u8],
     },
-    /// Con otra consulta.
+    /// Dùng một truy vấn khác.
     Query {
         query: Query,
         at: usize,
@@ -90,7 +90,7 @@ pub struct Row {
     pub battery: Query,
     pub level: Level,
     pub charge: Charge,
-    /// Probada en real con un dispositivo (si no, solo con sus fuentes).
+    /// Đã kiểm chứng thực tế với thiết bị thật (nếu chưa, chỉ dựa theo nguồn tham khảo).
     pub verified: bool,
 }
 
@@ -229,8 +229,8 @@ pub static ROWS: &[Row] = &[
         charge: Charge::ByteEq { at: 9, values: &[5, 6] },
         verified: false,
     },
-    // Familia (decidida por el propietario): cualquier HyperX con la colección
-    // de 64 bytes de la Cloud Alpha 2 habla su protocolo.
+    // Dòng sản phẩm (do chủ sở hữu quyết định): mọi thiết bị HyperX có bộ sưu tập
+    // 64 byte của Cloud Alpha 2 đều dùng chung giao thức này.
     Row {
         name: "HyperX",
         kind: DeviceKind::Headset,
@@ -248,8 +248,8 @@ pub static ROWS: &[Row] = &[
     },
 ];
 
-/// La fila que casa con la colección: las de modelo antes que las de
-/// familia. Nunca una colección de ratón o teclado.
+/// Hàng khớp với bộ sưu tập: ưu tiên hàng theo mẫu cụ thể trước hàng theo dòng
+/// sản phẩm. Không bao giờ khớp bộ sưu tập chuột hoặc bàn phím.
 pub fn find(c: &Collection) -> Option<&'static Row> {
     if c.is_mouse_or_keyboard() {
         return None;
@@ -272,13 +272,13 @@ fn fits(m: &Match, t: Transport, c: &Collection) -> bool {
         Transport::Output => c.output_len,
         Transport::Feature => c.feature_len,
     };
-    // Con o sin el byte del identificador de informe.
+    // Có hoặc không tính byte ID báo cáo.
     let len = m.len.is_none_or(|l| have == l || have == l + 1);
     m.vid == c.vid && pid && page && usage && len
 }
 
-/// El porcentaje de la respuesta; `None` si no empieza por el prefijo, es
-/// corta o da más de 100.
+/// Lấy phần trăm từ phản hồi; `None` nếu không bắt đầu bằng tiền tố, quá ngắn
+/// hoặc lớn hơn 100.
 pub fn parse_level(row: &Row, reply: &[u8]) -> Option<u8> {
     if !reply.starts_with(row.battery.reply_prefix) {
         return None;
@@ -294,22 +294,22 @@ pub fn parse_level(row: &Row, reply: &[u8]) -> Option<u8> {
     (pct <= 100).then_some(pct)
 }
 
-/// Cargando si el byte `at` es uno de `values`; `None` si no llega.
+/// Đang sạc nếu byte `at` thuộc `values`; `None` nếu phản hồi không đủ dài.
 pub fn parse_charge(values: &[u8], at: usize, reply: &[u8]) -> Option<bool> {
     reply.get(at).map(|b| values.contains(b))
 }
 
-/// Por debajo de esto, unos milivoltios no son una batería de verdad (una
-/// respuesta a ceros con el dispositivo apagado).
+/// Dưới ngưỡng này, giá trị milivolt không phải pin thật (phản hồi toàn byte 0
+/// khi thiết bị đang tắt).
 pub const MIN_REAL_MV: u16 = 3000;
 
-/// `percent_from_mv`, o `None` si los milivoltios no pueden ser reales.
+/// Gọi `percent_from_mv`, hoặc `None` nếu giá trị milivolt không hợp lệ.
 pub fn mv_to_percent(mv: u16) -> Option<u8> {
     (mv >= MIN_REAL_MV).then(|| percent_from_mv(mv))
 }
 
-/// Milivoltios de una batería de litio a porcentaje (curva de descarga
-/// típica; interpolación lineal entre puntos).
+/// Chuyển đổi milivolt của pin lithium sang phần trăm (đường cong xả điển hình;
+/// nội suy tuyến tính giữa các mốc).
 pub fn percent_from_mv(mv: u16) -> u8 {
     const CURVE: [(u16, u8); 11] = [
         (4186, 100),
@@ -338,8 +338,8 @@ pub fn percent_from_mv(mv: u16) -> u8 {
     0
 }
 
-/// Un valor del uso HID estándar de batería a porcentaje, según su rango
-/// lógico; `None` con un rango vacío o un valor fuera de él (desconocido).
+/// Chuyển giá trị từ HID usage chuẩn của pin sang phần trăm theo khoảng logic;
+/// `None` nếu khoảng rỗng hoặc giá trị nằm ngoài khoảng (không xác định).
 pub fn scale_battery(value: i32, logical_min: i32, logical_max: i32) -> Option<u8> {
     if logical_max <= logical_min {
         return None;
@@ -377,7 +377,7 @@ mod tests {
         let reply = [0x51, 0x02, 0x48, 0x01];
         assert_eq!(parse_level(alpha2(), &reply), Some(72));
         let Charge::ByteEq { at, values } = alpha2().charge else {
-            panic!("carga en la misma respuesta");
+            panic!("sạc trong cùng phản hồi");
         };
         assert_eq!(parse_charge(values, at, &reply), Some(true));
     }
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn any_page_means_vendor_page_only() {
-        // Cloud III S: sin página en la fila, solo vale una de fabricante.
+        // Cloud III S: không chỉ định trang trong hàng, chỉ khớp trang của nhà sản xuất.
         assert!(find(&coll(0x03F0, 0x06BE, 0xFF00, 0x0001, 64)).is_some());
         assert!(find(&coll(0x03F0, 0x06BE, 0x000C, 0x0001, 64)).is_none());
     }
@@ -464,7 +464,7 @@ mod tests {
     fn scale_battery_maps_range() {
         assert_eq!(scale_battery(50, 0, 100), Some(50));
         assert_eq!(scale_battery(255, 0, 255), Some(100));
-        assert_eq!(scale_battery(300, 0, 255), None, "fuera de rango: desconocido");
+        assert_eq!(scale_battery(300, 0, 255), None, "ngoài phạm vi: không xác định");
         assert_eq!(scale_battery(-1, 0, 100), None);
         assert_eq!(scale_battery(5, 0, 0), None);
     }

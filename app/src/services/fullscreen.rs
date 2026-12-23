@@ -1,22 +1,22 @@
-//! Pantalla completa: el notch se esconde mientras un juego, un vídeo o una
-//! presentación cubre su monitor (D93), y vuelve a ponerse encima cuando
-//! otra ventana pasa a primer plano (D94).
+//! Toàn màn hình: notch ẩn đi khi một game, video hoặc bài thuyết trình
+//! che phủ màn hình của nó (D93), và nổi lên trên trở lại khi
+//! cửa sổ khác lên tiền cảnh (D94).
 //!
 //! Everything is event-driven (nothing polls):
 //! * the shell's `ABN_FULLSCREENAPP` notification, delivered to the helper
 //!   window registered as an AppBar. It never calls `ABM_SETPOS`, so it
 //!   reserves no screen space;
 //! * a global out-of-context `EVENT_SYSTEM_FOREGROUND` WinEvent hook;
-//! * NotchNeik (O1): solo si el AppBar no se pudo registrar,
-//!   `EVENT_OBJECT_LOCATIONCHANGE` hooks scoped to the thread of the foreground
-//!   window (and of a full-screen window kept while focus is on another
-//!   monitor), so F11 in a browser is noticed. Con el AppBar no se ponen:
-//!   fuera de contexto, cada movimiento del ratón o del caret de la app en
-//!   primer plano despertaba el hilo de UI (200-334 veces/s medidas) y
-//!   `ABN_FULLSCREENAPP` ya avisa de F11. The callback ignores everything but
-//!   `OBJID_WINDOW` of the watched windows, and a move only triggers a full
-//!   re-evaluation when it changes how the window relates to the island's
-//!   monitor (spans it, covers it, sits on it).
+//! * NotchNeik (O1): chỉ khi không đăng ký được AppBar thì mới gắn các hook
+//!   `EVENT_OBJECT_LOCATIONCHANGE` giới hạn theo thread của cửa sổ tiền cảnh
+//!   (và của cửa sổ toàn màn hình được giữ lại khi tiêu điểm ở màn hình khác),
+//!   để nhận biết phím F11 trên trình duyệt. Khi có AppBar thì không gắn:
+//!   nếu chạy out-of-context, mọi di chuyển chuột hoặc con trỏ văn bản của app tiền cảnh
+//!   đều đánh thức UI thread (đo được 200-334 lần/giây) trong khi
+//!   `ABN_FULLSCREENAPP` đã báo sẵn khi nhấn F11. Callback bỏ qua mọi thứ trừ
+//!   `OBJID_WINDOW` của các cửa sổ đang theo dõi, và việc di chuyển chỉ kích hoạt
+//!   đánh giá lại toàn bộ khi nó làm thay đổi quan hệ giữa cửa sổ với màn hình
+//!   của island (bao phủ, che kín, nằm trên đó).
 //!
 //! Every signal runs the same rule ([`evaluate`]) and only changes are
 //! reported. WinEvent callbacks are free functions running on the thread that
@@ -96,8 +96,8 @@ struct Watch {
     /// working on the other); null otherwise.
     culprit: Cell<Tracked>,
     thread_hooks: RefCell<Vec<ThreadHooks>>,
-    /// Vigilar los movimientos de la ventana en primer plano: solo sin el
-    /// aviso del shell (sin AppBar), O1.
+    /// Theo dõi di chuyển của cửa sổ tiền cảnh: chỉ bật khi không có
+    /// thông báo từ shell (không có AppBar), O1.
     moves: Cell<bool>,
     busy: Cell<bool>,
     dirty: Cell<bool>,
@@ -183,7 +183,7 @@ impl FullscreenWatcher {
             // `me` is dropped here, which removes the AppBar and the hook.
             return Err(windows::core::Error::new(E_UNEXPECTED, "full-screen watcher state unavailable"));
         }
-        // NotchNeik puede arrancar con algo ya a pantalla completa.
+        // NotchNeik có thể khởi động khi đã có cửa sổ ở chế độ toàn màn hình.
         if let Some(on) = reevaluate(&watch, None) {
             watch.sink.send(AppEvent::Fullscreen(on));
         }
@@ -222,10 +222,10 @@ impl FullscreenWatcher {
         }
     }
 
-    /// NotchNeik: vuelve a evaluar sin que haya llegado ninguna señal. El estado
-    /// que da el shell (`QUNS_BUSY` y compañía) cambia sin avisar, y al
-    /// cerrar un juego puede seguir un instante en "pantalla completa" con un
-    /// navegador maximizado delante (D93).
+    /// NotchNeik: đánh giá lại mà không cần tín hiệu đến. Trạng thái
+    /// do shell trả về (`QUNS_BUSY` v.v.) có thể đổi âm thầm, và khi
+    /// đóng game nó có thể kẹt một lúc ở "toàn màn hình" nếu bên dưới có
+    /// trình duyệt đang phóng to (D93).
     pub fn recheck(&self) {
         if let Some(w) = current() {
             if let Some(on) = reevaluate(&w, None) {
@@ -404,8 +404,8 @@ impl Drop for ThreadHooks {
     }
 }
 
-/// Los ganchos que quiere un hilo ajeno: los movimientos de sus ventanas
-/// (`moves`) y el cierre de la ventana que cubre el monitor (`life`).
+/// Các hook mà một thread ngoài muốn gắn: theo dõi di chuyển cửa sổ (`moves`)
+/// và sự kiện đóng của cửa sổ đang che màn hình (`life`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Want {
     tid: u32,
@@ -414,19 +414,19 @@ struct Want {
     life: bool,
 }
 
-/// Qué ganchos poner en los hilos de la ventana en primer plano (`fg`) y de
-/// la que cubre el monitor si es otra (`culprit`); `fg_covers`: la de primer
-/// plano es la que cubre. NotchNeik (O1, D121): los movimientos solo se vigilan
-/// sin el aviso del shell (`moves` false con AppBar): fuera de contexto,
-/// cada movimiento del ratón o del caret de esa app despertaba el hilo de UI
-/// (200-334 veces/s medidas) aunque el filtro lo descartara. `ABN_FULLSCREENAPP`
-/// ya avisa de F11 y de los vídeos a pantalla completa.
+/// Xác định các hook cần gắn lên thread của cửa sổ tiền cảnh (`fg`) và
+/// cửa sổ che màn hình nếu khác (`culprit`); `fg_covers`: cửa sổ tiền cảnh chính là
+/// cửa sổ đang che. NotchNeik (O1, D121): chỉ theo dõi di chuyển khi không có
+/// thông báo của shell (`moves` là false khi có AppBar): nếu chạy out-of-context,
+/// mỗi di chuyển chuột hay con trỏ văn bản của app đó đều đánh thức UI thread
+/// (đo được 200-334 lần/giây) dù bộ lọc có bỏ qua. `ABN_FULLSCREENAPP`
+/// đã báo sẵn khi nhấn F11 và xem video toàn màn hình.
 fn wanted_hooks(fg: Option<(u32, u32)>, culprit: Option<(u32, u32)>, fg_covers: bool, moves: bool) -> Vec<Want> {
     let mut want: Vec<Want> = Vec::with_capacity(2);
     if let Some((tid, pid)) = fg {
-        // NotchNeik: si es la que cubre el monitor, también su cierre, porque al
-        // cerrarla puede que ninguna ventana pase a primer plano y no llegue
-        // otro EVENT_SYSTEM_FOREGROUND (el notch se quedaría escondido).
+        // NotchNeik: nếu là cửa sổ đang che màn hình, theo dõi cả lúc nó đóng, vì khi
+        // đóng nó có thể không có cửa sổ nào lên tiền cảnh ngay và sẽ không có
+        // thêm `EVENT_SYSTEM_FOREGROUND` (notch sẽ bị ẩn mãi).
         want.push(Want {
             tid,
             pid,
@@ -734,7 +734,7 @@ fn monitor_rect(mon: HMONITOR) -> Option<RECT> {
     unsafe { GetMonitorInfoW(mon, &mut mi).as_bool() }.then_some(mi.rcMonitor)
 }
 
-/// La ventana del notch (`NotchNeik.Island` de este proceso), en caché.
+/// Cửa sổ notch (`NotchNeik.Island` của tiến trình này), được cache lại.
 fn island_window(w: &Watch) -> HWND {
     let cached = w.island.get();
     if !cached.is_invalid() && unsafe { IsWindow(cached) }.as_bool() {
@@ -764,9 +764,9 @@ mod tests {
 
     #[test]
     fn with_the_appbar_no_hook_follows_every_move() {
-        // O1: con el aviso del shell, el gancho de movimientos (cada movimiento
-        // del ratón o del caret de la app en primer plano despertaba la UI)
-        // no se pone; solo el cierre de la ventana que cubre el monitor.
+        // O1: khi có thông báo từ shell, hook di chuyển (vốn đánh thức UI mỗi khi
+        // chuột hoặc con trỏ văn bản của app tiền cảnh nhúc nhích) sẽ không gắn;
+        // chỉ theo dõi lúc đóng của cửa sổ đang che màn hình.
         assert!(wanted_hooks(Some((10, 1)), None, false, false).is_empty());
         assert_eq!(
             wanted_hooks(Some((10, 1)), None, true, false),
@@ -816,7 +816,7 @@ mod tests {
                 }
             ]
         );
-        // El mismo hilo: un solo juego de ganchos, con el cierre.
+        // Cùng một thread: chỉ một bộ hook, kèm theo dõi lúc đóng.
         assert_eq!(
             wanted_hooks(Some((10, 1)), Some((10, 1)), false, true),
             vec![Want {

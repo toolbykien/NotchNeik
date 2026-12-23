@@ -1,6 +1,5 @@
-//! La app: posee la ventana del notch, el estado, el renderer y los
-//! servicios; enruta mensajes de ventana, eventos de servicio y comandos de
-//! las páginas.
+//! Ứng dụng chính: sở hữu cửa sổ notch, trạng thái, renderer và các dịch vụ;
+//! định tuyến thông điệp cửa sổ, sự kiện từ dịch vụ và lệnh từ các trang.
 
 use crate::activities;
 use crate::clock;
@@ -47,96 +46,96 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// No lo exporta el módulo WindowsAndMessaging de windows-rs 0.58.
+/// Không được xuất bởi mô-đun WindowsAndMessaging của windows-rs 0.58.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_CAPTURECHANGED_: u32 = 0x0215;
 
-/// Temporizador del autómata de hover (abrir / cerrar).
+/// Bộ đếm của máy trạng thái hover (mở / đóng).
 const TIMER_HOVER: usize = 1;
-/// El siguiente cambio visible (plan posterior: HUD, cuenta atrás).
+/// Thay đổi hiển thị kế tiếp (kế hoạch sau: HUD, đếm ngược).
 const TIMER_WAKE: usize = 3;
-/// Guardado con debounce.
+/// Lưu dữ liệu có debounce.
 const TIMER_SAVE: usize = 4;
-/// El minuto cambia (reloj).
+/// Sang phút mới (đồng hồ).
 const TIMER_MINUTE: usize = 6;
-/// Reintento del icono de bandeja.
+/// Thử gắn lại biểu tượng khay hệ thống.
 pub const TIMER_TRAY: usize = 8;
-/// Soltar el dispositivo GPU tras un rato cerrado y quieto.
+/// Nhả thiết bị GPU sau một khoảng thời gian đóng và đứng yên.
 const TIMER_GPU_IDLE: usize = 9;
-/// `WM_WTSSESSION_CHANGE` y sus avisos de bloqueo (wtsapi32).
+/// `WM_WTSSESSION_CHANGE` và các thông báo khóa phiên (wtsapi32).
 const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 const WTS_SESSION_LOCK: usize = 0x7;
 const WTS_SESSION_UNLOCK: usize = 0x8;
-/// Cuánto reposo (cerrado, sin animar) antes de soltar el dispositivo GPU.
+/// Thời gian nghỉ (đóng, không hoạt ảnh) trước khi nhả thiết bị GPU.
 const GPU_IDLE_MS: u32 = 30_000;
-/// El Pomodoro: el final de la fase o, con su página a la vista, el próximo
-/// segundo. Solo existe mientras la cuenta corre.
+/// Pomodoro: thời điểm kết thúc pha hoặc giây kế tiếp khi trang đang mở.
+/// Chỉ tồn tại khi đồng hồ đang chạy.
 const TIMER_POMODORO: usize = 10;
-/// Cerrar el notch que abrió el final de una fase (D47).
+/// Đóng notch đã tự động mở khi kết thúc một pha (D47).
 const TIMER_AUTO_CLOSE: usize = 11;
-/// Cuánto se queda abierto el notch al terminar una fase.
+/// Thời gian notch mở khi kết thúc một pha.
 const AUTO_OPEN_MS: u32 = 3_000;
-/// Caducidad del aviso que se ve (D52).
+/// Thời hạn của thông báo đang hiển thị (D52).
 const TIMER_PEEK: usize = 12;
-/// Las comprobaciones de los archivos sacados del Shelf (1, 5, 20 y 60 s
-/// tras el arrastre, `RECHECK_S`; D85).
+/// Kiểm tra lại các tệp đã kéo khỏi Shelf (1, 5, 20 và 60 s sau khi kéo,
+/// `RECHECK_S`; D85).
 const TIMER_SHELF_RECHECK: usize = 13;
-/// El HUD a la vista caduca (D92).
+/// HUD đang hiển thị hết hạn (D92).
 const TIMER_HUD: usize = 14;
-/// Entrar en reposo cuando toque (`schedule_rest`, D101).
+/// Vào chế độ nghỉ khi đến lúc (`schedule_rest`, D101).
 const TIMER_REST: usize = 16;
-/// El siguiente cambio de la mascota (`Mascot::next_change`, D101).
+/// Thay đổi tiếp theo của linh vật (`Mascot::next_change`, D101).
 const TIMER_MASCOT: usize = 17;
-/// Tope de los frames de la mascota: se dibuja por software (O47).
+/// Giới hạn khung hình cho linh vật: vẽ bằng phần mềm (O47).
 const MASCOT_FPS: f64 = 30.0;
-/// Volver a mirar la pantalla completa (`fullscreen_recheck_ms`, D93).
+/// Kiểm tra lại toàn màn hình (`fullscreen_recheck_ms`, D93).
 const TIMER_FULLSCREEN_RECHECK: usize = 18;
-/// Guardado de `settings.json` con debounce (O10).
+/// Lưu `settings.json` có debounce (O10).
 const TIMER_SAVE_SETTINGS: usize = 19;
-/// Arranca los servicios poco después del primer frame (O41).
+/// Khởi chạy các dịch vụ ngay sau khung hình đầu tiên (O41).
 const TIMER_SERVICES: usize = 20;
-/// Vence la espera de un cambio de lado del cristal (D133): un frame.
+/// Hết thời gian chờ đổi sắc độ sáng/tối của kính (D133): vẽ một khung hình.
 const TIMER_GLASS_FLIP: usize = 21;
-/// Fin de la vista previa de mascota al elegir una en Ajustes.
+/// Kết thúc xem trước linh vật khi chọn trong Cài đặt.
 const TIMER_MASCOT_PREVIEW: usize = 22;
 const MASCOT_PREVIEW_MS: u32 = 4_000;
 const SERVICES_DELAY_MS: u32 = 300;
-/// `data.json` a partir del cual el log sugiere sacar el historial aparte (O42).
+/// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
-/// Al salir o al cerrar sesión, lo más que se espera a que acaben los guardados.
+/// Khi thoát hoặc đăng xuất, thời gian chờ tối đa để lưu xong dữ liệu.
 const SAVE_FLUSH: std::time::Duration = std::time::Duration::from_secs(3);
-/// Confirmar una pérdida de Internet (`NetWatch::due`, D95).
+/// Xác nhận mất Internet (`NetWatch::due`, D95).
 const TIMER_NET: usize = 15;
-/// Lo que dura un HUD; otro del mismo tipo lo reinicia (D92).
+/// Thời lượng hiển thị một HUD; HUD cùng loại sẽ đặt lại thời gian (D92).
 const HUD_S: f64 = 1.5;
-/// Cuánto dura un aviso (el de agua o "Time's up") si nadie lo toca.
+/// Thời lượng một thông báo (uống nước hoặc "Time's up") nếu không chạm vào.
 const PEEK_S: f64 = 20.0;
-/// Lo que dura un aviso del sistema (spec de avisos y HUDs, 5.1; D91).
+/// Thời lượng một thông báo hệ thống (spec thông báo và HUD, 5.1; D91).
 const SYSTEM_PEEK_S: f64 = 2.5;
-/// Lo que queda como mínimo al quitar el puntero de encima del aviso.
+/// Thời gian tối thiểu còn lại sau khi di con trỏ ra khỏi thông báo.
 const PEEK_LEAVE_S: f64 = 3.0;
 
-/// Los muelles de crecimiento sobrepasan un 3 %; la superficie deja un 5 %.
+/// Lò xo mở rộng vượt ngưỡng 3 %; bề mặt cửa sổ chừa sẵn 5 %.
 const OVERSHOOT: f32 = 1.05;
-/// Cadencia de la máscara de clics mientras el notch se mueve (es invisible,
-/// así que puede ir uno o dos frames por detrás del contorno).
+/// Tần suất cập nhật mặt nạ nhấp chuột khi notch di chuyển (vì vô hình nên
+/// có thể chậm sau viền một hai khung hình).
 const MASK_INTERVAL: f64 = 1.0 / 30.0;
-/// Cuánto tarda en desaparecer el contenido saliente (segundos).
+/// Thời gian nội dung cũ biến mất (giây).
 const OUTGOING_FADE: f64 = 0.14;
-/// El puntero vuelve al notch tan poco después de salir (mientras aún se
-/// encoge) que se reabre al instante.
+/// Con trỏ quay lại notch rất nhanh sau khi rời đi (trong lúc vẫn đang thu
+/// nhỏ) thì mở lại ngay lập tức.
 const REOPEN_S: f64 = 0.3;
-/// Crecimiento del notch cerrado (ancho, alto, radio) mientras el puntero está encima.
+/// Độ phình của notch đóng (rộng, cao, bo góc) khi con trỏ nằm phía trên.
 const HOVER_LIFT: (f32, f32, f32) = (12.0, 4.0, 2.0);
-/// El contenido entrante empieza a esta escala y estos dp más arriba, y se
-/// asienta desde el borde mientras aparece.
+/// Nội dung đi vào bắt đầu ở tỉ lệ này và cao hơn ngần này dp, rồi hạ dần
+/// từ mép trên khi xuất hiện.
 const CONTENT_SCALE_FROM: f32 = 0.94;
 const CONTENT_DROP: f32 = 6.0;
-/// Escala mínima a la que encoge el contenido saliente al estrecharse el contorno.
+/// Tỉ lệ tối thiểu mà nội dung thoát ra co lại khi viền thu hẹp.
 const GHOST_MIN_SCALE: f32 = 0.6;
 
-/// Cuánto del contenido saliente queda a los `age` segundos de su fundido
-/// (un smoothstep: aguanta, luego se va).
+/// Phần còn lại của nội dung thoát ra sau `age` giây mờ dần
+/// (dùng smoothstep: giữ nhẹ rồi mới biến mất).
 fn outgoing_left(age: f64) -> f32 {
     let t = ((age / OUTGOING_FADE) as f32).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
@@ -144,17 +143,17 @@ fn outgoing_left(age: f64) -> f32 {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-    /// Mensajes enviados mientras la app estaba prestada (un bucle de
-    /// mensajes anidado corrió dentro de un handler). Se reenvían al soltarla.
+    /// Các thông điệp gửi tới trong lúc app đang được mượn (một vòng lặp thông
+    /// điệp lồng nhau chạy trong handler). Sẽ gửi lại ngay khi trả app.
     static MISSED: RefCell<Vec<(u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
-    /// Se perdió un WM_APP_FRAME: volver a armar el reloj de frames.
+    /// Đã lỡ một WM_APP_FRAME: kích hoạt lại đồng hồ khung hình.
     static FRAME_MISSED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Trabajo modal que debe correr sin la App prestada (bombea mensajes).
+/// Tác vụ modal phải chạy khi App không bị mượn (có bơm thông điệp).
 pub enum Deferred {
     Menu(POINT),
-    /// Sacar estas tarjetas del Shelf con `DoDragDrop` (D85).
+    /// Kéo các thẻ này ra khỏi Shelf bằng `DoDragDrop` (D85).
     DragOut(Vec<u64>),
 }
 
@@ -172,7 +171,7 @@ fn run() -> Result<i32> {
     window::register_classes(island_wndproc, helper_wndproc, settings_wndproc)?;
     let hwnd = window::create_island_window()?;
     let helper = window::create_helper_window()?;
-    // Bloquear y desbloquear la sesión llega a la auxiliar (el cristal, D116).
+    // Khóa và mở khóa phiên được gửi tới cửa sổ phụ (dùng cho kính, D116).
     unsafe {
         let _ = windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(
             helper,
@@ -186,10 +185,10 @@ fn run() -> Result<i32> {
         pwarn!("settings: {m}");
     }
     let settings = raw_settings.clone().sanitized();
-    // El idioma, antes de pintar nada ni crear el menú (D147).
+    // Ngôn ngữ phải áp dụng trước khi vẽ gì hay tạo menu (D147).
     crate::language::apply(settings.language_chosen, settings.language);
-    // Un archivo de una versión más nueva se lee pero nunca se reescribe:
-    // perdería los campos que esta versión no conoce.
+    // Tệp của phiên bản mới hơn chỉ đọc chứ không ghi đè: ghi đè sẽ làm mất
+    // các trường mà phiên bản này chưa biết.
     let settings_writable = s_out.writable() && !raw_settings.from_a_newer_version();
     if raw_settings.from_a_newer_version() {
         pwarn!(
@@ -197,8 +196,8 @@ fn run() -> Result<i32> {
             raw_settings.settings_version
         );
     }
-    // Escribir el archivo nuevo, y los valores saneados, para que la
-    // migración ocurra una vez y se quede.
+    // Ghi tệp mới tạo hoặc các giá trị đã chuẩn hóa để quá trình di trú chỉ
+    // chạy một lần rồi lưu lại.
     if s_out == LoadOutcome::Missing || (settings != raw_settings && settings_writable) {
         if let Err(e) = save_json_atomic(&paths::settings_path(), &settings) {
             pwarn!("saving settings failed: {e}");
@@ -208,7 +207,7 @@ fn run() -> Result<i32> {
     if let Some(m) = d_out.message() {
         pwarn!("data: {m}");
     }
-    // Igual que los ajustes: uno más nuevo se usa sin reescribirlo.
+    // Giống phần cài đặt: tệp mới hơn chỉ dùng để đọc, không ghi đè.
     let store_writable = d_out.writable() && !raw_store.from_a_newer_version();
     if raw_store.from_a_newer_version() {
         pwarn!("data.json is from a newer version (v{}); using it read-only", raw_store.version);
@@ -231,7 +230,7 @@ fn run() -> Result<i32> {
     )?;
     APP.with(|c| *c.borrow_mut() = Some(app));
     with_app(|app| app.start());
-    // Después de poner la app: el destino de arrastre le pregunta con `with_app`.
+    // Sau khi đã đặt app vào chỗ: drop target truy vấn nó qua `with_app`.
     if let Err(e) = dragdrop::register(hwnd) {
         pwarn!("drop target failed ({e}); the Shelf only takes items from the page");
     }
@@ -248,7 +247,7 @@ fn run() -> Result<i32> {
     Ok(code)
 }
 
-/// Ejecuta `f` con la app si no está ya prestada (a prueba de reentradas).
+/// Thực thi `f` với app nếu hiện chưa bị mượn (chống gọi đệ quy lồng nhau).
 pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     let (r, hwnd) = APP.with(|c| match c.try_borrow_mut() {
         Ok(mut g) => match g.as_mut() {
@@ -275,8 +274,8 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     r
 }
 
-/// Lee `clipboard.json` (D142). Uno dañado o que no se lee da un historial
-/// vacío; el archivo se reescribe al salir.
+/// Đọc `clipboard.json` (D142). Nếu tệp hỏng hoặc không đọc được thì trả về
+/// lịch sử rỗng; tệp sẽ được ghi lại khi thoát.
 fn load_clips() -> notchneik_core::cliphist::ClipHistory {
     let (mut h, out): (notchneik_core::cliphist::ClipHistory, _) = load_json(&paths::clipboard_path());
     if let Some(m) = out.message() {
@@ -286,7 +285,7 @@ fn load_clips() -> notchneik_core::cliphist::ClipHistory {
     h
 }
 
-/// Recuerda un mensaje que no pudo atenderse porque la app estaba prestada.
+/// Ghi nhớ một thông điệp không thể xử lý lúc đó vì app đang được mượn.
 fn note_missed(msg: u32, wp: WPARAM, lp: LPARAM) -> bool {
     match msg {
         WM_APP_FRAME => {
@@ -337,7 +336,7 @@ unsafe extern "system" fn helper_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
     }
 }
 
-/// La ventana de ajustes: sus mensajes van a `App::handle_settings` (D106).
+/// Cửa sổ cài đặt: thông điệp của nó đi vào `App::handle_settings` (D106).
 unsafe extern "system" fn settings_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match with_app(|app| app.handle_settings(msg, wp, lp)) {
         Some(Some(r)) => r,
@@ -372,7 +371,7 @@ fn run_deferred(d: Deferred) {
     }
 }
 
-/// La ventana del notch: posición y tamaño en píxeles de pantalla.
+/// Cửa sổ notch: vị trí và kích thước theo pixel màn hình.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Surface {
     x: i32,
@@ -390,159 +389,155 @@ pub struct App {
     mode: Mode,
     input: Input,
     hits: Vec<Hit>,
-    /// El puntero está sobre la parte de la ventana que coge el ratón.
+    /// Con trỏ đang nằm trên phần bắt chuột của cửa sổ.
     hovering: bool,
     hover: HoverFsm,
     expanded: bool,
-    /// El planificador está abierto (`Mode::Planner`).
+    /// Bảng kế hoạch đang mở (`Mode::Planner`).
     planner_open: bool,
-    /// La ventana tiene el tamaño del planificador: desde que se abre hasta
-    /// que el contorno se asienta tras cerrarlo (D62).
+    /// Cửa sổ giữ kích thước bảng kế hoạch: từ lúc mở cho đến khi đường viền
+    /// đứng yên sau khi đóng (D62).
     big_surface: bool,
     text_focus: bool,
-    /// El cursor del campo enfocado en el último frame (dp), para el IME.
+    /// Con trỏ văn bản của ô đang chọn ở khung hình cuối (dp), dùng cho IME.
     ime_caret: Option<Rect>,
     prev_foreground: HWND,
     monitor: MonitorInfo,
     clock: FrameClock,
-    /// El último frame tuvo movimiento real (contorno, animación, comandos).
+    /// Khung hình trước đó có chuyển động thật (viền, hoạt ảnh, lệnh).
     last_motion: bool,
-    /// `TIMER_GPU_IDLE` está armado.
+    /// `TIMER_GPU_IDLE` đã được đặt.
     gpu_idle_armed: bool,
-    /// Último volumen anotado en el log.
+    /// Mức âm lượng gần nhất đã ghi vào log.
     volume_logged: f32,
-    /// El aviso que se ve con el notch cerrado, y hasta cuándo (`clock::mono`).
+    /// Thông báo đang hiển thị khi notch đóng và thời điểm hết hạn (`clock::mono`).
     peek: Option<PeekKind>,
     peek_until: f64,
-    /// Los recordatorios de agua que esperan al cierre del notch (D52).
+    /// Các lời nhắc uống nước đang chờ notch đóng (D52).
     water_queue: ReminderQueue,
-    /// Los avisos "Time's up" que esperan su turno (D75).
+    /// Các thông báo "Time's up" đang chờ tới lượt (D75).
     task_alerts: TaskAlerts,
-    /// El último recordatorio de agua (para no repetirlo, D46).
+    /// Lời nhắc uống nước gần nhất (để không lặp lại, D46).
     last_water_reminder: Option<LocalDateTime>,
     sink: EventSink,
-    /// Hilos de servicio (medios, volumen, letras); se sueltan en `shutdown`.
+    /// Các luồng dịch vụ (media, âm lượng, lời bài hát); được giải phóng trong `shutdown`.
     services: Option<services::Services>,
     rx: Receiver<AppEvent>,
-    /// Tiempo de animación del último frame (el vblank en que se mostró).
+    /// Thời điểm hoạt ảnh của khung hình trước (vblank mà nó đã hiển thị).
     last_frame_t: f64,
     surface: Surface,
-    /// Centro de la superficie en dp (de donde cuelga el notch).
+    /// Tâm của bề mặt theo dp (nơi notch treo xuống).
     cx: f32,
-    /// Píxeles del lienzo dibujados el frame anterior (el siguiente los limpia).
+    /// Vùng pixel trên canvas đã vẽ ở khung hình trước (khung hình sau sẽ xóa).
     prev_canvas_px: Option<RECT>,
-    /// Renderer GPU: la última máscara de clics enviada a la ventana, y cuándo.
+    /// Renderer GPU: mặt nạ nhấp chuột cuối cùng đã gửi cho cửa sổ và thời điểm gửi.
     mask: Option<(HitMask, f64)>,
     shown: bool,
     exit_code: i32,
-    /// Ajustes tal como se escribieron por última vez (para detectar cambios).
+    /// Cài đặt ở lần ghi ra tệp gần nhất (để phát hiện thay đổi).
     saved_settings: Settings,
-    /// False si el archivo existía pero no pudo leerse: no sobrescribirlo nunca.
+    /// False nếu tệp tồn tại nhưng không đọc được: không bao giờ ghi đè lên nó.
     settings_writable: bool,
     store_writable: bool,
-    /// Huella de lo último que se escribió en `data.json`: un guardado con
-    /// los mismos bytes no toca el disco (O16).
+    /// Mã băm của lần ghi `data.json` gần nhất: lưu lại cùng byte thì không
+    /// chạm vào ổ đĩa (O16).
     saved_store_hash: Option<u64>,
-    /// Escribe `data.json` y `settings.json` en un hilo corto (O15).
+    /// Ghi `data.json` và `settings.json` trên một luồng ngắn (O15).
     saver: Saver,
-    /// Si la ventana auxiliar escucha `WM_CLIPBOARDUPDATE` (D142).
+    /// Cửa sổ phụ có đang lắng nghe `WM_CLIPBOARDUPDATE` hay không (D142).
     clip_listening: bool,
-    /// Ya se anotó que `data.json` es grande (O42).
+    /// Đã ghi log cảnh báo `data.json` lớn hay chưa (O42).
     big_store_logged: bool,
-    /// Cuándo vence el `TIMER_POMODORO` armado (reloj de pared), para no
-    /// rearmarlo en cada frame (O32).
+    /// Thời điểm `TIMER_POMODORO` đã đặt sẽ kích hoạt (đồng hồ tường), để tránh
+    /// đặt lại ở mỗi khung hình (O32).
     pomodoro_due: Option<f64>,
-    /// La pulsación actual empezó como doble clic (su clic se ignora).
+    /// Cú nhấn hiện tại bắt đầu như nhấp đúp (lần nhấp của nó sẽ bị bỏ qua).
     dbl_press: bool,
-    /// Una pulsación fuera de un campo quitó el cursor: el teclado vuelve a
-    /// la otra ventana al terminar el clic, no al pulsar (D79).
+    /// Cú nhấn ngoài ô nhập đã xóa con trỏ: chỉ trả bàn phím về cửa sổ khác khi
+    /// kết thúc cú nhấp, không phải lúc nhấn xuống (D79).
     blur_on_release: bool,
-    /// El aviso se sostiene porque el puntero quieto sigue encima (D78).
+    /// Thông báo đang được giữ lại vì con trỏ đứng yên vẫn nằm bên trên (D78).
     peek_held: bool,
-    /// Dónde estaba el puntero cuando terminó el último aviso: un
-    /// `WM_MOUSEMOVE` en ese mismo punto no es un movimiento (D78).
+    /// Vị trí con trỏ khi thông báo trước kết thúc: một `WM_MOUSEMOVE` tại đúng
+    /// điểm đó không phải là di chuyển thực sự (D78).
     peek_end_at: Option<Point>,
-    /// La página Shelf se veía en el frame anterior (al pasar a verse se
-    /// comprueban sus rutas, D84).
+    /// Trang Shelf có đang hiển thị ở khung hình trước hay không (khi bắt đầu
+    /// hiển thị sẽ kiểm tra các đường dẫn của nó, D84).
     shelf_visible: bool,
-    /// Trabajo modal que pidió un comando del frame; sale con `WM_APP_FRAME`.
+    /// Tác vụ modal do lệnh khung hình yêu cầu; xuất ra cùng `WM_APP_FRAME`.
     pending_deferred: Vec<Deferred>,
-    /// Tarjetas sacadas que se vigilan: si su archivo deja de estar en su
-    /// ruta (el destino lo movió), salen del Shelf (D85). Solo en memoria.
+    /// Các thẻ đã kéo ra đang được theo dõi: nếu tệp không còn ở đường dẫn cũ
+    /// (đích đã di chuyển nó), xóa khỏi Shelf (D85). Chỉ giữ trong bộ nhớ.
     moved_watch: Vec<u64>,
-    /// Cuándo terminó el último arrastre hacia fuera (`clock::mono`).
+    /// Thời điểm kết thúc lần kéo ra ngoài gần nhất (`clock::mono`).
     drag_out_at: f64,
-    /// Surrogate alto pendiente de WM_CHAR.
+    /// Surrogate cao đang chờ từ WM_CHAR.
     high_surrogate: Option<u16>,
-    /// Muescas de rueda acumuladas para cambiar de página.
+    /// Số nấc cuộn chuột tích lũy để đổi trang.
     wheel_acc: f32,
     wheel_t: f64,
     page_switch_t: f64,
-    /// Contenido del modo anterior, desapareciendo mientras el contorno cambia:
-    /// (modo, instante de inicio, su geometría, la opacidad desde la que se funde).
+    /// Nội dung của chế độ trước, đang mờ dần trong lúc viền đổi hình:
+    /// (chế độ, thời điểm bắt đầu, hình học của nó, độ mờ xuất phát).
     outgoing: Option<(Mode, f64, Geom, f32)>,
-    /// Cuándo cerró el notch por última vez el puntero al salir.
+    /// Thời điểm con trỏ rời khỏi làm đóng notch gần nhất.
     left_at: f64,
     tray: Option<Tray>,
     tray_retries: u32,
     taskbar_created_msg: u32,
-    /// Primer arranque con este archivo de ajustes: la clave Run se pone como dicen.
+    /// Lần khởi chạy đầu tiên với tệp cài đặt này: khóa Run được đặt theo đúng cấu hình.
     first_run: bool,
-    /// Una ventana a pantalla completa cubre el monitor del notch (D93).
+    /// Một cửa sổ toàn màn hình đang che phủ màn hình của notch (D93).
     fullscreen: bool,
-    /// La sesión está bloqueada (pantalla de bloqueo): el cristal se para (D116).
+    /// Phiên đang bị khóa (màn hình khóa): dừng hiệu ứng kính (D116).
     locked: bool,
-    /// El HUD a la vista con el notch cerrado (D92).
+    /// HUD đang hiện khi notch đóng (D92).
     hud: Option<HudKind>,
-    /// La ventana de ajustes, mientras está abierta (D106).
+    /// Cửa sổ cài đặt, khi đang mở (D106).
     settings_win: Option<crate::settings_window::SettingsWindow>,
-    /// Los ajustes del cristal que se arrastran en Ajustes, sin guardar
-    /// todavía: el notch se dibuja con ellos (D133).
+    /// Tùy chỉnh kính đang được kéo trong Cài đặt, chưa lưu: notch sẽ vẽ theo
+    /// các giá trị này (D133).
     glass_preview: Option<GlassPrefs>,
-    /// El último cristal dibujado era claro: tinta oscura, también mientras
-    /// está congelado (D133).
+    /// Lớp kính gần nhất đã vẽ có nền sáng: dùng mực tối, kể cả lúc đang đóng băng (D133).
     glass_dark_ink: bool,
-    /// La skin de Rusty Files que se sigue (D157); None sin ella: suelto, con
-    /// el interruptor apagado o en simulación.
+    /// Skin của Rusty Files đang theo (D157); None khi không dùng: chạy độc lập,
+    /// tắt công tắc hoặc đang mô phỏng.
     skin: Option<notchneik_core::rusty_skin::Skin>,
-    /// Vigila la pantalla completa y el primer plano (D93, D94); None si
-    /// `hide_fullscreen` está apagado o no arrancó.
+    /// Theo dõi toàn màn hình và cửa sổ nền trước (D93, D94); None nếu
+    /// `hide_fullscreen` đang tắt hoặc khởi chạy thất bại.
     fullscreen_watch: Option<services::fullscreen::FullscreenWatcher>,
-    /// Una fase del Pomodoro terminó a pantalla completa: suena y se abre al
-    /// salir (D93).
+    /// Một pha Pomodoro đã kết thúc lúc toàn màn hình: phát chuông và mở khi thoát (D93).
     pomodoro_pending: bool,
-    /// Cuántas veces se volvió a mirar la pantalla completa desde que se
-    /// escondió el notch (D93).
+    /// Số lần đã kiểm tra lại toàn màn hình kể từ khi notch bị ẩn (D93).
     fullscreen_rechecks: u32,
-    /// El cargador, para avisar solo cuando cambia (D89).
+    /// Theo dõi bộ sạc, chỉ báo khi thay đổi (D89).
     charger: ChargerWatch,
-    /// Internet, con su espera de 3 s (D89, D95).
+    /// Theo dõi Internet, với thời gian chờ xác nhận 3 s (D89, D95).
     net: NetWatch,
-    /// La última Wi-Fi conocida, para "Back online" (D95).
+    /// Mạng Wi-Fi đã biết gần nhất, dùng cho thông báo "Back online" (D95).
     last_wifi: Option<String>,
-    /// El último brillo conocido (el primero se guarda sin HUD, D97).
+    /// Độ sáng đã biết gần nhất (lần đầu lưu lại không hiện HUD, D97).
     brightness: Option<u8>,
-    /// Bloq Mayús y la distribución de teclado conocidos (D98).
+    /// Trạng thái Caps Lock và bố cục bàn phím đã biết (D98).
     caps: Option<bool>,
     lang: Option<(String, String)>,
-    /// Cuándo cambió el cargador por última vez (la calma del brillo, D89).
+    /// Thời điểm thay đổi bộ sạc gần nhất (khoảng lặng cho độ sáng, D89).
     charger_changed_at: Option<f64>,
-    /// Cuándo volvió el PC de suspensión por última vez (D89).
+    /// Thời điểm máy tính thức dậy từ sleep gần nhất (D89).
     resumed_at: Option<f64>,
-    /// `NOTCHNEIK_SIMULATE=1` al arrancar: se aceptan eventos de prueba (D90).
+    /// `NOTCHNEIK_SIMULATE=1` khi khởi động: chấp nhận các sự kiện thử nghiệm (D90).
     simulate: bool,
-    /// El cristal del Esmerilado y el Líquido: la copia de la pantalla y la
-    /// exclusión de las capturas (D113).
+    /// Lớp kính của kiểu Mờ và Lỏng: sao chép màn hình và loại trừ khỏi ảnh chụp (D113).
     glass: crate::glass::Glass,
-    /// Segundos sin entrada para el reposo y de reposo para dormirse (90 y
-    /// 60; con `simulate`, `NOTCHNEIK_REST_S` y `NOTCHNEIK_SLEEP_S`; D101).
+    /// Số giây không thao tác để vào nghỉ và số giây nghỉ để ngủ (90 và 60;
+    /// khi bật `simulate` dùng `NOTCHNEIK_REST_S` và `NOTCHNEIK_SLEEP_S`; D101).
     rest_after: f64,
-    /// `NOTCHNEIK_REST_S` manda sobre el ajuste de la mascota (solo pruebas).
+    /// `NOTCHNEIK_REST_S` ghi đè cài đặt linh vật (chỉ dùng để thử nghiệm).
     rest_env: bool,
     sleep_after: f64,
-    /// Ya se anotó `rest: asleep` en este reposo.
+    /// Đã ghi log `rest: asleep` trong lần nghỉ này hay chưa.
     asleep_logged: bool,
-    /// Vista previa temporal en el notch al elegir una mascota en Ajustes.
+    /// Xem trước tạm thời trên notch khi chọn một linh vật trong Cài đặt.
     mascot_preview: bool,
 }
 
@@ -560,7 +555,7 @@ impl App {
         first_run: bool,
     ) -> Result<Self> {
         let monitor = window::pick_monitor(&settings.monitor);
-        // El tamaño del notch de los ajustes multiplica la escala del monitor.
+        // Kích thước notch trong cài đặt nhân với hệ số tỉ lệ của màn hình.
         let gfx = Gfx::new(monitor.dpi as f32 * settings.scale, hwnd)?;
         let rest_after = settings.mascot_after_s as f64;
         let mut st = AppState::new(settings, store);
@@ -672,7 +667,7 @@ impl App {
         self.layout_surface();
         self.refresh_skin();
         self.st.power = services::power::query();
-        // El primer valor se guarda sin avisar (D89).
+        // Giá trị đầu tiên lưu lại không thông báo (D89).
         self.charger.update(self.st.power.has_battery, self.st.power.ac_online);
         services::power::register(self.helper);
         if self.simulate {
@@ -691,42 +686,42 @@ impl App {
                 Err(e) => pwarn!("fullscreen: service not started ({e})"),
             }
         }
-        // Los servicios, cuando el primer frame ya salió (O41): crearlos
-        // (COM, WinRT, sus hilos) no compite con él.
+        // Chỉ khởi chạy các dịch vụ sau khi khung hình đầu tiên đã xong (O41):
+        // việc tạo chúng (COM, WinRT, các luồng) không tranh chấp với nó.
         unsafe {
             SetTimer(self.hwnd, TIMER_SERVICES, SERVICES_DELAY_MS, None);
         }
         self.hover.set_open_delay(self.st.settings.hover.open_delay_s());
         self.try_add_tray();
-        // `notchneik.exe --settings` sin otra instancia: arranca y abre Ajustes
-        // (con otra, la orden va a esa; D141).
+        // `notchneik.exe --settings` khi chưa có tiến trình khác: khởi chạy và mở Cài đặt
+        // (nếu đã có tiến trình khác, lệnh sẽ gửi sang đó; D141).
         self.sync_clip_listener();
         if std::env::args().skip(1).any(|a| a == "--settings") {
             self.open_settings();
         }
-        // La primera vez, la clave Run queda como dicen los ajustes (activada
-        // por defecto); después solo se lee, por si la cambiaron fuera.
+        // Lần đầu tiên, khóa Run được đặt theo đúng cấu hình (mặc định bật);
+        // các lần sau chỉ đọc lại, phòng trường hợp bị đổi từ bên ngoài.
         let addon = crate::addon::layout().is_addon();
         autostart::report(
             self.sink.clone(),
             notchneik_core::addon::autostart_at_start(self.first_run, addon, self.st.settings.autostart),
         );
         self.schedule_minute_timer();
-        // "Empezar al iniciar NotchNeik" (D126): NotchNeik arranca con Windows, y
-        // entonces se entiende que el usuario se acaba de sentar.
+        // "Bắt đầu cùng NotchNeik" (D126): NotchNeik khởi chạy cùng Windows, nên
+        // lúc đó coi như người dùng vừa ngồi vào máy.
         if launch_starts_pomodoro(&self.st.settings) {
             self.st.pomodoro.start(clock::wall());
             pinfo!("pomodoro: started at launch");
         }
-        // Primero las tareas: si vencen a la vez, el agua espera (D75).
+        // Kiểm tra công việc trước: nếu đến hạn cùng lúc, nhắc uống nước phải chờ (D75).
         self.check_tasks();
         self.check_water();
         self.schedule_rest();
         self.request_frame();
     }
 
-    /// Añade el icono de bandeja; Explorer puede estar ocupado al iniciar
-    /// sesión, así que reintenta unas cuantas veces.
+    /// Thêm biểu tượng khay hệ thống; Explorer có thể bận lúc đăng nhập nên thử
+    /// lại vài lần.
     pub(super) fn try_add_tray(&mut self) {
         if self.tray.is_some() {
             return;
@@ -771,9 +766,8 @@ impl App {
         self.refresh_settings_window();
     }
 
-    /// Enciende o apaga el modo minimalista (desde la bandeja o con el clic
-    /// derecho, `from`). Al encenderlo con el notch abierto, se cierra para
-    /// que se vea la raya.
+    /// Bật hoặc tắt chế độ tối giản (từ khay hệ thống hoặc nhấp chuột phải,
+    /// `from`). Khi bật lúc notch đang mở, đóng lại để thấy vạch tối giản.
     pub(super) fn set_minimal(&mut self, on: bool, from: &str) {
         pinfo!("{from}: minimal {}", if on { "on" } else { "off" });
         self.st.settings.minimal = on;
@@ -786,8 +780,8 @@ impl App {
         self.refresh_settings_window();
     }
 
-    /// El clic derecho sobre el notch, según `settings.right_click` (D135).
-    /// Con una sola pantalla, "Otra pantalla" no hace nada.
+    /// Nhấp chuột phải lên notch theo `settings.right_click` (D135).
+    /// Khi chỉ có một màn hình, "Màn hình khác" không làm gì cả.
     pub(super) fn on_right_click(&mut self) {
         match self.st.settings.right_click {
             RightClick::Minimal => self.set_minimal(!self.st.settings.minimal, "click"),
@@ -809,11 +803,11 @@ impl App {
     pub(super) fn shutdown(&mut self) -> i32 {
         dragdrop::revoke(self.hwnd);
         self.glass.stop(self.hwnd, &mut self.gfx);
-        // Antes de destruir la auxiliar: quita su registro AppBar y los ganchos.
+        // Trước khi hủy cửa sổ phụ: gỡ đăng ký AppBar và các hook.
         if let Some(w) = self.fullscreen_watch.take() {
             w.stop();
         }
-        // Primero lo que no se puede perder (O27); parar los servicios espera.
+        // Lưu những thứ không được phép mất trước (O27); dừng dịch vụ có thể chờ sau.
         self.save_now();
         self.save_settings_now();
         self.save_clips();
@@ -832,8 +826,8 @@ impl App {
         self.exit_code
     }
 
-    /// Salir del bucle de mensajes. Nunca llamar a DestroyWindow con la app
-    /// prestada: WM_DESTROY reentraría y se perdería.
+    /// Thoát vòng lặp thông điệp. Không bao giờ gọi DestroyWindow khi app đang
+    /// được mượn: WM_DESTROY sẽ gọi đệ quy vào lại và làm kẹt.
     pub(super) fn quit(&mut self, code: i32) {
         self.exit_code = code;
         self.clock.set_active(false);
@@ -844,19 +838,19 @@ impl App {
         self.clock.set_active(true);
     }
 
-    /// Cambia el renderer a `dpi` y dimensiona la ventana para esa escala.
+    /// Đổi renderer sang `dpi` và định cỡ lại cửa sổ theo tỉ lệ đó.
     pub(super) fn set_dpi(&mut self, dpi: u32) {
-        // El tamaño del notch de los ajustes multiplica la escala del monitor.
+        // Kích thước notch trong cài đặt nhân với hệ số tỉ lệ của màn hình.
         self.gfx.set_dpi(dpi as f32 * self.st.settings.scale);
         services::media::set_art_scale(self.gfx.scale());
         self.layout_surface();
     }
 
-    /// Dimensiona y coloca la ventana para el notch más grande que puede
-    /// mostrar: el modo Letras, o el planificador mientras está abierto o
-    /// encogiendo (`big_surface`, D62), más el rebote del muelle. El notch se
-    /// dibuja centrado en ella y siempre en el mismo sitio de la pantalla. Se
-    /// llama al principio de cada frame: si el tamaño no cambia, no hace nada.
+    /// Định cỡ và đặt vị trí cửa sổ cho kích thước notch lớn nhất có thể hiển
+    /// thị: chế độ Lời bài hát, hoặc bảng kế hoạch khi đang mở hay đang thu nhỏ
+    /// (`big_surface`, D62), cộng thêm độ nảy lò xo. Notch được vẽ căn giữa bên
+    /// trong và luôn nằm cố định tại một vị trí trên màn hình. Được gọi đầu mỗi
+    /// khung hình: nếu kích thước không đổi thì không làm gì.
     pub(super) fn layout_surface(&mut self) {
         let s = self.gfx.scale();
         let mon_w = self.monitor.rect.right - self.monitor.rect.left;
@@ -886,11 +880,11 @@ impl App {
         }
     }
 
-    /// Escribe los ajustes solo si cambiaron y el archivo se puede sobrescribir.
-    /// Guarda `settings.json` dentro de medio segundo, una vez por ráfaga de
-    /// cambios (un contador mantenido, el interruptor que empieza una
-    /// animación): nunca dentro del frame (O10, A18). Al salir y al cerrar
-    /// sesión se guarda al momento con `save_settings_now`.
+    /// Chỉ ghi cài đặt nếu có thay đổi và tệp có quyền ghi đè.
+    /// Lưu `settings.json` sau nửa giây, gom một lần cho cả loạt thay đổi
+    /// (bấm đếm liên tiếp, công tắc kích hoạt hoạt ảnh): không bao giờ ghi bên
+    /// trong khung hình (O10, A18). Khi thoát hoặc đăng xuất thì lưu ngay lập
+    /// tức bằng `save_settings_now`.
     pub(super) fn save_settings(&mut self) {
         unsafe {
             SetTimer(self.hwnd, TIMER_SAVE_SETTINGS, 500, None);
@@ -909,7 +903,7 @@ impl App {
             pwarn!("settings.json couldn't be read at start; not overwriting it");
             return;
         }
-        // Con sangría: es el que se toca a mano. Lo escribe `saver` (O15).
+        // Có thụt lề vì người dùng có thể sửa tay. Do `saver` ghi ra đĩa (O15).
         match serde_json::to_vec_pretty(&self.st.settings) {
             Ok(bytes) => {
                 self.saver.save(path, bytes);
@@ -919,8 +913,8 @@ impl App {
         }
     }
 
-    /// Algo de `store` cambió: las vistas de las tareas se rehacen (O25) y
-    /// se guarda dentro de medio segundo.
+    /// Một phần của `store` vừa thay đổi: dựng lại khung nhìn công việc (O25) và
+    /// hẹn lưu sau nửa giây.
     pub(super) fn store_changed(&mut self) {
         self.st.store_rev += 1;
         unsafe {
@@ -933,7 +927,7 @@ impl App {
             pwarn!("data.json is read-only this session (unreadable or from a newer version); not overwriting it");
             return;
         }
-        // Compacto (O17) y solo si cambió algo desde el último guardado (O16).
+        // Nén gọn (O17) và chỉ ghi nếu có thay đổi so với lần lưu trước (O16).
         let bytes = match serde_json::to_vec(&self.st.store) {
             Ok(b) => b,
             Err(e) => {
@@ -947,14 +941,14 @@ impl App {
             return;
         }
         if bytes.len() > BIG_STORE && !self.big_store_logged {
-            // Cuando pase de aquí, compensa sacar el historial a su archivo (O42, A11).
+            // Khi vượt quá mức này, nên tách lịch sử công việc sang tệp riêng (O42, A11).
             self.big_store_logged = true;
             pinfo!(
                 "data.json is {} KB; the task history could move to its own file",
                 bytes.len() / 1024
             );
         }
-        // El disco, en el hilo de `saver` (O15).
+        // Ghi ra đĩa trên luồng của `saver` (O15).
         self.saver.save(path, bytes);
         self.saved_store_hash = Some(hash);
     }

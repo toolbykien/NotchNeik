@@ -1,10 +1,10 @@
-//! Dónde guarda NotchNeik sus archivos.
+//! Nơi NotchNeik lưu trữ các tệp của mình.
 //!
-//! - Ajustes y datos: `%APPDATA%\NotchNeik\` (viaja con el perfil del usuario)
-//! - Caché y log:     `%LOCALAPPDATA%\NotchNeik\`
+//! - Thiết lập và dữ liệu: `%APPDATA%\NotchNeik\` (đồng bộ cùng hồ sơ người dùng)
+//! - Bộ nhớ đệm và log:   `%LOCALAPPDATA%\NotchNeik\`
 //!
-//! `NOTCHNEIK_HOME` sustituye a ambos (para pruebas aisladas).
-//! Las carpetas de Notchi y StaBar se mudan a las de NotchNeik al arrancar (`migrate_from_legacy`).
+//! `NOTCHNEIK_HOME` thay thế cho cả hai (dành cho kiểm thử cô lập).
+//! Các thư mục của Notchi và StaBar được chuyển sang thư mục của NotchNeik khi khởi động (`migrate_from_legacy`).
 
 use std::path::PathBuf;
 
@@ -40,7 +40,7 @@ pub fn store_path() -> PathBuf {
     data_dir().join("data.json")
 }
 
-/// El historial del portapapeles, solo con "Guardar el historial" (D142).
+/// Lịch sử bảng nhớ tạm, chỉ lưu khi bật "Lưu lịch sử" (D142).
 pub fn clipboard_path() -> PathBuf {
     data_dir().join("clipboard.json")
 }
@@ -49,12 +49,12 @@ pub fn log_path() -> PathBuf {
     cache_dir().join("notchneik.log")
 }
 
-#[allow(dead_code)] // usado por el plan de letras
+#[allow(dead_code)] // được dùng cho kế hoạch lời bài hát
 pub fn lyrics_cache_dir() -> PathBuf {
     cache_dir().join("lyrics")
 }
 
-/// Mueve `old` a `new` si existe la vieja y no la nueva; dice si la movió.
+/// Di chuyển `old` sang `new` nếu thư mục cũ tồn tại và thư mục mới chưa có; cho biết đã di chuyển chưa.
 fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<bool> {
     if new.exists() || !old.is_dir() {
         return Ok(false);
@@ -63,9 +63,9 @@ fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<
     Ok(true)
 }
 
-/// Al pasar de Notchi o StaBar a NotchNeik: las carpetas de ajustes y datos y de
-/// caché y log antiguas pasan a ser las de NotchNeik, una sola vez. Se llama
-/// antes de abrir el log; devuelve qué se movió para anotarlo después.
+/// Khi chuyển từ Notchi hoặc StaBar sang NotchNeik: các thư mục thiết lập, dữ
+/// liệu, bộ nhớ đệm và log cũ được chuyển thành thư mục của NotchNeik đúng một
+/// lần. Được gọi trước khi mở log; trả về những gì đã chuyển để ghi log sau.
 pub fn migrate_from_legacy() -> Vec<String> {
     if home_override().is_some() {
         return Vec::new();
@@ -98,19 +98,19 @@ mod tests {
         let (old, new) = (base.join("StaBar"), base.join("NotchNeik"));
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("data.json"), "{}").unwrap();
-        assert!(migrate_dir(&old, &new).unwrap(), "se mueve");
+        assert!(migrate_dir(&old, &new).unwrap(), "phải được di chuyển");
         assert!(new.join("data.json").is_file() && !old.exists());
-        // Si ya existe la nueva, no se toca nada.
+        // Nếu thư mục mới đã tồn tại thì không đụng gì cả.
         std::fs::create_dir_all(&old).unwrap();
         assert!(!migrate_dir(&old, &new).unwrap());
         assert!(old.exists());
-        // También se migra desde Notchi cuando no existe NotchNeik.
+        // Cũng di chuyển từ Notchi khi chưa có NotchNeik.
         let (old_notchi, new_notchi) = (base.join("Notchi"), base.join("NotchNeik2"));
         std::fs::create_dir_all(&old_notchi).unwrap();
         std::fs::write(old_notchi.join("settings.json"), "{}").unwrap();
         assert!(migrate_dir(&old_notchi, &new_notchi).unwrap());
         assert!(new_notchi.join("settings.json").is_file() && !old_notchi.exists());
-        // Sin la vieja, nada.
+        // Không có thư mục cũ thì không làm gì.
         assert!(!migrate_dir(&base.join("nada"), &base.join("otra")).unwrap());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn default_dirs_end_with_app_folder() {
-        // Sin NOTCHNEIK_HOME (los tests no la definen), las rutas cuelgan de la carpeta de la app.
+        // Khi không có NOTCHNEIK_HOME (các test không đặt biến này), đường dẫn nằm dưới thư mục app.
         if std::env::var_os("NOTCHNEIK_HOME").is_some() {
             return;
         }

@@ -1,4 +1,4 @@
-//! Icono del área de notificación y su menú (también con clic derecho sobre el notch).
+//! Biểu tượng vùng thông báo (khay hệ thống) và menu của nó (cũng mở khi nhấp chuột phải lên notch).
 
 use crate::events::WM_APP_TRAY;
 use notchneik_core::settings::Settings;
@@ -16,8 +16,8 @@ impl Tray {
     pub fn add(hwnd: HWND) -> Result<Tray> {
         unsafe {
             let hinst = GetModuleHandleW(None)?;
-            // Pedir el tamaño de icono pequeño para que Windows elija los
-            // fotogramas de 16-24 px del .ico; LoadIconW da el de 32 y lo encoge.
+            // Yêu cầu kích thước biểu tượng nhỏ để Windows chọn khung hình 16-24 px
+            // trong tệp .ico; LoadIconW lấy khung 32 px rồi thu nhỏ lại.
             let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
             let icon = LoadImageW(hinst, PCWSTR(1 as _), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR)
                 .map(|h| HICON(h.0))
@@ -56,13 +56,13 @@ impl Tray {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuCmd {
-    /// Abrir la ventana de ajustes (D106).
+    /// Mở cửa sổ cài đặt (D106).
     Settings,
-    /// Start with Windows: ponerlo a este valor.
+    /// Khởi động cùng Windows: đặt sang giá trị này.
     Autostart(bool),
-    /// La mascota en reposo (D102).
+    /// Linh vật ở trạng thái nghỉ (D102).
     Mascot(bool),
-    /// El notch cerrado como una raya de 150×6 (D102).
+    /// Notch thu gọn thành một vạch 150×6 (D102).
     Minimal(bool),
     Exit,
 }
@@ -81,9 +81,9 @@ fn item(label: &str, cmd: MenuCmd, checked: bool) -> MenuItem {
     }
 }
 
-/// El menú (en el idioma activo, D147): Ajustes…, Arrancar con Windows (marcado según `autostart`, lo
-/// que dice la clave Run o, hasta leerla, los ajustes), Mascota, Minimalista
-/// y Salir (D102, D111).
+/// Menu (theo ngôn ngữ đang bật, D147): Cài đặt…, Khởi động cùng Windows
+/// (đánh dấu theo `autostart`, lấy từ khóa Run hoặc trong khi chờ đọc thì từ
+/// thiết lập), Linh vật, Tối giản và Thoát (D102, D111).
 pub fn menu_items(s: &Settings, autostart: Option<bool>) -> Vec<MenuItem> {
     let on = autostart.unwrap_or(s.autostart);
     vec![
@@ -132,14 +132,14 @@ fn build(menu: HMENU, items: &[MenuItem], cmds: &mut Vec<MenuCmd>) {
     }
 }
 
-/// Muestra el menú en `pt` (píxeles de pantalla); devuelve el comando elegido.
+/// Hiển thị menu tại `pt` (tọa độ pixel màn hình); trả về lệnh được chọn.
 pub fn show_menu(owner: HWND, pt: POINT, items: &[MenuItem]) -> Option<MenuCmd> {
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         let mut cmds = Vec::new();
         build(menu, items, &mut cmds);
-        // Necesario para que el menú se cierre al hacer clic fuera; después
-        // la app anterior recupera el foco.
+        // Cần thiết để menu đóng lại khi nhấp ra ngoài; sau đó ứng dụng trước đó
+        // sẽ nhận lại tiêu điểm.
         let prev = GetForegroundWindow();
         let _ = SetForegroundWindow(owner);
         let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, None);

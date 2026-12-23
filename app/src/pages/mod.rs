@@ -1,5 +1,5 @@
-//! Las páginas del notch abierto. Cada una dibuja con el `Ui` inmediato y
-//! pide efectos con `Command`; nunca llama a servicios.
+//! Các trang của notch khi mở. Mỗi trang vẽ bằng `Ui` chế độ tức thời và
+//! yêu cầu tác vụ qua `Command`; không bao giờ gọi trực tiếp dịch vụ.
 
 pub mod clipboard;
 pub mod devices;
@@ -24,9 +24,9 @@ pub enum PageKind {
     Water,
     Shelf,
     Todo,
-    /// La batería de los dispositivos inalámbricos (spec de dispositivos, 6.2).
+    /// Pin của các thiết bị không dây (spec thiết bị, 6.2).
     Devices,
-    /// El historial del portapapeles (D142).
+    /// Lịch sử bộ nhớ tạm (D142).
     Clipboard,
 }
 
@@ -55,8 +55,8 @@ impl PageKind {
         Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    /// La siguiente página encendida en el orden del usuario, dando la
-    /// vuelta (D105, D128).
+    /// Trang đang bật tiếp theo theo thứ tự của người dùng, có quay vòng
+    /// (D105, D128).
     pub fn next_on(self, p: &notchneik_core::settings::PageToggles) -> PageKind {
         let pages = enabled_pages(p);
         match pages.iter().position(|k| *k == self) {
@@ -65,7 +65,7 @@ impl PageKind {
         }
     }
 
-    /// La anterior página encendida en el orden del usuario, dando la vuelta
+    /// Trang đang bật trước đó theo thứ tự của người dùng, có quay vòng
     /// (D105, D128).
     pub fn prev_on(self, p: &notchneik_core::settings::PageToggles) -> PageKind {
         let pages = enabled_pages(p);
@@ -76,7 +76,7 @@ impl PageKind {
         }
     }
 
-    #[allow(dead_code)] // sin uso desde que el Shelf sustituyó al último marcador; lo usará la ventana de ajustes
+    #[allow(dead_code)] // chưa dùng từ khi Kệ tệp thay thế vị trí cuối; cửa sổ cài đặt sẽ dùng
     pub fn title(self) -> &'static str {
         match self {
             PageKind::Music => notchneik_core::t!("Música y vídeo", "Music & video", "Nhạc & video"),
@@ -89,7 +89,7 @@ impl PageKind {
         }
     }
 
-    /// Etiqueta corta para la píldora activa de la barra de pestañas del notch.
+    /// Nhãn ngắn cho viên tab đang chọn trên thanh tab của notch.
     pub fn short_title(self) -> &'static str {
         match self {
             PageKind::Music => notchneik_core::t!("Música", "Music", "Nhạc"),
@@ -102,7 +102,7 @@ impl PageKind {
         }
     }
 
-    /// Clave estable para guardar la última página.
+    /// Khóa ổn định để lưu trang gần nhất.
     pub fn key(self) -> &'static str {
         match self {
             PageKind::Music => "music",
@@ -120,29 +120,29 @@ impl PageKind {
     }
 }
 
-/// Alto de la cabecera común (barra de estado) en dp.
+/// Chiều cao phần đầu trang dùng chung (thanh trạng thái) theo dp.
 pub const HEADER_H: f32 = 36.0;
-/// Alto de la fila de puntos de página en dp.
+/// Chiều cao hàng chấm chỉ báo trang theo dp.
 pub const DOTS_H: f32 = 14.0;
-/// Alto total de una página abierta en dp.
+/// Tổng chiều cao của một trang đang mở theo dp.
 pub const PAGE_H: f32 = 140.0;
-/// Ancho de una página abierta en dp.
+/// Chiều rộng của một trang đang mở theo dp.
 pub const PAGE_W: f32 = 420.0;
-/// Ancho del modo Letras en dp.
+/// Chiều rộng của chế độ Lời bài hát theo dp.
 pub const LYRICS_W: f32 = 520.0;
-/// El planificador en dp (spec del planificador, 6.2); se recorta al área
-/// de trabajo si no cabe.
+/// Kích thước bộ lập lịch theo dp (spec bộ lập lịch, 6.2); được cắt vừa vùng
+/// làm việc nếu không đủ chỗ.
 pub const PLANNER_W: f32 = 760.0;
 pub const PLANNER_H: f32 = 460.0;
 
-/// Alto del contenido bajo la cabecera.
-#[allow(dead_code)] // usado por planes posteriores
+/// Chiều cao nội dung bên dưới phần đầu trang.
+#[allow(dead_code)] // dùng cho các kế hoạch sau
 pub fn height(_kind: PageKind, _st: &AppState) -> f32 {
     PAGE_H - HEADER_H - DOTS_H
 }
 
-/// Dibuja la página y atiende su entrada. Cada una dibuja sobre el cuerpo
-/// entero con su disposición en constantes.
+/// Vẽ trang và xử lý đầu vào. Mỗi trang vẽ trên toàn bộ phần thân theo bố
+/// cục hằng số riêng.
 pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
     match kind {
         PageKind::Music => music::draw(ui, st, body, false),
@@ -155,15 +155,15 @@ pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
 }
 
-/// El notch abierto: la página entre la cabecera y los puntos; la cabecera
-/// se dibuja después para que sus botones queden encima.
+/// Notch đang mở: trang nằm giữa phần đầu và các chấm; phần đầu được vẽ sau
+/// để các nút của nó nằm bên trên.
 pub fn draw_open(ui: &mut Ui, st: &mut AppState, body: Rect, page: PageKind) {
     draw(page, ui, st, body);
     header::draw(ui, st, body);
 }
 
-/// El modo Letras (520 dp): la página Música estrechada a la izquierda, un
-/// separador y la columna de letra a la derecha; la cabecera encima.
+/// Chế độ Lời bài hát (520 dp): trang Nhạc thu hẹp bên trái, vạch chia và
+/// cột lời bài hát bên phải; phần đầu trang nằm bên trên.
 pub fn draw_lyrics_mode(ui: &mut Ui, st: &mut AppState, body: Rect) {
     music::draw(ui, st, body, true);
     let x = body.x + music_layout::LYRICS_SPLIT_X;
@@ -178,12 +178,12 @@ pub fn draw_lyrics_mode(ui: &mut Ui, st: &mut AppState, body: Rect) {
     header::draw(ui, st, body);
 }
 
-/// Todas las páginas en el orden que eligió el usuario (D128).
+/// Tất cả các trang theo thứ tự người dùng đã chọn (D128).
 pub fn ordered_pages(p: &notchneik_core::settings::PageToggles) -> Vec<PageKind> {
     p.order.0.iter().filter_map(|i| PageKind::ALL.get(*i as usize).copied()).collect()
 }
 
-/// Las páginas encendidas, en el orden del usuario (D104, D128).
+/// Các trang đang bật, theo thứ tự của người dùng (D104, D128).
 pub fn enabled_pages(p: &notchneik_core::settings::PageToggles) -> Vec<PageKind> {
     ordered_pages(p).into_iter().filter(|k| page_on(*k, p)).collect()
 }
@@ -200,8 +200,8 @@ fn page_on(k: PageKind, p: &notchneik_core::settings::PageToggles) -> bool {
     }
 }
 
-/// `current` si está encendida; si no, la siguiente encendida en orden
-/// circular (al apagar la página en la que está el notch; D104).
+/// `current` nếu đang bật; nếu không thì lấy trang đang bật tiếp theo theo
+/// vòng tròn (khi tắt trang mà notch đang đứng; D104).
 pub fn next_enabled_page(current: PageKind, p: &notchneik_core::settings::PageToggles) -> PageKind {
     let order = ordered_pages(p);
     let n = order.len();
@@ -300,12 +300,12 @@ mod tests {
             ]
         );
         assert_eq!(PageKind::Todo.next_on(&p), PageKind::Shelf);
-        assert_eq!(PageKind::Shelf.next_on(&p), PageKind::Music, "salta el agua, apagada");
-        assert_eq!(PageKind::Todo.prev_on(&p), PageKind::Clipboard, "da la vuelta");
+        assert_eq!(PageKind::Shelf.next_on(&p), PageKind::Music, "bỏ qua trang nước đã tắt");
+        assert_eq!(PageKind::Todo.prev_on(&p), PageKind::Clipboard, "quay vòng lại");
         assert_eq!(
             next_enabled_page(PageKind::Water, &p),
             PageKind::Music,
-            "la siguiente tras el agua en su orden"
+            "trang tiếp theo sau trang nước theo thứ tự"
         );
     }
 

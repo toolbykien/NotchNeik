@@ -1,11 +1,11 @@
-//! Que no se cuele un texto sin traducir (D147): recorre el código de la app
-//! y falla si encuentra un literal con letras propias del español fuera de
-//! `t!`, `tf!` y `Text::new`, de los comentarios y de los tests.
+//! Ngăn chặn chuỗi chưa được dịch lọt vào mã nguồn (D147): quét mã của ứng dụng
+//! và báo lỗi nếu thấy chuỗi ký tự có dấu đặc trưng ngoài `t!`, `tf!` và
+//! `Text::new`, ngoài chú thích và ngoài các bài kiểm thử.
 
 use std::path::{Path, PathBuf};
 
-/// Literales que no son texto de la interfaz: palabras que se buscan en lo
-/// que da Windows, no que se enseñan.
+/// Các chuỗi không phải văn bản giao diện: từ khóa tìm trong dữ liệu Windows
+/// trả về, không phải chuỗi hiển thị.
 const ALLOWED: &[(&str, &str)] = &[("services/bluetooth.rs", "ratón")];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -19,19 +19,19 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// El código sin los tests: lo que hay antes del primer `#[cfg(test)]`.
+/// Mã nguồn không tính phần kiểm thử: phần đứng trước `#[cfg(test)]` đầu tiên.
 fn without_tests(src: &str) -> &str {
     src.find("#[cfg(test)]").map_or(src, |i| &src[..i])
 }
 
-/// Los literales de texto que quedan fuera de comentarios y de las llamadas
-/// que traducen, con su línea.
+/// Các chuỗi ký tự nằm ngoài chú thích và ngoài các lệnh gọi dịch thuật,
+/// kèm theo số dòng của chúng.
 fn bare_literals(src: &str) -> Vec<(usize, String)> {
     let b: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
     let mut line = 1;
     let mut i = 0;
-    // Profundidad de paréntesis dentro de una llamada que traduce (0: fuera).
+    // Độ sâu dấu ngoặc đơn bên trong lệnh gọi dịch thuật (0: ở ngoài).
     let mut inside = 0usize;
     let starts_call = |i: usize| -> Option<usize> {
         for pat in ["t!(", "tf!(", "Text::new("] {
@@ -63,7 +63,7 @@ fn bare_literals(src: &str) -> Vec<(usize, String)> {
             }
             i += 2;
         } else if c == '\'' && b.get(i + 2) == Some(&'\'') {
-            // Un carácter suelto como '(' o '"'.
+            // Một ký tự đơn lẻ như '(' hoặc '"'.
             i += 3;
         } else if c == '\'' && b.get(i + 1) == Some(&'\\') {
             while i < b.len() && !(b[i] == '\'' && i > 0 && b[i - 1] != '\\') {
@@ -71,7 +71,7 @@ fn bare_literals(src: &str) -> Vec<(usize, String)> {
             }
             i += 1;
         } else if c == 'r' && (b.get(i + 1) == Some(&'"') || b.get(i + 1) == Some(&'#')) && (i == 0 || !b[i - 1].is_alphanumeric()) {
-            // r"..." o r#"..."#.
+            // r"..." hoặc r#"..."#.
             let mut j = i + 1;
             let mut hashes = 0;
             while b.get(j) == Some(&'#') {
@@ -158,7 +158,11 @@ fn every_localized_text_has_all_languages() {
             }
         }
     }
-    assert!(bad.is_empty(), "textos sin traducir (use t!, tf! o Text::new):\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "các chuỗi chưa được dịch (hãy dùng t!, tf! hoặc Text::new):\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]

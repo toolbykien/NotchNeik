@@ -1,56 +1,56 @@
-//! Lo que las páginas y el menú piden a la app; `app.rs` los ejecuta tras cada frame.
+//! Những yêu cầu mà các trang và menu gửi tới ứng dụng; `app.rs` sẽ thực thi chúng sau mỗi khung hình.
 
 use crate::pages::PageKind;
 use notchneik_core::datetime::Date;
 use notchneik_core::pomodoro::Phase;
 use notchneik_core::todo::{ListColor, Repeat};
 
-/// Órdenes al reproductor activo.
+/// Các lệnh gửi tới trình phát đang hoạt động.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MediaCmd {
     PlayPause,
     Next,
     Prev,
-    /// Saltar a esta posición, en segundos.
+    /// Nhảy tới vị trí này, tính bằng giây.
     Seek(f64),
 }
 
-/// Órdenes al Pomodoro.
+/// Các lệnh cho Pomodoro.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PomodoroCmd {
-    /// Arrancar o pausar.
+    /// Bắt đầu hoặc tạm dừng.
     Toggle,
-    /// Volver al principio de la fase actual, parado.
+    /// Quay lại đầu pha hiện tại, ở trạng thái dừng.
     Reset,
-    /// Cambiar a esta fase, parada.
+    /// Chuyển sang pha này, ở trạng thái dừng.
     SetPhase(Phase),
-    /// Ajustar la duración de la fase actual o el tiempo restante (en minutos).
+    /// Điều chỉnh thời lượng pha hiện tại hoặc thời gian còn lại (tính bằng phút).
     Adjust(i32),
 }
 
-/// Órdenes sobre las tareas (`data.json`, `store.todo`).
+/// Các lệnh thao tác với tác vụ (`data.json`, `store.todo`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TodoCmd {
-    /// Una tarea nueva con este título, en este día o en "No date".
+    /// Một tác vụ mới với tiêu đề này, trong ngày này hoặc ở mục "No date".
     Add {
         title: String,
         date: Option<Date>,
     },
-    /// Marcar como hecha (una repetida: lo de hoy, y pasa a su siguiente fecha).
+    /// Đánh dấu hoàn thành (với tác vụ lặp: đánh dấu hôm nay và chuyển sang ngày kế tiếp).
     Check(u64),
-    /// Reabrir; en una repetida, quitar la marca de ese día (D68).
+    /// Mở lại; với tác vụ lặp, bỏ dấu hoàn thành của ngày đó (D68).
     Uncheck(u64, Date),
     SetTitle(u64, String),
     SetDate(u64, Option<Date>),
-    /// Minutos desde medianoche, o sin hora.
+    /// Số phút tính từ nửa đêm, hoặc không có giờ.
     SetTime(u64, Option<u16>),
     SetNote(u64, String),
     SetRepeat(u64, Repeat),
-    /// "Snooze" del aviso "Time's up": avisa otra vez en 10 min.
+    /// Báo lại ("Snooze") thông báo "Time's up": nhắc lại sau 10 phút.
     Snooze(u64),
     SetList(u64, u32),
     Delete(u64),
-    /// Una lista nueva con este nombre para esta tarea; abre su editor de lista.
+    /// Một danh sách mới với tên này cho tác vụ này; mở trình chỉnh sửa danh sách của nó.
     AddList {
         for_task: u64,
         name: String,
@@ -60,72 +60,72 @@ pub enum TodoCmd {
     DeleteList(u32),
 }
 
-/// Órdenes sobre el Shelf (`data.json`, `store.shelf`).
+/// Các lệnh thao tác với Shelf (`data.json`, `store.shelf`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShelfCmd {
-    /// Quitar estas tarjetas (nunca toca el disco).
+    /// Gỡ các thẻ này (không bao giờ đụng vào ổ đĩa).
     Remove(Vec<u64>),
-    /// Vaciar el Shelf.
+    /// Làm trống Shelf.
     Clear,
-    /// Abrir el archivo o la carpeta con su programa.
+    /// Mở tệp hoặc thư mục bằng ứng dụng mặc định của nó.
     Open(u64),
-    /// Pedir las miniaturas de estas rutas que aún no se pidieron.
+    /// Yêu cầu ảnh thu nhỏ của các đường dẫn này nếu chưa yêu cầu.
     WantThumbs(Vec<String>),
-    /// Sacar estas tarjetas arrastrando (un arrastre OLE modal, D85).
+    /// Kéo các thẻ này ra ngoài (thao tác kéo thả OLE dạng modal, D85).
     DragOut(Vec<u64>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     SaveSettings,
-    /// La respuesta a "¿Iniciar NotchNeik con Windows?" (D148).
+    /// Câu trả lời cho "Khởi động NotchNeik cùng Windows?" (D148).
     AnswerAutostart(bool),
-    /// La página Portapapeles (D142).
+    /// Trang Clipboard (D142).
     Clip(ClipCmd),
-    /// Pedir una ronda de lecturas de batería de los dispositivos.
+    /// Yêu cầu một lượt đọc mức pin mới của các thiết bị.
     RefreshDevices,
-    /// Al reproductor activo.
+    /// Gửi tới trình phát đang hoạt động.
     Media(MediaCmd),
-    /// Traer al frente la ventana de lo que suena (D159).
+    /// Đưa cửa sổ của ứng dụng đang phát nhạc ra phía trước (D159).
     ShowMediaWindow,
-    /// Volumen maestro, 0..=1.
+    /// Âm lượng chính, 0..=1.
     SetVolume(f32),
-    /// Silenciar (true) o quitar el silencio del volumen maestro.
+    /// Tắt tiếng (true) hoặc bỏ tắt tiếng âm lượng chính.
     SetMute(bool),
-    /// Alterna `settings.lyrics_mode` y lo guarda.
+    /// Bật/tắt `settings.lyrics_mode` và lưu lại.
     ToggleLyricsMode,
-    #[allow(dead_code)] // usado por To-do, Agua y Shelf
+    #[allow(dead_code)] // được sử dụng bởi To-do, Nước và Shelf
     SaveStore,
     SetAutostart(bool),
     SetPage(PageKind),
     Pomodoro(PomodoroCmd),
-    /// Apunta un trago de `settings.water.sip_ml` ahora.
+    /// Ghi nhận một ngụm `settings.water.sip_ml` ngay bây giờ.
     Drink,
-    /// Quita hasta `settings.water.sip_ml` del registro de hoy (por si se pulsó por error).
+    /// Bớt tối đa `settings.water.sip_ml` khỏi nhật ký hôm nay (phòng trường hợp bấm nhầm).
     Undrink,
-    /// Enciende o apaga los recordatorios de agua y guarda los ajustes.
+    /// Bật hoặc tắt lời nhắc uống nước và lưu cài đặt.
     SetWaterReminders(bool),
     Todo(TodoCmd),
     Shelf(ShelfCmd),
-    /// Abre el planificador, con esta tarea en el editor si se da.
+    /// Mở trình lập kế hoạch, kèm tác vụ này trong trình chỉnh sửa nếu có.
     OpenPlanner(Option<u64>),
-    /// Abre la ventana de ajustes (el engranaje de la cabecera; D106).
+    /// Mở cửa sổ cài đặt (nút bánh răng ở tiêu đề; D106).
     OpenSettings,
-    /// Cierra el planificador y vuelve a la página To-do.
+    /// Đóng trình lập kế hoạch và quay lại trang To-do.
     ClosePlanner,
-    /// Fija o suelta el notch para mantenerlo siempre abierto.
+    /// Ghim hoặc bỏ ghim notch để giữ luôn mở.
     TogglePin,
     Quit,
 }
 
-/// Lo que pide la página Portapapeles (D142).
+/// Các thao tác mà trang Clipboard yêu cầu (D142).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipCmd {
-    /// Volver a copiar una entrada.
+    /// Sao chép lại một mục.
     Copy(u64),
-    /// Fijarla o soltarla.
+    /// Ghim hoặc bỏ ghim mục đó.
     Pin(u64, bool),
     Remove(u64),
-    /// Quitar las no fijadas.
+    /// Xóa các mục chưa được ghim.
     Clear,
 }

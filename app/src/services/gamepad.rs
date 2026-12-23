@@ -1,7 +1,7 @@
-//! La batería de los mandos de Xbox (spec de dispositivos, 5.1):
-//! `Windows.Gaming.Input`, sin HID. La llama el hilo `notchneik-hidbat` en cada
-//! ronda. La lista de mandos se rellena sola poco después del primer acceso,
-//! así que la primera ronda puede no ver ninguno.
+//! Pin của tay cầm Xbox (spec thiết bị, 5.1):
+//! `Windows.Gaming.Input`, không dùng HID. Được thread `notchneik-hidbat` gọi ở mỗi
+//! lượt. Danh sách tay cầm tự điền ngay sau lần truy cập đầu tiên,
+//! nên lượt đầu tiên có thể chưa thấy tay cầm nào.
 
 use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Source};
 use notchneik_core::i18n::Text;
@@ -10,7 +10,7 @@ use windows::System::Power::BatteryStatus;
 
 const NAME: Text = Text::new("Mando de Xbox", "Xbox controller", "Tay cầm Xbox");
 
-/// Una lectura por mando conectado que da su batería.
+/// Một bản đọc cho mỗi tay cầm đang kết nối có báo pin.
 pub fn read_all() -> Vec<DeviceReading> {
     let Ok(pads) = Gamepad::Gamepads() else {
         return Vec::new();
@@ -45,7 +45,7 @@ pub fn read_all() -> Vec<DeviceReading> {
     out
 }
 
-/// El porcentaje de lo que queda sobre la carga completa.
+/// Phần trăm dung lượng còn lại trên dung lượng sạc đầy.
 fn percent(left: Option<i32>, full: Option<i32>) -> Option<u8> {
     let (l, f) = (left?, full?);
     (f > 0 && l >= 0).then(|| ((l as i64 * 100 + f as i64 / 2) / f as i64).min(100) as u8)

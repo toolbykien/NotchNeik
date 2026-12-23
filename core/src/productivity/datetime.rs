@@ -1,10 +1,10 @@
 //! Calendar helpers. The Windows layer supplies the local wall-clock time
-//! (`GetLocalTime`); everything here is pure arithmetic. La hora y la fecha
-//! visibles las formatea Windows (`winfmt`), así que aquí no hay formatos de reloj.
+//! (`GetLocalTime`); everything here is pure arithmetic. Thời gian và ngày
+//! hiển thị do Windows (`winfmt`) định dạng, nên ở đây không có định dạng đồng hồ.
 
 use serde::{Deserialize, Serialize};
 
-/// Una hora local. Ordena en el tiempo: los campos van de año a segundo.
+/// Thời gian cục bộ. Sắp xếp theo thời gian: các trường từ năm đến giây.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct LocalDateTime {
     pub year: i32,
@@ -16,9 +16,9 @@ pub struct LocalDateTime {
 }
 
 impl LocalDateTime {
-    /// Si es una hora que existe: mes 1–12, un día de ese mes, hora 0–23 y
-    /// minuto y segundo 0–59. Las de un archivo editado a mano pueden no
-    /// serlo (D77).
+    /// Kiểm tra thời gian hợp lệ: tháng 1–12, ngày thuộc tháng đó, giờ 0–23,
+    /// phút và giây 0–59. Dữ liệu từ tệp chỉnh sửa thủ công có thể không
+    /// hợp lệ (D77).
     pub fn is_valid(&self) -> bool {
         (1..=12).contains(&self.month)
             && (1..=days_in_month(self.year, self.month)).contains(&self.day)
@@ -50,8 +50,8 @@ impl LocalDateTime {
         }
     }
 
-    /// La misma hora `m` minutos después (o antes), cruzando la medianoche
-    /// y los meses; los segundos no cambian.
+    /// Cùng thời điểm đó sau (hoặc trước) `m` phút, có thể qua nửa đêm
+    /// và sang tháng khác; giây không đổi.
     pub fn add_minutes(&self, m: i64) -> LocalDateTime {
         let total = days_from_civil(self.year, self.month, self.day) * 1440 + self.minute_of_day() as i64 + m;
         let mut t = at_minute(Date::from_days(total.div_euclid(1440)), total.rem_euclid(1440) as u16);
@@ -60,7 +60,7 @@ impl LocalDateTime {
     }
 }
 
-/// El día `day` a los `minute` minutos desde medianoche, segundo 0.
+/// Ngày `day` tại phút thứ `minute` tính từ nửa đêm, giây 0.
 pub fn at_minute(day: Date, minute: u16) -> LocalDateTime {
     LocalDateTime {
         year: day.year,
@@ -72,8 +72,8 @@ pub fn at_minute(day: Date, minute: u16) -> LocalDateTime {
     }
 }
 
-/// Un día del calendario, sin hora: el de una tarea (`data.json` v3, D57).
-/// Se guarda como texto `"2026-10-28"`. Ordena por fecha.
+/// Một ngày trên lịch, không có giờ: dùng cho tác vụ (`data.json` v3, D57).
+/// Lưu dưới dạng chuỗi `"2026-10-28"`. Sắp xếp theo ngày.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Date {
@@ -83,7 +83,7 @@ pub struct Date {
 }
 
 impl Date {
-    /// El día de una hora local.
+    /// Ngày của một thời gian cục bộ.
     pub fn of(t: &LocalDateTime) -> Date {
         Date {
             year: t.year,
@@ -92,7 +92,7 @@ impl Date {
         }
     }
 
-    /// `"YYYY-MM-DD"` exacto y con un día que existe.
+    /// Đúng định dạng `"YYYY-MM-DD"` và là ngày tồn tại.
     pub fn parse(s: &str) -> Option<Date> {
         let b = s.as_bytes();
         if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -106,7 +106,7 @@ impl Date {
         ((1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)).then_some(Date { year, month, day })
     }
 
-    /// Días desde 1970-01-01.
+    /// Số ngày tính từ 1970-01-01.
     pub fn days(self) -> i64 {
         days_from_civil(self.year, self.month, self.day)
     }
@@ -120,7 +120,7 @@ impl Date {
         Date::from_days(self.days() + n)
     }
 
-    /// 0 = domingo … 6 = sábado.
+    /// 0 = Chủ Nhật … 6 = Thứ Bảy.
     pub fn weekday(self) -> u8 {
         weekday_from_days(self.days())
     }
@@ -145,17 +145,17 @@ impl TryFrom<String> for Date {
     }
 }
 
-/// Las seis semanas que muestra el calendario de un mes, de lunes a domingo,
-/// desde el lunes de la semana del día 1.
+/// Sáu tuần hiển thị trên lịch của một tháng, từ thứ Hai đến Chủ Nhật,
+/// bắt đầu từ thứ Hai của tuần chứa ngày mùng 1.
 pub fn month_grid(year: i32, month: u8) -> [Date; 42] {
     let first = Date { year, month, day: 1 };
-    // Días desde el lunes: el domingo (0) es el séptimo día de la semana.
+    // Số ngày tính từ thứ Hai: Chủ Nhật (0) là ngày thứ bảy trong tuần.
     let back = (first.weekday() as i64 + 6) % 7;
     let start = first.days() - back;
     std::array::from_fn(|i| Date::from_days(start + i as i64))
 }
 
-/// El mes `delta` meses después (o antes) de `year`-`month`.
+/// Tháng cách `year`-`month` một khoảng `delta` tháng (sau hoặc trước).
 pub fn add_months(year: i32, month: u8, delta: i32) -> (i32, u8) {
     let m = year as i64 * 12 + (month as i64 - 1) + delta as i64;
     (m.div_euclid(12) as i32, (m.rem_euclid(12) + 1) as u8)
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(Date::of(&t), d(2026, 10, 28));
         assert_eq!(d(2026, 10, 28).add_days(4), d(2026, 11, 1));
         assert_eq!(Date::from_days(d(2026, 10, 28).days()), d(2026, 10, 28));
-        // El 28 de octubre de 2026 es miércoles.
+        // Ngày 28 tháng 10 năm 2026 là thứ Tư.
         assert_eq!(d(2026, 10, 28).weekday(), 3);
         assert!(d(2026, 10, 28) < d(2026, 11, 1) && d(2025, 12, 31) < d(2026, 1, 1));
     }
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(g[0], d(2026, 9, 28));
         assert_eq!(g[3], d(2026, 10, 1));
         assert_eq!(g[41], d(2026, 11, 8));
-        // Un mes que empieza en lunes no deja una semana vacía delante.
+        // Một tháng bắt đầu vào thứ Hai sẽ không để lại một tuần trống ở phía trước.
         assert_eq!(month_grid(2026, 6)[0], d(2026, 6, 1));
     }
 

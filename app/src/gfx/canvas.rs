@@ -355,9 +355,9 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// El cuerpo del notch con el Esmerilado o el Líquido: el cristal que
-    /// [`Gfx::prepare_glass`] dibujó antes del frame sobre `area`. False si no
-    /// lo hay (la app pinta entonces el notch con el estilo Ahumado).
+    /// Thân notch với Kính mờ hoặc Kính lỏng: lớp kính mà
+    /// [`Gfx::prepare_glass`] đã vẽ trước khung hình trên `area`. Trả về false
+    /// nếu không có (khi đó ứng dụng vẽ notch theo kiểu Khói mờ).
     pub fn glass(&mut self, area: Rect) -> bool {
         if !self.g.glass_drawn {
             return false;
@@ -378,8 +378,8 @@ impl<'a> Canvas<'a> {
         true
     }
 
-    /// El cristal congelado del reposo largo (O23), si es de esta misma zona
-    /// (píxeles de la superficie). False si no lo hay: la app pinta el ahumado.
+    /// Lớp kính đóng băng của trạng thái nghỉ dài (O23), nếu thuộc cùng vùng này
+    /// (pixel của bề mặt). Trả về false nếu không có: ứng dụng vẽ kiểu khói mờ.
     pub fn frozen_glass(&mut self, area_px: RECT) -> bool {
         let Some(img) = self.g.frozen_glass.as_ref().filter(|(_, a)| *a == area_px).map(|(i, _)| i.clone()) else {
             return false;
@@ -473,10 +473,10 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// La x de cada frontera de carácter de `s` en una línea (uno más que
-    /// caracteres; `[0.0]` si está vacío): dónde va el cursor y qué carácter
-    /// hay bajo el ratón en un campo de texto. Un solo layout y una consulta
-    /// por frontera; el borde final es el trailing del último carácter.
+    /// Tọa độ x của mỗi ranh giới ký tự trong `s` trên một dòng (nhiều hơn số
+    /// ký tự 1 đơn vị; `[0.0]` nếu rỗng): vị trí con trỏ và ký tự dưới con trỏ
+    /// chuột trong ô văn bản. Chỉ một layout và một truy vấn cho mỗi ranh giới;
+    /// mép cuối là phần trailing của ký tự cuối cùng.
     pub fn char_stops(&mut self, s: &str, st: &TextStyle) -> Vec<f32> {
         let bounds = notchneik_core::textedit::utf16_boundaries(s);
         if s.is_empty() {
@@ -500,9 +500,9 @@ impl<'a> Canvas<'a> {
         out
     }
 
-    /// El largo en UTF-16 de cada grupo de DirectWrite de `s` en una línea
-    /// (`GetClusterMetrics`): un emoji compuesto es un grupo; cada letra de
-    /// un texto de derecha a izquierda, el suyo (D71, D76). Vacío si falla.
+    /// Độ dài theo UTF-16 của mỗi cụm DirectWrite trong `s` trên một dòng
+    /// (`GetClusterMetrics`): một emoji ghép là một cụm; mỗi chữ cái trong
+    /// văn bản phải-sang-trái là cụm riêng (D71, D76). Rỗng nếu thất bại.
     pub fn text_clusters(&mut self, s: &str, st: &TextStyle) -> Vec<u16> {
         if s.is_empty() {
             return Vec::new();
@@ -512,7 +512,7 @@ impl<'a> Canvas<'a> {
         let Ok(layout) = self.g.layout(s, &st, 100_000.0, 10_000.0) else {
             return Vec::new();
         };
-        // Nunca hay más grupos que unidades UTF-16.
+        // Không bao giờ có nhiều cụm hơn số đơn vị UTF-16.
         let mut metrics = vec![DWRITE_CLUSTER_METRICS::default(); s.encode_utf16().count()];
         let mut count = 0u32;
         if unsafe { layout.GetClusterMetrics(Some(&mut metrics), &mut count) }.is_err() {

@@ -1,8 +1,8 @@
-//! La página Pomodoro (sección 5.6 del diseño): anillo de progreso con el
-//! icono de la fase, cuenta atrás, la fase y la sesión del ciclo, reiniciar,
-//! y las píldoras Short break / reproducir-pausar / Focus. Dibuja sobre el
-//! cuerpo entero (la cabecera va encima). Con la cuenta en marcha, los
-//! frames los da `TIMER_POMODORO`, uno por segundo.
+//! Trang Pomodoro (mục 5.6 của bản thiết kế): vòng tiến trình kèm
+//! biểu tượng pha, đếm ngược, pha và phiên trong chu kỳ, đặt lại,
+//! cùng các nút viên thuốc Short break / phát-tạm dừng / Focus. Vẽ trên toàn bộ
+//! phần thân (tiêu đề nằm phía trên). Khi đang đếm, các khung hình
+//! được cấp bởi `TIMER_POMODORO`, mỗi giây một lần.
 
 use crate::commands::{Command, PomodoroCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -14,33 +14,33 @@ use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
 use notchneik_core::pomodoro::Phase;
 
-// Textos de la interfaz (en español, D111); los nombres de las fases salen
-// de los ajustes (`Pomodoro::name`, D126).
+// Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111); tên các pha lấy
+// từ phần cài đặt (`Pomodoro::name`, D126).
 const OF: Text = Text::new("de", "of", "trên");
 
-/// Anillo: centro, radio y grosor.
+/// Vòng tròn: tâm, bán kính và độ dày.
 const RING_C: (f32, f32) = (90.0, 68.0);
 const RING_R: f32 = 26.0;
 const RING_W: f32 = 5.0;
 const PHASE_ICON: f32 = 18.0;
-/// Cuenta atrás y fase debajo.
+/// Đếm ngược và pha ở bên dưới.
 const COUNT: (f32, f32, f32, f32) = (136.0, 46.0, 130.0, 28.0);
 const COUNT_SIZE: f32 = 26.0;
 const LABEL: (f32, f32, f32, f32) = (136.0, 79.0, 130.0, 14.0);
 const LABEL_SIZE: f32 = 11.5;
-/// Botones − / + para ajustar el tiempo y botón reiniciar.
+/// Nút − / + để chỉnh thời gian và nút đặt lại.
 const MINUS_BTN: (f32, f32, f32, f32) = (272.0, 56.0, 24.0, 24.0);
 const PLUS_BTN: (f32, f32, f32, f32) = (300.0, 56.0, 24.0, 24.0);
 const RESET: (f32, f32, f32, f32) = (332.0, 56.0, 24.0, 24.0);
 const RESET_ICON: f32 = 15.0;
-/// Píldoras.
-/// Anchas para un nombre propio ("Descansa la vista"); uno más largo se
-/// recorta con "…".
+/// Các nút viên thuốc.
+/// Đủ rộng cho tên riêng ("Descansa la vista"); tên dài hơn sẽ
+/// được cắt gọn bằng "…".
 const SHORT_PILL: (f32, f32, f32, f32) = (70.0, 102.0, 110.0, 22.0);
 const PLAY_PILL: (f32, f32, f32, f32) = (188.0, 102.0, 44.0, 22.0);
 const FOCUS_PILL: (f32, f32, f32, f32) = (240.0, 102.0, 110.0, 22.0);
 
-/// El color de la fase: concentración o descanso.
+/// Màu của pha: tập trung hoặc nghỉ ngơi.
 pub fn accent(phase: Phase) -> Color {
     if phase.is_break() {
         palette::BREAK
@@ -49,7 +49,7 @@ pub fn accent(phase: Phase) -> Color {
     }
 }
 
-/// Dibuja la página sobre `body` y atiende su entrada.
+/// Vẽ trang lên `body` và xử lý đầu vào của nó.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |(x, y, w, h): (f32, f32, f32, f32)| Rect::new(body.x + x, body.y + y, w, h);
     let p = &st.pomodoro;
@@ -65,8 +65,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     let count = TextStyle::new(COUNT_SIZE).weight(Weight::Bold).tabular();
     ui.c.text(&fmt_countdown(p.remaining(wall)), at(COUNT), &count);
-    // El nombre de la fase (el de los ajustes, D126) y, con descanso largo,
-    // en qué concentración del ciclo va.
+    // Tên của pha (từ phần cài đặt, D126) và, khi có nghỉ dài,
+    // đang ở phiên tập trung thứ mấy trong chu kỳ.
     let name = p.name(p.phase);
     let label = match (p.phase, p.cycle_position()) {
         (Phase::Focus, Some((i, n))) => format!("{name} · {i} {OF} {n}"),
@@ -102,7 +102,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     } else {
         PillStyle::Neutral
     };
-    // La píldora de la fase en curso no hace nada: reiniciar es el otro botón.
+    // Nút viên thuốc của pha hiện tại không làm gì: đặt lại là nút kia.
     if ui
         .pill(wid("pomodoro.short"), at(SHORT_PILL), p.name(Phase::ShortBreak), None, short_style)
         .clicked

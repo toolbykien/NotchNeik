@@ -1,5 +1,5 @@
-//! Servicios: todo lo que habla con Windows fuera del hilo de UI o por
-//! mensajes. Cada uno informa a la app solo a través de `EventSink`.
+//! Các dịch vụ: mọi thành phần giao tiếp với Windows bên ngoài luồng UI hoặc
+//! qua thông điệp. Mỗi dịch vụ chỉ báo về app thông qua `EventSink`.
 
 pub mod audio;
 pub mod backdrop;
@@ -24,36 +24,36 @@ use crate::events::EventSink;
 use crate::state::MediaSession;
 use notchneik_core::settings::ServiceNeeds;
 
-/// Los servicios con hilo propio. Cada uno es opcional: si no arranca se
-/// registra en el log y la app sigue sin esa función. Los que dependen de
-/// los ajustes arrancan y se paran con `reconcile` (D105): lo apagado no
-/// gasta.
+/// Các dịch vụ có luồng riêng. Mỗi dịch vụ đều tùy chọn: nếu không khởi động
+/// được thì ghi log và app vẫn chạy tiếp không có tính năng đó. Những dịch vụ
+/// phụ thuộc vào cài đặt sẽ bật/tắt theo `reconcile` (D105): thứ bị tắt sẽ
+/// không tốn tài nguyên.
 #[derive(Default)]
 pub struct Services {
     media: Option<media::MediaService>,
-    /// Una prueba enseña una sesión simulada (D90): el servicio de verdad se
-    /// queda parado, para que ni la tape ni reciba sus órdenes.
+    /// Một bài kiểm thử hiển thị phiên giả lập (D90): dịch vụ thật được
+    /// giữ ở trạng thái dừng để không che mất nó hoặc nhận lệnh của nó.
     simulated_media: bool,
     audio: Option<audio::AudioService>,
     lyrics: Option<lyrics::LyricsService>,
-    /// Se guarda para que, al soltarlo, quite el gancho de teclado y pare su hilo.
+    /// Giữ lại để khi thả sẽ gỡ hook bàn phím và dừng luồng của nó.
     keys: Option<keys::KeysService>,
-    /// Se guarda para que, al soltarlo, pare sus vigilantes y su hilo.
+    /// Giữ lại để khi thả sẽ dừng các trình theo dõi và luồng của nó.
     bluetooth: Option<bluetooth::BluetoothService>,
-    /// Se guarda para que, al soltarlo, quite su manejador de WinRT.
+    /// Giữ lại để khi thả sẽ gỡ handler WinRT của nó.
     network: Option<network::NetworkService>,
-    /// La batería de los dispositivos HID (su hilo y su registro de llegadas).
+    /// Pin của các thiết bị HID (luồng và đăng ký sự kiện kết nối của nó).
     hid_battery: Option<hid_battery::HidBatteryService>,
-    /// Lo último que se dijo al Bluetooth de la batería de dispositivos.
+    /// Trạng thái gần nhất đã báo cho Bluetooth về pin thiết bị.
     bt_devices: Option<bool>,
-    /// El hilo de brillo ya arrancó (no se puede parar: D97; se silencia).
+    /// Luồng độ sáng đã khởi động (không dừng được: D97; chỉ tắt tiếng báo).
     brightness_started: bool,
 }
 
-/// El hilo actual hace trabajo de fondo sin prisa (letras, miniaturas, la
-/// clave Run, soltar un servicio): Windows puede darle núcleos eficientes y
-/// menos frecuencia (EcoQoS, O45). Nunca en el hilo de UI, el reloj de
-/// frames, la copia del cristal ni los que anuncian un HUD.
+/// Luồng hiện tại làm việc nền không gấp (lời bài hát, ảnh thu nhỏ, khóa Run,
+/// giải phóng dịch vụ): Windows có thể phân bổ nhân tiết kiệm điện và hạ xung
+/// nhịp (EcoQoS, O45). Không bao giờ gọi trên luồng UI, đồng hồ frame, luồng
+/// sao chép kính hay các luồng phát HUD.
 pub fn background_thread() {
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadInformation, ThreadPowerThrottling, THREAD_POWER_THROTTLING_CURRENT_VERSION,
@@ -64,7 +64,7 @@ pub fn background_thread() {
         ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
         StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     };
-    // Antes de Windows 10 1709 no existe: se queda como está.
+    // Trước Windows 10 1709 không tồn tại: giữ nguyên như mặc định.
     let _ = unsafe {
         SetThreadInformation(
             GetCurrentThread(),
@@ -75,7 +75,7 @@ pub fn background_thread() {
     };
 }
 
-/// Arranca un servicio, o lo anota en el log si no puede.
+/// Khởi động một dịch vụ, hoặc ghi log nếu không khởi động được.
 fn try_start<T, E: std::fmt::Display>(name: &str, what: &str, r: Result<T, E>) -> Option<T> {
     match r {
         Ok(s) => Some(s),
@@ -96,7 +96,7 @@ impl Services {
         s
     }
 
-    /// Pone en marcha lo que pidan los ajustes y para lo que sobre.
+    /// Khởi chạy những gì cài đặt yêu cầu và dừng phần dư thừa.
     pub fn reconcile(&mut self, needs: &ServiceNeeds, sink: &EventSink) {
         fn toggle<T: Send + 'static>(slot: &mut Option<T>, want: bool, name: &str, start: impl FnOnce() -> Option<T>) {
             match (want, slot.is_some()) {
@@ -107,9 +107,9 @@ impl Services {
                     }
                 }
                 (false, true) => {
-                    // O27: soltarlo espera a su hilo (Bluetooth hasta 1 s,
-                    // volumen 0,8 s, A18); se hace en un hilo corto para que
-                    // la ventana de ajustes no se quede congelada.
+                    // O27: giải phóng sẽ phải chờ luồng của nó (Bluetooth tới 1 s,
+                    // âm lượng 0,8 s, A18); thực hiện trên một luồng ngắn để
+                    // cửa sổ cài đặt không bị đóng băng.
                     if let Some(old) = slot.take() {
                         let spawned = std::thread::Builder::new().name("notchneik-stop".into()).spawn(move || {
                             background_thread();
@@ -141,7 +141,7 @@ impl Services {
             )
         });
         match &self.bluetooth {
-            // Solo al cambiar (o con un servicio Bluetooth recién arrancado).
+            // Chỉ cập nhật khi thay đổi (hoặc khi dịch vụ Bluetooth vừa mới khởi động).
             Some(b) if self.bt_devices != Some(needs.devices) => {
                 b.set_devices(needs.devices);
                 self.bt_devices = Some(needs.devices);
@@ -165,7 +165,7 @@ impl Services {
         brightness::set_enabled(needs.brightness);
         if needs.brightness && !self.brightness_started {
             self.brightness_started = true;
-            // Sin pantalla interna, WMI no tiene brillo que dar (O26).
+            // Không có màn hình tích hợp, WMI không có độ sáng để cung cấp (O26).
             if brightness::has_internal_display() == Some(false) {
                 crate::pinfo!("brightness: no built-in screen; no brightness HUD");
             } else if let Err(e) = brightness::start(sink.clone()) {
@@ -174,7 +174,7 @@ impl Services {
         }
     }
 
-    /// Pedir una ronda de lecturas de batería de los dispositivos.
+    /// Yêu cầu một lượt đọc mức pin của các thiết bị.
     pub fn refresh_devices(&self) {
         if let Some(h) = &self.hid_battery {
             h.refresh();
@@ -184,22 +184,22 @@ impl Services {
         }
     }
 
-    /// Para el servicio de medios hasta que se cierre la app: lo que suena lo
-    /// dicen los eventos de prueba.
+    /// Dừng dịch vụ phương tiện cho tới khi đóng app: nội dung đang phát sẽ
+    /// do các sự kiện kiểm thử cung cấp.
     pub fn simulate_media(&mut self) {
         self.simulated_media = true;
         self.media = None;
     }
 
-    /// Una orden al reproductor activo.
+    /// Gửi một lệnh tới trình phát đang hoạt động.
     pub fn media_cmd(&self, cmd: MediaCmd) {
         if let Some(m) = &self.media {
             m.send(cmd);
         }
     }
 
-    /// Buscar la letra de la sesión (la petición más nueva gana).
-    /// Devuelve false si el servicio de letras no está en marcha.
+    /// Tìm lời bài hát cho phiên hiện tại (yêu cầu mới nhất sẽ thắng).
+    /// Trả về false nếu dịch vụ lời bài hát chưa chạy.
     pub fn request_lyrics(&self, session: &MediaSession) -> bool {
         match &self.lyrics {
             Some(l) => {
@@ -210,14 +210,14 @@ impl Services {
         }
     }
 
-    /// Poner el volumen maestro (0..=1).
+    /// Đặt âm lượng tổng (0..=1).
     pub fn set_volume(&self, level: f32) {
         if let Some(a) = &self.audio {
             a.set_volume(level);
         }
     }
 
-    /// Silenciar o quitar el silencio del volumen maestro.
+    /// Tắt tiếng hoặc bỏ tắt tiếng âm lượng tổng.
     pub fn set_mute(&self, muted: bool) {
         if let Some(a) = &self.audio {
             a.set_mute(muted);

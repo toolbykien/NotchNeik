@@ -1,6 +1,6 @@
-//! Los ajustes del cristal en Apariencia (D133): con el Esmerilado o el
-//! Líquido elegido, debajo de los estilos. Cada cristal tiene los suyos; los
-//! deslizadores mueven el notch en directo mientras se arrastran.
+//! Các cài đặt hiệu ứng kính trong Giao diện (D133): khi chọn Kính mờ hoặc
+//! Kính lỏng, hiển thị bên dưới các kiểu dáng. Mỗi loại kính có bộ riêng; các
+//! thanh trượt cập nhật notch trực tiếp trong lúc kéo.
 
 use super::{switch_row, Panel, SEGMENTED_W, SLIDER_W};
 use crate::settings_window::controls::{link_button, row, segmented, slider_live, Ctl};
@@ -13,7 +13,7 @@ use notchneik_core::settings::{Settings, Style};
 use notchneik_core::settings_layout::RowKind;
 use notchneik_core::t;
 
-/// Un deslizador del cristal: su título, su rango y qué campo mueve.
+/// Một thanh trượt của hiệu ứng kính: tiêu đề, khoảng giá trị và trường được chỉnh.
 struct Knob {
     key: &'static str,
     title: Text,
@@ -70,7 +70,7 @@ const MODES: [GlassMode; 3] = [GlassMode::Auto, GlassMode::Dark, GlassMode::Ligh
 const FLUENCIES: [Fluency; 4] = [Fluency::Saver, Fluency::Normal, Fluency::High, Fluency::Max];
 const QUALITIES: [BlurQuality; 3] = [BlurQuality::Fast, BlurQuality::Balanced, BlurQuality::Best];
 
-/// Las tarjetas del cristal elegido; nada con otro estilo.
+/// Các thẻ của hiệu ứng kính đang chọn; không hiện với kiểu khác.
 pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let style = s.style;
     if !style.is_glass() {

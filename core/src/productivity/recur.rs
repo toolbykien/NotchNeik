@@ -1,12 +1,12 @@
-//! Las reglas de repetición de una tarea (spec del planificador, 6.3): cada
-//! día, días laborables, cada semana (el mismo día de la semana) y cada mes
-//! (el mismo día del mes; los meses sin ese día usan el último).
+//! Quy tắc lặp lại của tác vụ (spec trình lập lịch, 6.3): hằng
+//! ngày, ngày làm việc, hằng tuần (cùng thứ trong tuần) và hằng tháng
+//! (cùng ngày trong tháng; tháng thiếu ngày đó sẽ dùng ngày cuối tháng).
 
 use crate::datetime::{days_in_month, Date};
 use crate::todo::Repeat;
 
-/// La regla de una tarea repetida: su regla, su día (`anchor`) y el día del
-/// mes al que vuelve "Every month".
+/// Quy tắc của một tác vụ lặp lại: kiểu lặp, ngày mốc (`anchor`) và ngày trong
+/// tháng mà "Every month" quay về.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub repeat: Repeat,
@@ -14,18 +14,18 @@ pub struct Rule {
     pub month_day: u8,
 }
 
-/// Lunes a viernes (`Date::weekday`: 0 = domingo).
+/// Thứ Hai đến thứ Sáu (`Date::weekday`: 0 = Chủ Nhật).
 fn is_weekday(day: Date) -> bool {
     (1..=5).contains(&day.weekday())
 }
 
 impl Rule {
-    /// El día del mes en que cae "Every month" en `year`-`month`.
+    /// Ngày trong tháng mà "Every month" rơi vào trong `year`-`month`.
     fn month_day_in(&self, year: i32, month: u8) -> u8 {
         self.month_day.min(days_in_month(year, month))
     }
 
-    /// Si la regla cae en `day` (sin mirar si es antes del ancla).
+    /// Kiểm tra quy tắc có rơi vào `day` không (không xét trước ngày mốc).
     pub fn occurs_on(&self, day: Date) -> bool {
         match self.repeat {
             Repeat::Never => day == self.anchor,
@@ -36,8 +36,8 @@ impl Rule {
         }
     }
 
-    /// La última ocurrencia estrictamente antes de `before`: deshacer una
-    /// marca vuelve a ella (D76).
+    /// Lần xuất hiện gần nhất ngay trước `before`: bỏ đánh dấu
+    /// hoàn thành sẽ quay lại ngày này (D76).
     pub fn prev_before(&self, before: Date) -> Date {
         match self.repeat {
             Repeat::Never | Repeat::Daily => before.add_days(-1),
@@ -65,7 +65,7 @@ impl Rule {
         }
     }
 
-    /// La primera ocurrencia estrictamente después de `after`.
+    /// Lần xuất hiện đầu tiên ngay sau `after`.
     pub fn next_after(&self, after: Date) -> Date {
         match self.repeat {
             Repeat::Never | Repeat::Daily => after.add_days(1),
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(r.next_after(d(2027, 3, 31)), d(2027, 4, 30));
         assert_eq!(r.next_after(d(2027, 12, 31)), d(2028, 1, 31));
         assert_eq!(rule(Repeat::Monthly, d(2028, 1, 31)).next_after(d(2028, 1, 31)), d(2028, 2, 29));
-        // Desde la mitad del mes, la ocurrencia de ese mismo mes.
+        // Từ giữa tháng, tìm lần xuất hiện trong chính tháng đó.
         assert_eq!(rule(Repeat::Monthly, d(2026, 10, 1)).next_after(d(2026, 10, 15)), d(2026, 11, 1));
         assert_eq!(rule(Repeat::Monthly, d(2026, 10, 20)).next_after(d(2026, 10, 15)), d(2026, 10, 20));
     }
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(r.prev_before(d(2026, 11, 30)), d(2026, 10, 31));
         assert_eq!(r.prev_before(d(2027, 3, 31)), d(2027, 2, 28));
         assert_eq!(r.prev_before(d(2027, 1, 31)), d(2026, 12, 31));
-        // Desde la mitad del mes, la ocurrencia de ese mismo mes.
+        // Từ giữa tháng, tìm lần xuất hiện trong chính tháng đó.
         assert_eq!(rule(Repeat::Monthly, d(2026, 10, 1)).prev_before(d(2026, 10, 15)), d(2026, 10, 1));
     }
 

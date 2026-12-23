@@ -1,16 +1,15 @@
-//! Bloq Mayús y la distribución de teclado (spec de avisos y HUDs, 6.4; D98).
+//! Caps Lock và bố cục bàn phím (spec thông báo và HUD, 6.4; D98).
 //!
-//! Un gancho `WH_KEYBOARD_LL` en su propio hilo, `notchneik-keys`, que no hace
-//! nada más: así una tecla nunca espera al hilo de UI (un frame pesado, un
-//! menú abierto) y Windows no lo da por colgado. El gancho no guarda, no
-//! cuenta y no anota ninguna tecla: mira si es Bloq Mayús o un modificador
-//! que suelta, se lo dice a su hilo con un mensaje y llama a
-//! `CallNextHookEx` al momento. Nunca se traga una tecla.
+//! Một hook `WH_KEYBOARD_LL` trên luồng riêng, `notchneik-keys`, không làm gì
+//! khác: nhờ vậy phím bấm không bao giờ phải chờ luồng UI (một frame nặng, một
+//! menu đang mở) và Windows không coi nó bị treo. Hook không lưu, không đếm và
+//! không ghi lại bất kỳ phím nào: nó chỉ xem đó có phải Caps Lock hoặc phím bổ
+//! trợ vừa nhả hay không, báo cho luồng của mình qua một thông điệp rồi gọi
+//! `CallNextHookEx` ngay lập tức. Không bao giờ nuốt phím.
 //!
-//! El hilo lee el estado después (un temporizador de 40 ms deja que Windows
-//! procese la pulsación) y manda `AppEvent::CapsLock` o
-//! `AppEvent::Language`. Al arrancar manda los valores de ahora, que la app
-//! guarda sin avisar.
+//! Luồng đọc trạng thái ngay sau đó (bộ đếm thời gian 40 ms để Windows kịp
+//! xử lý phím bấm) và gửi `AppEvent::CapsLock` hoặc `AppEvent::Language`. Lúc
+//! khởi động nó gửi các giá trị hiện tại để app lưu lại mà không hiện thông báo.
 
 use crate::events::{AppEvent, EventSink};
 use notchneik_core::sysnews::{klid_from_hkl, short_lang, KeyEdge, Klid, LayoutWatch};
@@ -36,20 +35,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
-/// Del gancho a su hilo: se pulsó Bloq Mayús / se soltó un modificador.
+/// Từ hook gửi tới luồng của nó: vừa nhấn Caps Lock / vừa nhả phím bổ trợ.
 const WM_CAPS: u32 = WM_APP + 20;
 const WM_LANG: u32 = WM_APP + 21;
-/// Del gancho a su hilo: se pulsó un modificador; mirar la distribución de
-/// ahora, antes del posible cambio (si cambió por otra vía, como la barra de
-/// tareas, también es noticia).
+/// Từ hook gửi tới luồng của nó: vừa nhấn phím bổ trợ; kiểm tra bố cục hiện
+/// tại trước khi có thể đổi (nếu đổi qua đường khác, như thanh tác vụ, vẫn
+/// tính là thay đổi mới).
 const WM_LANG_BEFORE: u32 = WM_APP + 22;
-/// El tiempo que se deja a Windows para procesar la pulsación.
+/// Khoảng thời gian chờ Windows xử lý xong phím bấm.
 const SETTLE_MS: u32 = 40;
-/// `LOCALE_SISO639LANGNAME2` ("spa", "eng"); windows 0.58 no lo exporta.
+/// `LOCALE_SISO639LANGNAME2` ("spa", "eng"); windows 0.58 không export hằng số này.
 const LOCALE_SISO639LANGNAME2: u32 = 0x67;
 
 thread_local! {
-    /// El estado del hilo de teclas (solo lo toca ese hilo).
+    /// Trạng thái của luồng phím (chỉ luồng này chạm tới).
     static KEYS: RefCell<Keys> = RefCell::new(Keys::default());
 }
 
@@ -98,9 +97,9 @@ impl Drop for KeysService {
 
 fn run(sink: EventSink, ready: mpsc::Sender<windows::core::Result<u32>>) {
     let tid = unsafe { GetCurrentThreadId() };
-    // El hilo apenas trabaja, pero cada tecla del sistema lo espera: con la
-    // CPU llena (un juego), no debe quedarse sin turno ni pasarse del
-    // `LowLevelHooksTimeout`, o Windows quita el gancho sin avisar (D98).
+    // Luồng này hầu như không làm gì nặng, nhưng mọi phím hệ thống đều chờ nó:
+    // khi CPU đầy (chơi game), nó không được mất lượt hoặc vượt quá
+    // `LowLevelHooksTimeout`, nếu không Windows sẽ âm thầm gỡ bỏ hook (D98).
     if let Err(e) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) } {
         crate::pwarn!("keys: could not raise the hook thread priority ({e})");
     }
@@ -117,7 +116,7 @@ fn run(sink: EventSink, ready: mpsc::Sender<windows::core::Result<u32>>) {
     };
     KEYS.with(|k| k.borrow_mut().tid = tid);
     let _ = ready.send(Ok(tid));
-    // Los valores de ahora: la app los guarda sin avisar.
+    // Các giá trị hiện tại: app lưu lại mà không hiện thông báo.
     sink.send(AppEvent::CapsLock(caps_on()));
     if let Some((hwnd, hkl)) = foreground_layout() {
         KEYS.with(|k| k.borrow_mut().layout.update(hwnd, hkl));
@@ -166,11 +165,11 @@ fn run(sink: EventSink, ready: mpsc::Sender<windows::core::Result<u32>>) {
     }
 }
 
-/// El gancho: mira la tecla, avisa a su hilo y la deja pasar. Nada más.
+/// Hook: kiểm tra phím, báo cho luồng của mình rồi cho đi qua. Không làm gì thêm.
 unsafe extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
-        // SAFETY: con HC_ACTION, lParam apunta a un KBDLLHOOKSTRUCT válido
-        // mientras dura la llamada; solo se lee el código de tecla.
+        // SAFETY: với HC_ACTION, lParam trỏ tới một KBDLLHOOKSTRUCT hợp lệ
+        // trong suốt lời gọi; chỉ đọc mã phím.
         let vk = unsafe { (*(lp.0 as *const KBDLLHOOKSTRUCT)).vkCode };
         let down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let up = matches!(wp.0 as u32, WM_KEYUP | WM_SYSKEYUP);
@@ -191,8 +190,8 @@ unsafe extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
-/// Mira la distribución de la ventana en primer plano y, si cambió dentro
-/// de la misma ventana, la manda.
+/// Kiểm tra bố cục của cửa sổ tiền cảnh và, nếu đổi trong cùng cửa sổ đó,
+/// thì gửi sự kiện đi.
 fn lang_check(sink: &EventSink) {
     if let Some((hwnd, hkl)) = foreground_layout() {
         let news = KEYS.with(|k| k.borrow_mut().layout.update(hwnd, hkl));
@@ -202,8 +201,8 @@ fn lang_check(sink: &EventSink) {
     }
 }
 
-/// Las teclas que, al soltarlas, pueden haber cambiado la distribución
-/// (Alt+Mayús, Ctrl+Mayús, Win+Espacio).
+/// Các phím mà khi nhả ra có thể đã làm đổi bố cục bàn phím
+/// (Alt+Shift, Ctrl+Shift, Win+Space).
 fn is_switch_key(vk: u32) -> bool {
     [
         VK_LSHIFT,
@@ -225,7 +224,7 @@ fn caps_on() -> bool {
     state & 1 != 0
 }
 
-/// La ventana en primer plano y la distribución de su hilo.
+/// Cửa sổ tiền cảnh và bố cục bàn phím của luồng sở hữu nó.
 fn foreground_layout() -> Option<(isize, u64)> {
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_invalid() {
@@ -236,7 +235,7 @@ fn foreground_layout() -> Option<(isize, u64)> {
     Some((hwnd.0 as isize, hkl.0 as usize as u64))
 }
 
-/// "SPA" y el nombre de la distribución ("Spanish", "Latin American").
+/// "SPA" và tên bố cục ("Spanish", "Latin American").
 fn layout_names(hkl: u64) -> Option<(String, String)> {
     let lang = (hkl & 0xFFFF) as u32;
     let mut name = [0u16; 85];
@@ -251,7 +250,7 @@ fn layout_names(hkl: u64) -> Option<(String, String)> {
         (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
     };
     let short = short_lang(&info(LOCALE_SISO639LANGNAME2)?);
-    // La subclave se busca una vez y sirve para los dos nombres.
+    // Khóa con chỉ được tìm một lần và dùng chung cho cả hai tên.
     let key = layout_key(klid_from_hkl(hkl));
     let layout = pick_layout_name(
         key.as_deref().and_then(layout_display_name),
@@ -265,7 +264,7 @@ fn layout_names(hkl: u64) -> Option<(String, String)> {
 
 const LAYOUTS: &str = "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts";
 
-/// La subclave de la distribución en el registro.
+/// Khóa con của bố cục trong Registry.
 fn layout_key(klid: Klid) -> Option<String> {
     let key = match klid {
         Klid::Direct(k) => k,
@@ -274,9 +273,9 @@ fn layout_key(klid: Klid) -> Option<String> {
     Some(format!("{LAYOUTS}\\{key}"))
 }
 
-/// `Layout Display Name` (`@%SystemRoot%\system32\input.dll,-5030`), que
-/// Windows resuelve en su idioma: "Español" (D111). `Layout Text` está
-/// siempre en inglés.
+/// `Layout Display Name` (`@%SystemRoot%\system32\input.dll,-5030`), được
+/// Windows phân giải theo ngôn ngữ hệ thống: "Español" (D111). `Layout Text`
+/// luôn ở tiếng Anh.
 fn layout_display_name(key: &str) -> Option<String> {
     let raw = reg_string(key, "Layout Display Name")?;
     let mut buf = [0u16; 128];
@@ -285,7 +284,7 @@ fn layout_display_name(key: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n]))
 }
 
-/// La subclave cuyo `Layout Id` vale `id` ("0002").
+/// Khóa con có `Layout Id` bằng `id` ("0002").
 fn find_layout_id(id: u16) -> Option<String> {
     let want = format!("{id:04x}");
     let mut root = HKEY::default();
@@ -343,9 +342,9 @@ fn reg_string(path: &str, value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n])).filter(|s| !s.is_empty())
 }
 
-/// El nombre de la distribución que se enseña: el de Windows en su idioma
-/// ("Español"); si no lo da, el del idioma en el de Windows; y si tampoco,
-/// el `Layout Text` del registro, que siempre está en inglés.
+/// Tên bố cục được hiển thị: tên của Windows theo ngôn ngữ của nó
+/// ("Español"); nếu không có thì lấy tên ngôn ngữ theo ngôn ngữ Windows;
+/// và nếu vẫn không có thì lấy `Layout Text` trong Registry (luôn là tiếng Anh).
 fn pick_layout_name(display: Option<String>, language: Option<String>, layout_text: Option<String>) -> Option<String> {
     [display, language, layout_text]
         .into_iter()
@@ -366,7 +365,7 @@ mod tests {
         assert_eq!(
             pick_layout_name(Some(String::new()), None, s("Spanish")),
             s("Spanish"),
-            "vacío no cuenta"
+            "giá trị rỗng không được tính"
         );
     }
 }

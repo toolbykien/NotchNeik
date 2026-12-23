@@ -1,7 +1,7 @@
-//! Una ronda de lecturas: para cada colección HID, qué se le pregunta (una
-//! fila de la tabla, el uso estándar de batería o nada) y qué contesta.
-//! Lo que se decide por colección se guarda por ruta, así que en las rondas
-//! siguientes solo se abren las que tienen algo que leer.
+//! Một lượt đọc: với mỗi HID collection, cần hỏi gì (một
+//! dòng trong bảng, usage pin chuẩn hay không làm gì) và thiết bị trả lời gì.
+//! Quyết định cho từng collection được lưu theo đường dẫn, nên ở các lượt
+//! sau chỉ mở những collection có dữ liệu để đọc.
 
 use super::hid::{self, BatteryCap, HidInfo};
 use notchneik_core::devices::schedule::QUERY_TIMEOUT_MS;
@@ -20,7 +20,7 @@ pub struct Reader {
     plans: HashMap<Vec<u16>, Plan>,
 }
 
-/// El id de un dispositivo: su contenedor PnP si lo tiene.
+/// ID của thiết bị: PnP container của nó nếu có.
 fn id_of(info: &HidInfo) -> DeviceId {
     match &info.container {
         Some(g) => DeviceId::container(g, None),
@@ -32,8 +32,8 @@ fn plan_for(info: &HidInfo) -> Plan {
     if let Some(row) = find(&info.collection) {
         return Plan::Row(row);
     }
-    // Solo se pide lo que el descriptor declara; una colección de ratón o
-    // teclado se abre sin derechos.
+    // Chỉ yêu cầu những gì descriptor khai báo; collection chuột hoặc
+    // bàn phím được mở không quyền truy cập.
     let zero = info.collection.is_mouse_or_keyboard();
     match hid::open(info, zero).map(|h| h.battery_caps()) {
         Some(caps) if !caps.is_empty() => Plan::Standard(caps),
@@ -63,7 +63,7 @@ fn read_standard(info: &HidInfo, caps: &[BatteryCap]) -> Option<Battery> {
     })
 }
 
-/// El tipo de un dispositivo sin fila: por sus colecciones de ratón o teclado.
+/// Loại thiết bị khi không có dòng bảng khớp: dựa theo các collection chuột hoặc bàn phím.
 fn kind_of(id: &DeviceId, infos: &[HidInfo]) -> DeviceKind {
     let mut kind = DeviceKind::Other;
     for i in infos.iter().filter(|i| &id_of(i) == id) {
@@ -77,9 +77,9 @@ fn kind_of(id: &DeviceId, infos: &[HidInfo]) -> DeviceKind {
 }
 
 impl Reader {
-    /// Lee todo lo que tiene algo que leer. Devuelve una lectura por
-    /// dispositivo (sin batería y `asleep` si no contestó) y si alguno
-    /// necesita pregunta.
+    /// Đọc mọi thiết bị có dữ liệu để đọc. Trả về một bản đọc cho mỗi
+    /// thiết bị (không có pin và `asleep` nếu không phản hồi) và cho biết có thiết bị nào
+    /// cần hỏi thăm không.
     pub fn round(&mut self, infos: &[HidInfo]) -> (Vec<DeviceReading>, bool) {
         self.plans.retain(|path, _| infos.iter().any(|i| &i.path == path));
         let mut out: Vec<DeviceReading> = Vec::new();
@@ -89,7 +89,7 @@ impl Reader {
             let (battery, source, name, kind) = match plan {
                 Plan::Nothing => continue,
                 Plan::Row(row) => {
-                    // Una fila de familia no sabe el modelo: el del producto.
+                    // Một dòng theo họ (family) không biết tên model: lấy từ tên sản phẩm.
                     let name = if row.matcher.pids.is_empty() {
                         info.product.clone().unwrap_or_else(|| row.name.to_string())
                     } else {
@@ -106,7 +106,7 @@ impl Reader {
             polled = true;
             let id = id_of(info);
             match out.iter_mut().find(|r| r.id == id && r.source == source) {
-                // Varias colecciones del mismo dispositivo: vale la que contesta.
+                // Nhiều collection cùng thiết bị: lấy collection nào phản hồi.
                 Some(r) if r.battery.is_none() && battery.is_some() => {
                     r.battery = battery;
                     r.asleep = false;

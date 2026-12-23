@@ -1,28 +1,28 @@
-# Empaqueta NotchNeik como complemento de Rusty Files (D141, D150).
+﻿# Đóng gói NotchNeik thành tiện ích bổ sung cho Rusty Files (D141, D150).
 #
-# Lo usa el workflow de release (.github/workflows/release.yml) en el CI
-# público, una vez por procesador, y se puede lanzar en local para probar
-# (PowerShell, desde la raíz del repositorio):
-#     powershell -NoProfile -File tools/package_addon.ps1 -Repo <usuario>/<repositorio> [-Target aarch64-pc-windows-msvc] [-NoBuild]
+# Được workflow phát hành (.github/workflows/release.yml) dùng trên CI công
+# khai, chạy một lần cho mỗi kiến trúc, và có thể chạy cục bộ để thử nghiệm
+# (PowerShell, từ thư mục gốc của kho lưu trữ):
+#     powershell -NoProfile -File tools/package_addon.ps1 -Repo <người-dùng>/<kho-lưu-trữ> [-Target aarch64-pc-windows-msvc] [-NoBuild]
 #
-# Deja en dist\:
-#   - notchneik-<versión>-<x64|arm64>.zip: notchneik.exe en la raíz (Rusty Files
-#     busca "<id>.exe") y LICENSE.txt.
-#   - notchneik-256.png: el icono de la entrada (se sube a la release).
-#   - addons-entry.json: la entrada para addons.json de gelenmedya/rustyfiles,
-#     con un archivo por cada zip de esta versión que haya en dist\ (URL de la
-#     release v<versión> de -Repo, SHA-256 y tamaño).
+# Xuất ra trong dist\:
+#   - notchneik-<phiên-bản>-<x64|arm64>.zip: notchneik.exe ở thư mục gốc (Rusty
+#     Files tìm "<id>.exe") và LICENSE.txt.
+#   - notchneik-256.png: biểu tượng của mục (được tải lên release).
+#   - addons-entry.json: mục nhập cho addons.json của gelenmedya/rustyfiles,
+#     gồm một tệp cho mỗi file zip của phiên bản này có trong dist\ (URL của
+#     release v<phiên-bản> từ -Repo, SHA-256 và kích thước).
 #
-# La versión sale de Cargo.toml y tiene que ser X.Y.Z sin sufijo: Rusty Files
-# compara solo las tres primeras partes numéricas (un "-beta.2" no cuenta).
+# Phiên bản lấy từ Cargo.toml và phải là X.Y.Z không hậu tố: Rusty Files
+# chỉ so sánh ba phần số đầu tiên (một "-beta.2" sẽ không được tính).
 
 param(
     [Parameter(Mandatory = $true)][string]$Repo,
     [ValidateSet('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')][string]$Target = 'x86_64-pc-windows-msvc',
-    # Usar el exe ya compilado (el CI compila en su propio paso).
+    # Dùng file exe đã biên dịch sẵn (CI biên dịch ở bước riêng).
     [switch]$NoBuild,
-    # Solo el icono y la entrada, con los zips que ya hay en dist\ (el último
-    # paso del CI, que no vuelve a empaquetar nada).
+    # Chỉ tạo biểu tượng và mục nhập từ các file zip đã có sẵn trong dist\
+    # (bước cuối của CI, không đóng gói lại gì).
     [switch]$EntryOnly
 )
 
@@ -32,22 +32,22 @@ Set-Location $root
 
 $version = (Select-String -Path 'Cargo.toml' -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 if ($version -notmatch '^\d+\.\d+\.\d+$') {
-    throw "La versión de Cargo.toml ($version) tiene que ser X.Y.Z: Rusty Files no distingue los sufijos"
+    throw "Phiên bản trong Cargo.toml ($version) phải có dạng X.Y.Z: Rusty Files không phân biệt hậu tố"
 }
-if ($Repo -notmatch '^[\w.-]+/[\w.-]+$') { throw "-Repo tiene que ser <usuario>/<repositorio> ($Repo)" }
+if ($Repo -notmatch '^[\w.-]+/[\w.-]+$') { throw "-Repo phải có dạng <người-dùng>/<kho-lưu-trữ> ($Repo)" }
 $arch = if ($Target -like 'aarch64*') { 'arm64' } else { 'x64' }
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 if (-not $EntryOnly) {
 if (-not $NoBuild) {
-    # Un notchneik.exe en marcha bloquea el enlazado ("Acceso denegado").
+    # Một tiến trình notchneik.exe đang chạy sẽ khóa bước liên kết ("Access denied").
     Get-Process notchneik -ErrorAction SilentlyContinue | Stop-Process -Force
     cargo build -p notchneik --release --locked --target $Target
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build falló' }
+    if ($LASTEXITCODE -ne 0) { throw 'cargo build thất bại' }
 }
 $exe = Join-Path $root "target\$Target\release\notchneik.exe"
-if (-not (Test-Path $exe)) { throw "No está $exe" }
+if (-not (Test-Path $exe)) { throw "Không tìm thấy $exe" }
 
 $stage = Join-Path $dist "stage-$version-$arch"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
@@ -62,8 +62,8 @@ Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Compression
 Remove-Item -Recurse -Force $stage
 }
 
-# El icono de la lista: la imagen mayor de notchneik.ico. La de 256 px va dentro
-# como PNG, y System.Drawing no sabe convertirla: se copian sus bytes tal cual.
+# Biểu tượng cho danh sách: ảnh lớn nhất trong notchneik.ico. Ảnh 256 px nằm
+# bên trong dưới dạng PNG và System.Drawing không chuyển được: sao chép nguyên byte.
 $icoBytes = [System.IO.File]::ReadAllBytes((Join-Path $root 'app\res\notchneik.ico'))
 $count = [BitConverter]::ToUInt16($icoBytes, 4)
 $best = -1; $bestW = -1
@@ -86,7 +86,7 @@ if ($isPng) {
     $bmp.Dispose(); $ico.Dispose()
 }
 
-# Un archivo por zip de esta versión en dist\ (el CI junta los dos aquí).
+# Một mục tệp cho mỗi file zip của phiên bản này trong dist\ (CI gộp cả hai tại đây).
 $files = [ordered]@{}
 foreach ($a in 'x64', 'arm64') {
     $z = Join-Path $dist "notchneik-$version-$a.zip"
@@ -108,8 +108,8 @@ $entry = [ordered]@{
     author       = ($Repo -split '/')[0]
     source       = "https://github.com/$Repo"
     files        = $files
-    # Lo que Rusty Files le pasa antes de borrarlo, si acepta el campo
-    # (D151): quita el valor de la clave Run que apunta a su carpeta.
+    # Tham số Rusty Files truyền vào trước khi xóa nếu hỗ trợ trường này
+    # (D151): xóa giá trị trong khóa Run trỏ tới thư mục của nó.
     uninstall    = '--uninstall'
     icon         = "https://github.com/$Repo/releases/download/v$version/notchneik-256.png"
     summary      = 'A living notch at the top of the screen: music and video with lyrics, clipboard history, Pomodoro, to-dos, a shelf for files and system HUDs'

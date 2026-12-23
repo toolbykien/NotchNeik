@@ -3,17 +3,17 @@
 use super::*;
 
 impl App {
-    // ------------------------------------------------------------ mensajes
+    // ------------------------------------------------------------ thông điệp
 
     pub(super) fn handle_island(&mut self, msg: u32, wp: WPARAM, lp: LPARAM, deferred: &mut Vec<Deferred>) -> Option<LRESULT> {
         match msg {
             WM_APP_FRAME => {
-                // Limpiar `pending` después del frame, para que un frame lento
-                // no deje la cola siempre ocupada (eso mataría WM_TIMER).
+                // Dọn `pending` sau khi vẽ khung hình, để một khung hình chậm không
+                // khiến hàng đợi luôn bận (làm tắc WM_TIMER).
                 let tick = self.clock.tick();
                 self.frame(Some(tick));
                 self.clock.frame_handled();
-                // Lo modal que pidió un comando del frame (sacar del Shelf).
+                // Tác vụ modal do lệnh trong khung hình yêu cầu (kéo ra từ Shelf).
                 deferred.append(&mut self.pending_deferred);
                 Some(LRESULT(0))
             }
@@ -31,8 +31,8 @@ impl App {
             WM_MOUSEMOVE => {
                 let p = self.mouse_dip(lp);
                 if self.over_stale_mask(p) {
-                    // El puntero está sobre una parte de la máscara que el
-                    // contorno ya dejó: no está sobre el notch.
+                    // Con trỏ nằm trên phần mặt nạ cũ mà đường viền đã rời khỏi:
+                    // không còn nằm trên notch nữa.
                     if self.hovering {
                         self.pointer_left();
                     }
@@ -40,8 +40,8 @@ impl App {
                 }
                 self.input.mouse = Some(p);
                 if !self.hovering && !is_real_move(p, self.peek_end_at) {
-                    // El reenvío de Windows tras terminar un aviso, sin que el
-                    // puntero se mueva: no cuenta como entrar (D78).
+                    // Thông điệp Windows gửi lại sau khi thông báo kết thúc mà
+                    // con trỏ không hề di chuyển: không tính là đi vào (D78).
                     self.input.mouse = None;
                     return Some(LRESULT(0));
                 }
@@ -54,7 +54,7 @@ impl App {
                         self.target_hover_rect().contains(p),
                     )
                 {
-                    // Sobre lo que queda de un aviso que se encoge (D78).
+                    // Nằm trên phần dư của thông báo đang thu nhỏ lại (D78).
                     self.input.mouse = None;
                     return Some(LRESULT(0));
                 }
@@ -63,13 +63,14 @@ impl App {
                     self.track_leave();
                     let now = clock::mono();
                     if !self.expanded && self.peek.is_some() {
-                        // Sobre el aviso: no abre la página y no caduca mientras se lee.
+                        // Khi đang trỏ vào thông báo: không tự mở trang và không
+                        // hết hạn trong lúc người dùng đang đọc.
                         self.peek_held = false;
                         unsafe {
                             let _ = KillTimer(self.hwnd, TIMER_PEEK);
                         }
                     } else if !self.expanded && now - self.left_at < REOPEN_S {
-                        // De vuelta al notch mientras aún se cierra.
+                        // Quay lại notch ngay khi nó vẫn đang đóng lại.
                         self.expand();
                     } else {
                         self.hover.pointer_inside(now);
@@ -95,23 +96,23 @@ impl App {
                 self.input.pressed_id = hit.map(|h| h.id);
                 unsafe { SetCapture(self.hwnd) };
                 if !self.expanded && self.peek.is_some() && self.input.pressed_id.is_some() {
-                    // Un botón del aviso (Drink): lo atiende la interfaz al soltar.
+                    // Nút trên thông báo (Drink): giao diện xử lý lúc nhả chuột.
                 } else if !self.expanded && !self.dbl_press {
-                    // Un clic sobre el notch cerrado lo abre sin esperar al
-                    // retardo; sobre un aviso, en su página (Agua, To-do). La
-                    // segunda pulsación de un doble clic no: si tocaba abrirlo,
-                    // ya lo abrió la primera; si no, la primera fue un botón
-                    // del aviso, como Drink (D78).
+                    // Nhấp vào notch đang đóng sẽ mở ngay không chờ trễ; nhấp
+                    // lên thông báo sẽ mở vào trang tương ứng (Nước, To-do).
+                    // Nhấn lần hai của cú nhấp đúp thì không: nếu cần mở thì lần
+                    // đầu đã mở rồi; nếu không thì lần đầu là bấm nút của thông
+                    // báo như Drink (D78).
                     if let Some(page) = self.peek.as_ref().and_then(peek_page) {
                         self.set_page(page);
                     }
                     self.hover.pointer_inside(clock::mono());
                     self.expand();
                 } else if press_releases_focus(self.text_focus, hit.map(|h| h.cursor)) {
-                    // Fuera de un campo: el campo pierde el cursor ya, y el
-                    // teclado vuelve a la otra ventana al terminar el clic; si
-                    // el clic abre el planificador, se queda (D79). Sobre otro
-                    // campo, el foco pasa a él sin devolver el teclado a nadie.
+                    // Ngoài ô nhập: ô chữ mất con trỏ ngay, và bàn phím chỉ trả về
+                    // cửa sổ kia khi nhả chuột kết thúc cú nhấp; nếu cú nhấp đó
+                    // mở bảng kế hoạch thì giữ lại (D79). Nhấp sang ô chữ khác thì
+                    // chuyển tiêu điểm sang đó mà không trả bàn phím.
                     self.input.focused = None;
                     self.input.edit = None;
                     self.blur_on_release = true;
@@ -151,16 +152,16 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_CLOSE as usize => {
-                // Alt+F4 escribiendo en un campo solo cierra el notch, no la app.
+                // Alt+F4 khi đang gõ trong ô chữ chỉ đóng notch chứ không thoát ứng dụng.
                 self.blur_text();
                 self.collapse();
                 Some(LRESULT(0))
             }
             WM_RBUTTONUP => {
-                // El menú sale solo desde el icono de la bandeja (D115): el clic
-                // derecho sobre el notch alterna el modo minimalista (D117) o
-                // lo lleva a la pantalla siguiente (D135), según el ajuste,
-                // salvo escribiendo o con el planificador abierto.
+                // Menu chỉ hiện từ biểu tượng khay hệ thống (D115): nhấp chuột
+                // phải vào notch sẽ bật/tắt chế độ tối giản (D117) hoặc chuyển
+                // sang màn hình kế tiếp (D135) tùy cài đặt, trừ khi đang gõ
+                // hoặc đang mở bảng kế hoạch.
                 if right_click_acts(self.text_focus, self.planner_open) {
                     self.on_right_click();
                 }
@@ -219,8 +220,8 @@ impl App {
             }
             WM_KEYDOWN => {
                 let vk = VIRTUAL_KEY(wp.0 as u16);
-                // Escape sin campo enfocado cierra el menú o el editor de lista
-                // que se vea y, si no hay, el planificador (D63, D72).
+                // Nhấn Escape khi không chọn ô chữ nào sẽ đóng menu hoặc trình
+                // sửa danh sách đang mở, nếu không có thì đóng bảng kế hoạch (D63, D72).
                 if self.planner_open && vk == VK_ESCAPE && self.input.focused.is_none() {
                     let p = &mut self.st.ui.planner;
                     if p.menu.take().is_none() && p.list_edit.take().is_none() {
@@ -233,7 +234,7 @@ impl App {
                     let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
                     let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
                     let k = if wants_paste(vk, ctrl, self.input.focused.is_some()) {
-                        // Ctrl+V en un campo: el texto del portapapeles, en el hilo de UI (D55, D71).
+                        // Ctrl+V trong một ô chữ: đọc văn bản clipboard ngay trên luồng UI (D55, D71).
                         services::clipboard::read_text(self.hwnd).map(KeyInput::Paste)
                     } else {
                         map_key(vk, ctrl, shift)
@@ -244,7 +245,7 @@ impl App {
                     self.request_frame();
                     return Some(LRESULT(0));
                 }
-                // Sin foco de texto, las flechas que lleguen cambian de página.
+                // Khi không có tiêu điểm văn bản, các phím mũi tên đổi trang.
                 if self.expanded {
                     match vk {
                         VK_LEFT => self.set_page(self.st.page.prev_on(&self.st.settings.pages)),
@@ -264,16 +265,16 @@ impl App {
                     self.set_noactivate(true);
                     self.request_frame();
                 }
-                // Un clic fuera del notch (otra ventana se activa) cierra el
-                // planificador; el foco ya lo tiene quien lo cogió (D63).
+                // Nhấp ra ngoài notch (cửa sổ khác được kích hoạt) sẽ đóng bảng
+                // kế hoạch; tiêu điểm đã thuộc về cửa sổ vừa kích hoạt (D63).
                 if (wp.0 & 0xffff) as u32 == WA_INACTIVE && self.planner_open {
                     self.close_planner(false);
                 }
                 None
             }
             WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
-                // La ventana de composición del IME, junto al cursor (D56);
-                // el resto lo hace DefWindowProc, que manda el resultado como WM_CHAR.
+                // Đặt cửa sổ gõ IME cạnh con trỏ văn bản (D56); phần còn lại do
+                // DefWindowProc xử lý và trả kết quả về dưới dạng WM_CHAR.
                 if let (true, Some(caret)) = (self.text_focus, self.ime_caret) {
                     let (x, y) = ime_point(caret, self.gfx.scale());
                     unsafe {
@@ -306,8 +307,8 @@ impl App {
 
     pub(super) fn handle_helper(&mut self, msg: u32, wp: WPARAM, lp: LPARAM, deferred: &mut Vec<Deferred>) -> Option<LRESULT> {
         if msg == self.taskbar_created_msg && msg != 0 {
-            // Explorer reiniciado: el icono hay que volver a ponerlo, y el
-            // registro AppBar de la pantalla completa también.
+            // Explorer vừa khởi động lại: cần gắn lại biểu tượng khay hệ thống và
+            // đăng ký lại AppBar theo dõi toàn màn hình.
             if let Some(w) = &self.fullscreen_watch {
                 w.on_taskbar_created();
             }
@@ -342,9 +343,9 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_WTSSESSION_CHANGE => {
-                // Bloquear la sesión para la copia de la pantalla (Windows la
-                // niega y se reintentaría toda la noche); desbloquear la vuelve
-                // a encender con el siguiente frame (D116).
+                // Khóa phiên làm việc sẽ dừng sao chép màn hình (Windows từ chối
+                // quyền và sẽ thử lại suốt đêm); mở khóa sẽ bật lại ở khung hình
+                // tiếp theo (D116).
                 match wp.0 {
                     WTS_SESSION_LOCK => {
                         self.locked = true;
@@ -368,8 +369,8 @@ impl App {
                 Some(LRESULT(1))
             }
             WM_COPYDATA if self.simulate => {
-                // SAFETY: WM_COPYDATA trae un COPYDATASTRUCT válido mientras
-                // dura el mensaje; el texto se copia antes de volver.
+                // SAFETY: WM_COPYDATA mang COPYDATASTRUCT hợp lệ trong suốt thời
+                // gian xử lý thông điệp; dữ liệu được sao chép trước khi trả về.
                 let cds = unsafe { (lp.0 as *const COPYDATASTRUCT).as_ref() }?;
                 if cds.dwData != sim::COPYDATA_TAG || cds.lpData.is_null() {
                     return None;
@@ -393,8 +394,8 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_APP_REMOTE => {
-                // Una segunda instancia (el botón Abrir de Rusty Files, el
-                // exe lanzado otra vez o `--quit`; D141).
+                // Một tiến trình thứ hai (nút Mở từ Rusty Files, chạy lại file
+                // exe hoặc `--quit`; D141).
                 let Some(remote) = notchneik_core::addon::Remote::from_code(wp.0) else {
                     return Some(LRESULT(0));
                 };
@@ -402,8 +403,8 @@ impl App {
                 pinfo!("remote: {remote:?} -> {reply:?}");
                 match reply {
                     notchneik_core::addon::Reply::OpenSettings => {
-                        // Abrir desde Rusty Files: si allí cambió el idioma,
-                        // se ve ya (D149).
+                        // Mở từ Rusty Files: nếu bên đó đổi ngôn ngữ thì cập nhật
+                        // ngay (D149).
                         self.reapply_language();
                         self.open_settings();
                         Some(LRESULT(0))
@@ -415,20 +416,20 @@ impl App {
                 }
             }
             WM_APP_GPU_READY => {
-                // El frame siguiente recoge el dispositivo (O30).
+                // Khung hình tiếp theo sẽ nhận lấy thiết bị này (O30).
                 self.request_frame();
                 Some(LRESULT(0))
             }
             WM_APP_APPBAR => {
-                // `on_appbar_message` también manda el evento por el canal.
+                // `on_appbar_message` cũng gửi sự kiện qua kênh channel.
                 if let Some(w) = &self.fullscreen_watch {
                     w.on_appbar_message(wp, lp, self.monitor.handle);
                 }
                 Some(LRESULT(0))
             }
             WM_INPUT => {
-                // Raw Input solo está apuntado en reposo: el primer ratón o
-                // tecla despierta a la mascota. Los datos no se leen (D101).
+                // Raw Input chỉ đăng ký khi đang nghỉ: thao tác chuột hoặc phím
+                // đầu tiên sẽ đánh thức linh vật. Không cần đọc dữ liệu thô (D101).
                 if let Some(m) = self.st.mascot.as_ref() {
                     if !self.mascot_preview {
                         let now = clock::mono();
@@ -460,8 +461,8 @@ impl App {
         }
     }
 
-    /// La hora o la zona horaria del sistema cambió: lo que depende de la hora
-    /// se recalcula ya, no al minuto siguiente (D80).
+    /// Giờ hệ thống hoặc múi giờ vừa thay đổi: mọi thứ phụ thuộc thời gian được
+    /// tính lại ngay, không đợi tới phút kế tiếp (D80).
     pub(super) fn on_time_change(&mut self) {
         pinfo!("clock: system time changed");
         self.schedule_minute_timer();
@@ -519,8 +520,8 @@ impl App {
             }
             TIMER_MINUTE => {
                 self.schedule_minute_timer();
-                // Red de seguridad del reposo: hubo entrada que Raw Input no
-                // trajo (una ventana elevada delante, UIPI; D101).
+                // Lưới an toàn cho chế độ nghỉ: đề phòng có thao tác mà Raw Input
+                // không bắt được (ví dụ một cửa sổ quyền cao hơn đang ở trước, UIPI; D101).
                 let now = clock::mono();
                 if self.st.settings.mascot_always && !self.mascot_preview {
                     let idle = idle_seconds();
@@ -545,9 +546,9 @@ impl App {
                         self.leave_rest(RestExit::Input);
                     }
                 }
-                // También la red del Pomodoro: tras dormir el PC, su
-                // temporizador puede haberse perdido. Antes que el agua: si
-                // vencen a la vez, el aviso espera a que se cierre el notch.
+                // Đồng thời là lưới an toàn cho Pomodoro: sau khi máy ngủ, bộ đếm
+                // của nó có thể đã bị lỡ. Chạy trước kiểm tra nước: nếu đến hạn
+                // cùng lúc, thông báo nước sẽ đợi notch đóng lại.
                 self.pomodoro_tick();
                 self.check_tasks();
                 self.check_water();
@@ -572,19 +573,19 @@ impl App {
                 }
                 let on_peek = self.peek.is_some() && self.cursor_on_target();
                 match peek_expiry(self.peek.is_some(), self.expanded, on_peek, self.peek_held) {
-                    // Uno reenviado cuando ya no hay aviso (el notch se abrió).
+                    // Thông điệp trễ khi không còn thông báo nữa (notch đã mở ra).
                     PeekExpiry::Ignore => {}
-                    // Bajo el puntero quieto no caduca: se vuelve a mirar en
-                    // PEEK_LEAVE_S; cuando el puntero se va, quedan otros
-                    // PEEK_LEAVE_S (D78). Sin TrackMouseEvent: con un puntero
-                    // que nunca entró, Windows da la salida al momento.
+                    // Dưới con trỏ đứng yên thì không hết hạn: kiểm tra lại sau
+                    // PEEK_LEAVE_S; khi con trỏ rời đi, còn thêm PEEK_LEAVE_S nữa
+                    // (D78). Không dùng TrackMouseEvent: với con trỏ chưa từng đi
+                    // vào, Windows sẽ báo rời đi ngay lập tức.
                     PeekExpiry::Hold | PeekExpiry::Grace => {
                         self.peek_held = on_peek;
                         unsafe {
                             SetTimer(self.hwnd, TIMER_PEEK, (PEEK_LEAVE_S * 1000.0) as u32, None);
                         }
                     }
-                    // Al caducar uno, sale el siguiente que espere (D75).
+                    // Khi một thông báo hết hạn, hiện thông báo tiếp theo đang chờ (D75).
                     PeekExpiry::End => self.end_peek(),
                 }
             }
@@ -626,7 +627,7 @@ impl App {
                         self.arm_mascot();
                     }
                 } else if self.st.mascot.as_ref().is_some_and(|m| m.greeting_done(now)) {
-                    // Terminó el saludo: vuelve el cerrado (con fundido).
+                    // Đã vẫy chào xong: quay về trạng thái đóng (có mờ dần).
                     self.st.mascot = None;
                     self.schedule_rest();
                 } else {
@@ -654,7 +655,7 @@ impl App {
                 self.net_news(news);
             }
             TIMER_HUD => {
-                // Caduca el HUD y sale el recordatorio que esperaba (D92).
+                // HUD hết hạn và hiện lời nhắc đang chờ (D92).
                 self.dismiss_hud();
                 self.show_next_alert();
                 self.schedule_rest();
@@ -678,19 +679,19 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_GPU_IDLE);
                 }
                 self.gpu_idle_armed = false;
-                // El frame que sigue redibuja el notch en software; el GPU
-                // vuelve con la próxima animación (`frame`) o apertura.
+                // Khung hình tiếp theo vẽ lại notch bằng phần mềm; GPU sẽ quay lại
+                // ở lần hoạt ảnh (`frame`) hoặc lần mở tiếp theo.
                 if gpu_idle_due(&self.mode, !self.last_motion, self.glass_live()) {
                     self.gfx.release_gpu_for_idle();
-                    // Las miniaturas del Shelf se vuelven a pedir al abrirlo; el
-                    // trabajador suelta también las suyas (D84, D86).
+                    // Ảnh thu nhỏ của Shelf sẽ được yêu cầu lại khi mở; worker cũng
+                    // giải phóng bộ nhớ đệm của nó (D84, D86).
                     self.st.shelf_thumbs.clear();
                     shelf_worker::forget();
                 }
             }
             _ => {}
         }
-        // Guardar no cambia nada que se vea: sin frame (O32).
+        // Việc lưu dữ liệu không làm đổi gì trên màn hình: không cần vẽ khung hình (O32).
         if !matches!(id, TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES) {
             self.request_frame();
         }
@@ -709,7 +710,7 @@ impl App {
                 }
             }
             AppEvent::Autostart(on) => {
-                // La primera lectura decide si se pregunta (D148).
+                // Lần đọc đầu tiên quyết định có hỏi hay không (D148).
                 let first = self.st.autostart.is_none();
                 self.st.autostart = Some(on);
                 if first
@@ -723,8 +724,8 @@ impl App {
             AppEvent::Media(session) => {
                 let changed = state::apply_media(&mut self.st, session);
                 self.check_rest();
-                // El GPU no se despierta aquí: el ecualizador se dibuja igual en
-                // software y abrir el notch ya lo despierta (D25).
+                // Không đánh thức GPU ở đây: bộ cân bằng âm thanh vẫn vẽ bằng phần
+                // mềm bình thường, và mở notch ra sẽ tự đánh thức GPU (D25).
                 if changed {
                     self.request_lyrics();
                 }
@@ -735,8 +736,8 @@ impl App {
                     duration_arrived = !m.timeline.has_duration() && timeline.has_duration();
                     m.timeline = timeline;
                 }
-                // Los navegadores a veces dan la duración un momento después:
-                // con ella LRCLIB encuentra la letra exacta (y sincronizada).
+                // Các trình duyệt đôi khi gửi thời lượng chậm hơn một chút: có nó
+                // thì LRCLIB tìm được lời bài hát chính xác (và đồng bộ theo giờ).
                 let synced = self.st.lyrics.lyrics.as_ref().is_some_and(|l| l.synced);
                 if duration_arrived && !(self.st.lyrics.status == LyricsStatus::Found && synced) {
                     self.request_lyrics();
@@ -747,13 +748,13 @@ impl App {
             AppEvent::Lyrics { track_key, result } => state::apply_lyrics(&mut self.st, &track_key, result),
             AppEvent::ShelfStat(found) => self.apply_shelf_stat(found),
             AppEvent::ShelfThumb { path, image } => {
-                // Solo si aún se espera (un reposo del GPU pudo vaciarlas).
+                // Chỉ gán nếu vẫn đang chờ (một lần GPU nghỉ có thể đã xóa hết).
                 if let Some(slot) = self.st.shelf_thumbs.get_mut(&path) {
                     *slot = image;
                 }
             }
             AppEvent::Volume { level, muted, user } => {
-                // Al log solo los saltos de 5 % (o de silencio) desde lo último anotado.
+                // Chỉ ghi log khi thay đổi từng bước 5 % (hoặc đổi trạng thái tắt tiếng).
                 let v = &mut self.st.volume;
                 let known = v.known;
                 if !v.known || (self.volume_logged - level).abs() >= 0.05 || v.muted != muted {
@@ -761,13 +762,13 @@ impl App {
                     self.volume_logged = level;
                 }
                 *v = state::VolumeState { level, muted, known: true };
-                // El primer valor y el de un dispositivo nuevo no sacan el HUD.
+                // Giá trị đầu tiên và giá trị khi đổi sang thiết bị mới không bật HUD.
                 if user && known {
                     let level = (level * 100.0).round() as u8;
                     self.offer_hud(HudKind::Volume { level, muted });
                 }
             }
-            // Sus fuentes llegan en las tareas siguientes del plan A.
+            // Nguồn dữ liệu của chúng sẽ đến ở các bước sau của kế hoạch A.
             AppEvent::CapsLock(on) => {
                 if changed_after_first(&mut self.caps, on) {
                     self.offer_hud(HudKind::CapsLock(on));
@@ -796,12 +797,12 @@ impl App {
                 }
             }
             AppEvent::Backdrop => {
-                // Una copia nueva de la pantalla (o la copia se paró): el
-                // frame que sigue al evento la pinta.
+                // Một bản sao màn hình mới (hoặc việc sao chép vừa dừng): khung hình
+                // tiếp theo sau sự kiện này sẽ vẽ nó.
                 self.glass.on_backdrop(self.hwnd, &mut self.gfx);
             }
             AppEvent::SimSettings(v) => {
-                // Lo que trae se mezcla sobre los ajustes de ahora (D90).
+                // Dữ liệu đi kèm được trộn lên cài đặt hiện tại (D90).
                 let mut base = serde_json::to_value(&self.st.settings).unwrap_or_default();
                 merge_json(&mut base, v);
                 match serde_json::from_value::<Settings>(base) {
@@ -812,7 +813,7 @@ impl App {
             AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
             AppEvent::Resumed => {
                 self.resumed_at = Some(clock::mono());
-                // Al despertar, una ronda de batería (spec de dispositivos, 5.3).
+                // Khi vừa thức dậy, quét lại pin một lượt (spec thiết bị, 5.3).
                 if let Some(s) = &self.services {
                     s.refresh_devices();
                 }
@@ -830,8 +831,8 @@ impl App {
                     self.offer_system(PeekKind::Headphones { name, battery });
                 }
             }
-            // Con la función apagada no se apunta nada (un hilo que tarda en
-            // parar aún puede mandar).
+            // Khi tính năng này tắt thì không ghi nhận thêm gì (một luồng dừng chậm
+            // vẫn có thể gửi sự kiện tới).
             AppEvent::Device(_) | AppEvent::DeviceGone { .. } if !self.st.settings.devices.enabled => {}
             AppEvent::Device(r) => {
                 let now = clock::mono();
@@ -854,11 +855,11 @@ impl App {
         }
     }
 
-    /// Pide la letra de la canción actual. Sin servicio de letras (no
-    /// arrancó) contesta "no hay letra" en vez de quedarse cargando.
+    /// Yêu cầu lời bài hát cho bài hiện tại. Nếu không có dịch vụ lời bài hát
+    /// (chưa khởi chạy) thì báo "không có lời" thay vì kẹt ở trạng thái đang tải.
     pub(super) fn request_lyrics(&mut self) {
-        // Sin la página Música no hay letras que pedir (D105). Y solo con el
-        // modo Letras, que es donde se ven: activarlo la pide (O3, D121).
+        // Không có trang Nhạc thì không cần tải lời (D105). Và chỉ tải khi ở chế
+        // độ Lời bài hát nơi chúng thực sự hiển thị: bật chế độ này sẽ tải ngay (O3, D121).
         if !self.st.settings.pages.music || !self.st.settings.lyrics_mode {
             return;
         }

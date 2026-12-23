@@ -5,7 +5,7 @@ use super::*;
 impl App {
     // ------------------------------------------------------------ hover
 
-    /// Arma el temporizador para el siguiente plazo del autómata de hover.
+    /// Đặt bộ đếm cho mốc thời gian kế tiếp của máy trạng thái hover.
     pub(super) fn sync_hover_timer(&mut self) {
         match self.hover.next_deadline() {
             Some(t) => {
@@ -20,12 +20,12 @@ impl App {
         }
     }
 
-    /// El puntero ha dejado la parte de la ventana que coge el ratón.
+    /// Con trỏ vừa rời khỏi phần bắt chuột của cửa sổ.
     pub(super) fn pointer_left(&mut self) {
         self.hovering = false;
         self.input.mouse = None;
         if self.peek.is_some() {
-            // El aviso vuelve a caducar, con unos segundos al menos.
+            // Thông báo bắt đầu đếm ngược hết hạn lại, ít nhất còn vài giây.
             let left = (self.peek_until - clock::mono()).max(PEEK_LEAVE_S);
             unsafe {
                 SetTimer(self.hwnd, TIMER_PEEK, (left * 1000.0) as u32, None);
@@ -39,29 +39,27 @@ impl App {
     }
 
     pub(super) fn expand(&mut self) {
-        // Escondido por una pantalla completa no se abre (D93): ni la bandeja
-        // ni un hover que estaba en marcha.
+        // Khi đang bị ẩn bởi chế độ toàn màn hình thì không mở (D93): cả từ
+        // khay hệ thống lẫn thao tác hover đang diễn ra.
         if self.fullscreen {
             return;
         }
         self.leave_rest(RestExit::Open);
-        // Abrir el notch descarta el aviso o el HUD que se veía (cuenta como
-        // mostrado).
+        // Mở notch sẽ bỏ qua thông báo hoặc HUD đang hiển thị (tính là đã xem).
         self.dismiss_peek();
         self.dismiss_hud();
         if !self.expanded {
             self.expanded = true;
         }
-        // Rusty Files pudo cambiar de tema o de énfasis con el notch cerrado (D157).
+        // Rusty Files có thể đã đổi giao diện hoặc màu nhấn trong lúc notch đóng (D157).
         self.refresh_skin();
-        // Abierto por el puntero que vuelve, por un clic o desde la bandeja: el
-        // autómata tiene que saberlo, o la próxima salida no lo cerraría.
+        // Mở do con trỏ quay lại, nhấp chuột hoặc từ khay hệ thống: máy trạng
+        // thái phải biết, nếu không lần rời chuột tới sẽ không đóng được notch.
         self.hover.open_now();
         self.sync_hover_timer();
         self.gfx.wake();
         self.request_frame();
-        // Lecturas de batería de hace más de un minuto: una ronda (spec de
-        // dispositivos, 5.3).
+        // Các chỉ số pin đã cũ hơn một phút: quét lại một lượt (spec thiết bị, 5.3).
         let now = clock::mono();
         if self.st.settings.devices.enabled && notchneik_core::devices::schedule::stale(self.st.devices_round_s, now) {
             self.st.devices_round_s = Some(now);
@@ -83,25 +81,25 @@ impl App {
         }
         self.hover.force_close();
         self.sync_hover_timer();
-        // Lo que esperaba a que se cerrara el notch sale ahora (D53, D75).
+        // Những gì đang chờ notch đóng sẽ hiện ra lúc này (D53, D75).
         self.show_next_alert();
         self.schedule_rest();
         self.request_frame();
     }
 
-    /// Nada retiene el notch abierto: ni un campo de texto, ni una pulsación,
-    /// ni el planificador (que no se cierra al apartar el ratón), ni un
-    /// arrastre de archivos encima (D83), ni el botón de fijar (pin).
+    /// Không có gì giữ notch mở: không có ô nhập chữ, không có nút đang nhấn,
+    /// không mở bảng kế hoạch (vốn không đóng khi rời chuột), không có tệp đang
+    /// kéo thả phía trên (D83) và không đang ghim (pin).
     pub(super) fn free_to_collapse(&self) -> bool {
         !self.text_focus && self.input.pressed_id.is_none() && !self.planner_open && self.st.drop_zone.is_none() && !self.st.pinned
     }
 
     // ------------------------------------------------------------ shelf
 
-    /// Entra un arrastre de archivos (lo llama el destino de arrastre): abre
-    /// el notch en la página Shelf con la zona de soltar y dice si lo acepta.
-    /// Con el planificador abierto, o si es un arrastre del propio Shelf, ni
-    /// abre ni acepta; si no cabe, abre para decirlo y no acepta (D83).
+    /// Có thao tác kéo tệp đi vào (được drop target gọi): mở notch ở trang
+    /// Shelf với vùng thả và trả về xem có chấp nhận không. Khi bảng kế hoạch
+    /// đang mở hoặc đang kéo từ chính Shelf thì không mở cũng không nhận; nếu
+    /// không đủ chỗ thì mở ra để báo và không nhận (D83).
     pub(crate) fn drag_enter(&mut self, paths: &[String]) -> bool {
         let v = self.st.store.shelf.verdict(paths);
         let (open, accept) = accepts_drop(self.st.settings.pages.shelf, self.planner_open, dragdrop::is_dragging_out(), v);
@@ -110,20 +108,20 @@ impl App {
         }
         self.set_page(PageKind::Shelf);
         self.st.drop_zone = Some(v);
-        // Abrirse así cuenta como abrirlo con el ratón (avisos, hover).
+        // Mở bằng cách này được tính như mở bằng chuột (thông báo, hover).
         self.expand();
         accept
     }
 
-    /// El arrastre se fue sin soltar.
+    /// Thao tác kéo đã rời đi mà không thả.
     pub(crate) fn drag_leave(&mut self) {
         if self.st.drop_zone.take().is_some() {
             self.let_go();
         }
     }
 
-    /// Se soltaron archivos que caben: al Shelf, con el primero a la
-    /// izquierda, y el contorno "traga" (D81, D83).
+    /// Các tệp vừa thả vừa khít: thêm vào Shelf, tệp đầu ở bên trái, và đường
+    /// viền có hiệu ứng "nuốt" (D81, D83).
     pub(crate) fn drop_in(&mut self, paths: Vec<String>) -> usize {
         self.st.drop_zone = None;
         let n = self.st.store.shelf.add(&paths, clock::local_now());
@@ -138,12 +136,12 @@ impl App {
         n
     }
 
-    /// Empieza a sacar tarjetas: suelta el ratón (OLE lo captura), deja
-    /// fuera las que faltan y da el puntero por salido, para que el notch
-    /// se cierre y no tape el destino. None si no queda nada que sacar.
+    /// Bắt đầu kéo thẻ ra ngoài: nhả chuột (OLE sẽ bắt chuột), loại các thẻ
+    /// bị thiếu và coi như con trỏ đã rời khỏi để notch đóng lại không che
+    /// đích thả. Trả về None nếu không còn gì để kéo ra.
     pub(crate) fn begin_drag_out(&mut self, ids: &[u64]) -> Option<Vec<String>> {
-        // Con el botón ya suelto, `DoDragDrop` soltaría en el acto donde esté
-        // el puntero.
+        // Nếu nút chuột đã nhả sẵn, `DoDragDrop` sẽ thả ngay lập tức tại vị trí
+        // con trỏ hiện tại.
         if !self.input.down {
             return None;
         }
@@ -151,8 +149,8 @@ impl App {
         let shelf = &self.st.store.shelf;
         let items: Vec<&notchneik_core::shelf::ShelfItem> = ids.iter().filter_map(|id| shelf.get(*id)).collect();
         let info = &self.st.shelf_info;
-        // Ni lo que falta ni lo que está en un recurso de red caído: leer su
-        // ruta congelaría el notch lo que tarde la red en rendirse (D85).
+        // Bỏ qua tệp bị thiếu hoặc nằm trên thư mục mạng đang lỗi: đọc đường
+        // dẫn của nó sẽ làm treo notch suốt thời gian mạng chờ hết giờ (D85).
         let paths = notchneik_core::shelf::drag_payload(&items, |p| drag_skips(info.get(p), shelf_worker::is_blocked(p)));
         if paths.is_empty() {
             return None;
@@ -163,10 +161,9 @@ impl App {
         Some(paths)
     }
 
-    /// Terminó un arrastre hacia fuera. Si se soltó en un destino, se vigilan
-    /// las tarjetas que salieron de verdad (no con Escape ni las que el Shell
-    /// no pudo leer) y se comprueban sus rutas ahora y a 1, 5, 20 y 60 s
-    /// (D85).
+    /// Đã kết thúc kéo ra ngoài. Nếu đã thả vào đích, theo dõi các thẻ thực
+    /// sự đã ra (không tính khi nhấn Escape hay tệp Shell không đọc được) và
+    /// kiểm tra lại đường dẫn ngay lập tức cùng các mốc 1, 5, 20 và 60 s (D85).
     pub(crate) fn end_drag_out(&mut self, ids: &[u64], outcome: &dragdrop::DragOutcome) {
         let items: Vec<(u64, &str)> = ids
             .iter()
@@ -193,15 +190,15 @@ impl App {
         self.request_frame();
     }
 
-    /// Pide al trabajador que compruebe todas las rutas del Shelf: al pasar
-    /// a verse la página, tras meter y tras sacar (D84).
+    /// Yêu cầu worker kiểm tra tất cả đường dẫn của Shelf: khi trang hiện lên,
+    /// sau khi thêm vào và sau khi kéo ra (D84).
     pub(super) fn refresh_shelf(&mut self) {
         let paths: Vec<String> = self.st.store.shelf.items.iter().map(|i| i.path.clone()).collect();
         shelf_worker::request_stat(paths, self.sink.clone());
     }
 
-    /// Lo que contestó el trabajador: tamaños, si faltan y qué es carpeta
-    /// (al meter, todo entra como archivo, D81).
+    /// Kết quả từ worker trả về: kích thước, trạng thái thiếu và tệp nào là
+    /// thư mục (lúc thêm vào mọi mục đều tạm tính là tệp, D81).
     pub(super) fn apply_shelf_stat(&mut self, found: Vec<(String, PathInfo)>) {
         let mut fixed = false;
         let mut missing = Vec::new();
@@ -217,7 +214,7 @@ impl App {
             }
             self.st.shelf_info.insert(path, info);
         }
-        // Lo sacado que ya no está en su ruta lo movió el destino (D85).
+        // Mục đã kéo ra không còn ở đường dẫn cũ nữa nghĩa là đích đã di chuyển nó (D85).
         let moved = self.st.store.shelf.remove_moved(&mut self.moved_watch, &missing);
         if moved > 0 {
             pinfo!("shelf: moved away {moved}");
@@ -228,8 +225,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Sin puntero encima, el notch se cierra como cuando se aparta el
-    /// ratón (durante un arrastre OLE no llega `WM_MOUSELEAVE`).
+    /// Khi không có con trỏ phía trên, notch đóng lại như lúc di chuột ra ngoài
+    /// (trong khi kéo OLE sẽ không nhận được `WM_MOUSELEAVE`).
     pub(super) fn let_go(&mut self) {
         if !self.hovering && self.free_to_collapse() {
             self.hover.pointer_outside(clock::mono());
@@ -238,8 +235,8 @@ impl App {
         self.request_frame();
     }
 
-    /// Abre el planificador (con `task` en el editor si se da): el notch crece
-    /// y toma el teclado, como al pulsar un campo de texto (D62, D63).
+    /// Mở bảng kế hoạch (mở sẵn `task` trong trình sửa nếu được truyền): notch
+    /// phình to và nhận bàn phím giống như khi nhấp vào một ô chữ (D62, D63).
     pub(super) fn open_planner(&mut self, task: Option<u64>) {
         if !self.expanded {
             self.expand();
@@ -248,7 +245,7 @@ impl App {
         self.st.ui.planner = pages::planner::PlannerUi::open_at(today, task.and_then(|id| self.st.store.todo.task(id)));
         if !self.planner_open {
             self.planner_open = true;
-            // La ventana crece en el próximo frame, antes de que el muelle empiece.
+            // Cửa sổ phình to ở khung hình tiếp theo, trước khi lò xo bắt đầu chạy.
             self.big_surface = true;
             pinfo!("planner: open");
         }
@@ -256,9 +253,9 @@ impl App {
         self.request_frame();
     }
 
-    /// Cierra el planificador y vuelve a la página To-do; con `restore_focus`
-    /// devuelve el teclado a la ventana anterior (si otra lo cogió, no). La
-    /// ventana encoge cuando el contorno se asienta.
+    /// Đóng bảng kế hoạch và quay lại trang To-do; với `restore_focus` thì trả
+    /// tiêu điểm bàn phím về cửa sổ trước đó (nếu cửa sổ khác đã lấy thì thôi).
+    /// Cửa sổ thu nhỏ lại sau khi đường viền đứng yên.
     pub(super) fn close_planner(&mut self, restore_focus: bool) {
         if !self.planner_open {
             return;
@@ -271,14 +268,14 @@ impl App {
             self.input.focused = None;
             self.input.edit = None;
         }
-        // Con el puntero fuera, el hover decide como siempre.
+        // Khi con trỏ ở ngoài, hover tự quyết định như bình thường.
         if !self.hovering {
             self.pointer_left();
         }
         self.request_frame();
     }
 
-    // ------------------------------------------------------------ foco de texto
+    // ------------------------------------------------------------ tiêu điểm văn bản
 
     pub(super) fn set_noactivate(&self, on: bool) {
         unsafe {
@@ -307,7 +304,7 @@ impl App {
     pub(super) fn blur_text(&mut self) {
         self.input.focused = None;
         self.input.edit = None;
-        // Con el planificador abierto, soltar un campo no devuelve el teclado (D63).
+        // Khi bảng kế hoạch đang mở, rời một ô chữ không trả lại quyền bàn phím (D63).
         if !self.text_focus || self.planner_open {
             return;
         }
@@ -323,7 +320,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ monitor y ratón
+    // ------------------------------------------------------------ màn hình và chuột
 
     pub(super) fn refresh_monitor(&mut self) {
         let m = window::pick_monitor(&self.st.settings.monitor);
@@ -333,7 +330,7 @@ impl App {
             self.set_dpi(m.dpi);
             self.layout_surface();
         }
-        // La frecuencia también puede haber cambiado (60 <-> 144 Hz).
+        // Tần số quét cũng có thể đã thay đổi (60 <-> 144 Hz).
         self.clock.set_monitor(m.handle);
         self.request_frame();
     }
@@ -349,8 +346,8 @@ impl App {
         self.hits.iter().rev().find(|h| h.rect.contains(p)).copied()
     }
 
-    /// Si `p` está sobre una parte de la ventana que coge el ratón: todo el
-    /// lienzo abierto (margen tolerante), solo el notch cerrado.
+    /// Kiểm tra `p` có nằm trên phần bắt chuột của cửa sổ không: toàn bộ canvas
+    /// khi mở (vùng đệm thoải mái), chỉ phần thân notch khi đóng.
     pub(super) fn hovering_inside(&self, p: Point) -> bool {
         if self.expanded {
             return self.island.canvas_rect_at(self.cx).contains(p);
@@ -358,15 +355,15 @@ impl App {
         self.island.body_rect_at(self.cx).contains(p)
     }
 
-    /// Dónde coge el ratón la ventana ahora.
+    /// Vùng mà cửa sổ hiện đang bắt chuột.
     pub(super) fn hit_mask(&self) -> HitMask {
         hit_mask_for(&self.island, self.cx, self.expanded)
     }
 
-    /// Si `p`, donde la ventana cogió el ratón, está fuera del notch. Renderer
-    /// GPU: la máscara invisible va hasta [`MASK_INTERVAL`] por detrás de un
-    /// contorno en movimiento, y un puntero sobre la parte que el notch ya
-    /// dejó no cuenta como hover.
+    /// Kiểm tra `p` (nơi cửa sổ vừa bắt chuột) đã nằm ngoài notch chưa. Renderer
+    /// GPU: mặt nạ vô hình đi chậm hơn đường viền đang chuyển động tối đa
+    /// [`MASK_INTERVAL`], nên con trỏ nằm trên phần mà notch vừa rời khỏi sẽ
+    /// không tính là hover.
     pub(super) fn over_stale_mask(&self, p: Point) -> bool {
         if self.input.down || !self.gfx.needs_hit_mask() || self.island.settled() {
             return false;
@@ -394,8 +391,8 @@ impl App {
         )
     }
 
-    /// Geometría del notch para `m`. Cerrado, se eleva un poco bajo el
-    /// puntero: respuesta inmediata mientras corre el retardo de apertura.
+    /// Hình học của notch cho chế độ `m`. Khi đóng, nhô lên một chút dưới con
+    /// trỏ: phản hồi tức thì trong lúc chờ độ trễ mở.
     pub(super) fn geom_for(&self, m: &Mode) -> Geom {
         geom_for_mode(m, &self.st, self.hovering && !self.expanded)
     }

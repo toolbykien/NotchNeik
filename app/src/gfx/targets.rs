@@ -67,9 +67,8 @@ impl SoftTarget {
         self.alloc(nw, nh)
     }
 
-    /// El DIB justo para un frame de `w`×`h` (redondeado a 64): crece y
-    /// también encoge, para que la ventana del planificador no deje memoria
-    /// atrás al cerrarse (D62).
+    /// DIB vừa khít cho khung hình `w`×`h` (làm tròn lên bội 64): vừa tăng
+    /// vừa thu nhỏ lại, để cửa sổ lập lịch không giữ lại bộ nhớ khi đóng (D62).
     pub(super) fn fit_capacity(&mut self, w: i32, h: i32) -> Result<()> {
         let (nw, nh) = dib_capacity(w, h);
         if (nw, nh) == (self.cap_w, self.cap_h) && !self.bits.is_null() {
@@ -78,7 +77,7 @@ impl SoftTarget {
         self.alloc(nw, nh)
     }
 
-    /// Un DIB nuevo de `nw`×`nh` en lugar del de ahora.
+    /// Một DIB mới kích thước `nw`×`nh` thay cho cái hiện tại.
     pub(super) fn alloc(&mut self, nw: i32, nh: i32) -> Result<()> {
         unsafe {
             let bmi = BITMAPINFO {

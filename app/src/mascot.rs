@@ -1,28 +1,28 @@
-//! Dibuja las mascotas del notch en reposo (Bolitas, Neko, Pixel, Kitsune y
-//! Mochi) sobre el cuerpo del notch cerrado (150×30 dp) o en las vistas
-//! previas de Configuración.
+//! Vẽ các linh vật của notch khi nghỉ (Bolitas, Neko, Pixel, Kitsune và
+//! Mochi) trên phần thân notch khi đóng (150×30 dp) hoặc trong phần xem trước
+//! của Cài đặt.
 
 use crate::ui::Ui;
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::mascot::{MascotKind, Pose};
 
-/// Distancia de cada ojo al centro, radio del ojo y de la pupila (dp).
+/// Khoảng cách từ mỗi mắt tới tâm, bán kính mắt và đồng tử (dp).
 const EYE_DX: f32 = 12.0;
 const EYE_R: f32 = 5.3;
 const PUPIL_R: f32 = 2.4;
-/// Desplazamiento de la pupila: el de reposo y el de mirar a un lado.
+/// Độ lệch của đồng tử: khi nghỉ và khi liếc sang một bên.
 const PUPIL_DX: f32 = 0.7;
 const LOOK_DX: f32 = 1.5;
-/// Desplazamiento vertical y de inclinación curiosa de la cara.
+/// Độ dịch dọc và độ nghiêng tò mò của khuôn mặt.
 const FACE_TILT_X: f32 = 1.8;
 const EYE_TILT_Y: f32 = 1.35;
 const LOOK_DY: f32 = 1.7;
-/// Mofletes: distancia al centro, bajada y tamaño.
+/// Má hồng: khoảng cách tới tâm, độ hạ xuống và kích thước.
 const CHEEK_DX: f32 = 23.0;
 const CHEEK_DY: f32 = 6.0;
 const CHEEK_W: f32 = 5.4;
 const CHEEK_H: f32 = 3.0;
-/// Grosor de los ojos en arco y del ojo cerrado en un parpadeo.
+/// Độ dày của mắt hình vòng cung và mắt nhắm khi chớp mắt.
 const ARC_W: f32 = 1.8;
 
 pub fn draw_mascot(ui: &mut Ui, body: Rect, kind: MascotKind, pose: Pose) {
@@ -59,10 +59,10 @@ fn draw_bolitas(ui: &mut Ui, body: Rect, pose: Pose) {
         let ey = fc.y + side * pose.tilt * EYE_TILT_Y;
         let winking = (side < 0.0 && pose.wink < -0.5) || (side > 0.0 && pose.wink > 0.5);
         if pose.smile > 0.5 || winking {
-            // ◠: la parte de arriba de un círculo cuyo centro queda debajo.
+            // ◠: phần trên của một hình tròn có tâm nằm bên dưới.
             ui.c.arc(Point::new(ex, ey + 4.5), 6.0, 0.84, 0.32, white, ARC_W);
         } else if pose.asleep > 0.5 {
-            // ‿: la parte de abajo de un círculo cuyo centro queda encima.
+            // ‿: phần dưới của một hình tròn có tâm nằm bên trên.
             ui.c.arc(
                 Point::new(ex, ey - 4.5),
                 6.0,
@@ -102,7 +102,7 @@ fn draw_neko(ui: &mut Ui, body: Rect, pose: Pose) {
     for side in [-1.0f32, 1.0] {
         let ex = fc.x + side * EYE_DX;
         let ey = fc.y + side * pose.tilt * EYE_TILT_Y;
-        // Orejitas puntiagudas de gato atentas con la curiosidad.
+        // Đôi tai mèo nhọn dỏng lên đầy tò mò.
         let ear_x = ex + side * 4.5 + pose.tilt * 0.9;
         let tip = Point::new(ear_x + side * 0.8 + pose.tilt * 0.6, ey - 11.2 - ear_perk);
         ui.c.line(Point::new(ear_x - side * 3.8, ey - 6.8), tip, ear_outer, 1.3);
@@ -139,7 +139,7 @@ fn draw_neko(ui: &mut Ui, body: Rect, pose: Pose) {
             }
         }
 
-        // Bigotes sutiles.
+        // Ria mép mảnh.
         ui.c.line(
             Point::new(fc.x + side * 21.5, ey + 2.2),
             Point::new(fc.x + side * 28.5, ey + 1.0),
@@ -217,7 +217,7 @@ fn draw_kitsune(ui: &mut Ui, body: Rect, pose: Pose) {
     for side in [-1.0f32, 1.0] {
         let ex = fc.x + side * 12.2;
         let ey = fc.y + side * pose.tilt * EYE_TILT_Y;
-        // Orejas de zorro ligeramente inclinadas hacia fuera.
+        // Tai cáo hơi nghiêng ra ngoài.
         let ear_base = fc.x + side * 17.5 + pose.tilt * 0.8;
         let tip = Point::new(ear_base + side * 5.2 + pose.tilt * 0.6, ey - 11.4 - ear_perk);
         ui.c.line(Point::new(ear_base - side * 3.6, ey - 6.2), tip, cream.with_alpha(0.85), 1.4);
@@ -294,7 +294,7 @@ fn draw_mochi(ui: &mut Ui, body: Rect, pose: Pose) {
                 let px = ex + pose.look * 1.3;
                 let py = ey + 0.2 + pose.look_y * LOOK_DY;
                 ui.c.fill_circle(Point::new(px, py), 3.6, Color::hex(0x0B0F1A));
-                // Dos brillos estilo kawaii.
+                // Hai đốm sáng kiểu kawaii.
                 ui.c.fill_circle(Point::new(px - 1.3, py - 1.4), 1.5, white);
                 ui.c.fill_circle(Point::new(px + 1.3, py + 1.3), 0.8, white.with_alpha(0.9));
             }
@@ -302,7 +302,7 @@ fn draw_mochi(ui: &mut Ui, body: Rect, pose: Pose) {
         let cheek = Rect::from_center(Point::new(fc.x + side * 23.0, ey + 6.2), 6.0, 3.2);
         ui.c.fill_rrect(cheek, 1.6, blush.with_alpha(pose.cheeks));
     }
-    // Pequeña sonrisa dulce en el centro.
+    // Nụ cười nhỏ dễ thương ở giữa.
     ui.c.arc(Point::new(fc.x, fc.y + 2.5), 2.6, 0.30, 0.40, Color::white(0.85), 1.2);
     if pose.asleep > 0.99 {
         draw_sleep_z(ui, body, base, Color::white(0.6));

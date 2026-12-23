@@ -13,9 +13,9 @@ const CX: f32 = 336.6;
 fn only_a_finished_drop_watches_what_went_out() {
     let items = [(1, r"C:\a.txt"), (2, r"E:\b.jpg"), (3, r"C:\c.txt")];
     let parsed = vec![r"C:\a.txt".to_string(), r"C:\c.txt".to_string()];
-    // Soltado: solo lo que salió de verdad (E:\b.jpg no se pudo leer).
+    // Đã thả: chỉ giữ những mục thực sự kéo ra được (E:\b.jpg không đọc được).
     assert_eq!(watched_after_drag(true, &parsed, &items), vec![1, 3]);
-    // Cancelado con Escape o fallido: nada.
+    // Đã hủy bằng Escape hoặc thất bại: không theo dõi gì.
     assert!(watched_after_drag(false, &parsed, &items).is_empty());
     assert!(watched_after_drag(true, &[], &items).is_empty());
 }
@@ -35,7 +35,7 @@ fn next_recheck_stops_after_a_minute() {
     assert_eq!(next_recheck(1.0), Some(4.0));
     assert_eq!(next_recheck(30.0), Some(30.0));
     assert_eq!(next_recheck(60.0), None);
-    // Un temporizador que llega un poco antes no repite la misma comprobación.
+    // Một bộ đếm đến sớm hơn một chút không lặp lại cùng một lần kiểm tra.
     assert!(next_recheck(0.99).is_some_and(|s| s > 3.9));
 }
 
@@ -113,8 +113,8 @@ fn peek_shows_while_closed() {
 
 #[test]
 fn a_stale_peek_timer_does_nothing() {
-    // Un TIMER_PEEK reenviado tras abrirse el notch (o ya sin aviso) no
-    // toca el puntero ni el notch (D78).
+    // Một TIMER_PEEK gửi lại sau khi notch đã mở (hoặc không còn thông báo)
+    // không động tới con trỏ hay notch (D78).
     assert_eq!(peek_expiry(false, false, true, true), PeekExpiry::Ignore);
     assert_eq!(peek_expiry(false, true, true, false), PeekExpiry::Ignore);
     assert_eq!(peek_expiry(false, false, false, false), PeekExpiry::Ignore);
@@ -129,15 +129,14 @@ fn a_peek_under_the_pointer_holds_and_one_away_ends() {
 
 #[test]
 fn a_held_peek_gets_its_grace_when_the_pointer_leaves() {
-    // Se sostenía y el puntero se fue: quedan PEEK_LEAVE_S antes de
-    // caducar (D78).
+    // Đang được giữ và con trỏ rời đi: còn PEEK_LEAVE_S trước khi hết hạn (D78).
     assert_eq!(peek_expiry(true, false, false, true), PeekExpiry::Grace);
 }
 
 #[test]
 fn a_mouse_move_resent_at_the_same_spot_is_not_a_move() {
-    // Al terminar un aviso, Windows reenvía un WM_MOUSEMOVE donde ya
-    // estaba el puntero: no es un movimiento y no abre el notch (D78).
+    // Khi một thông báo kết thúc, Windows gửi lại một WM_MOUSEMOVE tại nơi
+    // con trỏ vốn đang đứng: không phải di chuyển và không mở notch (D78).
     let at = Point::new(404.0, 25.0);
     assert!(!is_real_move(at, Some(at)));
     assert!(is_real_move(Point::new(396.0, 15.0), Some(at)));
@@ -146,11 +145,11 @@ fn a_mouse_move_resent_at_the_same_spot_is_not_a_move() {
 
 #[test]
 fn a_pointer_over_what_a_closing_peek_leaves_does_not_enter() {
-    // Cerrado, sin aviso y fuera de la forma final del notch: es lo que
-    // queda de un aviso que se encoge (D78).
+    // Đóng, không thông báo và nằm ngoài hình dáng cuối của notch: đây là
+    // phần dư của một thông báo đang thu nhỏ (D78).
     assert!(!counts_as_entering(false, false, 10.0, false));
     assert!(counts_as_entering(false, false, 10.0, true));
-    // Volver en menos de REOPEN_S a un notch que se cierra sí cuenta.
+    // Quay lại trong chưa tới REOPEN_S lúc notch đang đóng thì vẫn tính.
     assert!(counts_as_entering(false, false, 0.1, false));
     assert!(counts_as_entering(false, true, 10.0, false));
     assert!(counts_as_entering(true, false, 10.0, false));
@@ -185,7 +184,7 @@ fn hud_shows_while_closed() {
 
 #[test]
 fn a_held_volume_key_is_one_hud() {
-    // Cada evento de una tecla mantenida llega con el HUD a la vista.
+    // Mỗi sự kiện của một phím được giữ đều tới khi HUD đang hiển thị.
     let showing = Showing::Hud(HudTag::Volume);
     for _ in 0..30 {
         assert_eq!(arrive(false, showing, Incoming::Hud(HudTag::Volume)), Verdict::Restart);
@@ -194,8 +193,8 @@ fn a_held_volume_key_is_one_hud() {
 
 #[test]
 fn a_hud_counts_as_closed_for_the_pointer() {
-    // Con un HUD y sin aviso, el puntero entra en el notch como en el
-    // cerrado: sobre la forma final sí, fuera de ella no (D92).
+    // Khi có HUD và không có thông báo, con trỏ đi vào notch giống như lúc
+    // đóng: nằm trên hình dáng cuối thì tính, ngoài thì không (D92).
     assert!(counts_as_entering(false, false, 10.0, true));
     assert!(!counts_as_entering(false, false, 10.0, false));
 }
@@ -203,7 +202,7 @@ fn a_hud_counts_as_closed_for_the_pointer() {
 #[test]
 fn fullscreen_blocks_like_an_open_notch() {
     assert!(blocked_by(true, false) && blocked_by(false, true) && !blocked_by(false, false));
-    // A pantalla completa, un recordatorio espera y lo demás se pierde (D93).
+    // Khi toàn màn hình, lời nhắc phải chờ và mọi thứ khác bị bỏ qua (D93).
     let blocked = blocked_by(false, true);
     assert_eq!(arrive(blocked, Showing::Nothing, Incoming::Reminder), Verdict::Wait);
     assert_eq!(arrive(blocked, Showing::Nothing, Incoming::System), Verdict::Drop);
@@ -235,26 +234,29 @@ fn network_news_becomes_the_right_peek() {
 #[test]
 fn only_connected_audio_is_news() {
     assert!(headphones_news(true, true, false));
-    assert!(!headphones_news(false, true, false), "desconectarse no avisa");
-    assert!(!headphones_news(true, false, false), "un ratón o un teclado no avisan");
-    assert!(!headphones_news(true, true, true), "en la calma tras suspensión no avisa");
+    assert!(!headphones_news(false, true, false), "ngắt kết nối không thông báo");
+    assert!(!headphones_news(true, false, false), "chuột hoặc bàn phím không thông báo");
+    assert!(
+        !headphones_news(true, true, true),
+        "trong khoảng lặng sau khi thức dậy từ sleep không thông báo"
+    );
 }
 
 #[test]
 fn brightness_is_quiet_after_charger_or_resume() {
-    assert!(!brightness_news(104.9, Some(100.0), None), "a 4,9 s del cargador");
+    assert!(!brightness_news(104.9, Some(100.0), None), "cách lúc đổi sạc 4,9 s");
     assert!(brightness_news(105.0, Some(100.0), None));
-    assert!(!brightness_news(102.0, None, Some(100.0)), "a 2 s de volver de suspensión");
+    assert!(!brightness_news(102.0, None, Some(100.0)), "sau khi thức dậy từ sleep 2 s");
     assert!(brightness_news(50.0, None, None));
 }
 
 #[test]
 fn caps_and_language_become_huds() {
-    // El primer valor de una fuente se guarda sin avisar; los demás sí.
+    // Giá trị đầu tiên từ một nguồn được lưu mà không báo; các giá trị sau mới báo.
     let mut caps = None;
     assert!(!changed_after_first(&mut caps, false));
     assert!(changed_after_first(&mut caps, true));
-    assert!(changed_after_first(&mut caps, true), "Bloq Mayús pulsado avisa aunque ya estuviera");
+    assert!(changed_after_first(&mut caps, true), "nhấn Caps Lock vẫn thông báo dù đang bật");
     let mut lang = None;
     assert!(!changed_after_first(&mut lang, ("SPA".to_string(), "Spanish".to_string())));
     assert!(changed_after_first(&mut lang, ("ENG".to_string(), "US".to_string())));
@@ -262,8 +264,8 @@ fn caps_and_language_become_huds() {
 
 #[test]
 fn fullscreen_is_looked_at_again_three_times() {
-    // El estado del shell (`SHQueryUserNotificationState`) cambia sin
-    // avisar: se vuelve a mirar a 1, 3 y 6 s de esconderse, y nada más.
+    // Trạng thái của shell (`SHQueryUserNotificationState`) thay đổi không báo
+    // trước: kiểm tra lại ở các mốc 1, 3 và 6 s sau khi ẩn, rồi dừng.
     assert_eq!(fullscreen_recheck_ms(0), Some(1000));
     assert_eq!(fullscreen_recheck_ms(1), Some(2000));
     assert_eq!(fullscreen_recheck_ms(2), Some(3000));
@@ -272,10 +274,10 @@ fn fullscreen_is_looked_at_again_three_times() {
 
 #[test]
 fn nothing_ambient_draws_while_hidden_by_a_fullscreen() {
-    // El ecualizador pide frames ambientales; escondido no se dibujan.
+    // Bộ cân bằng âm thanh yêu cầu khung hình nền; khi ẩn thì không vẽ.
     assert!(clock_active(false, true, false));
     assert!(!clock_active(false, true, true));
-    assert!(clock_active(true, false, true), "una animación de verdad termina");
+    assert!(clock_active(true, false, true), "một hoạt ảnh thật vẫn chạy cho tới hết");
     assert!(!clock_active(false, false, false));
 }
 
@@ -316,17 +318,17 @@ fn a_peek_in_rest_returns_to_rest() {
 #[test]
 fn the_pomodoro_starts_at_launch_only_if_asked_and_its_page_is_on() {
     let mut s = Settings::default();
-    assert!(!launch_starts_pomodoro(&s), "de serie, no");
+    assert!(!launch_starts_pomodoro(&s), "mặc định là không");
     s.pomodoro.start_on_launch = true;
     assert!(launch_starts_pomodoro(&s));
     s.pages.pomodoro = false;
-    assert!(!launch_starts_pomodoro(&s), "sin la página no hay Pomodoro");
+    assert!(!launch_starts_pomodoro(&s), "không có trang thì không có Pomodoro");
 }
 
 #[test]
 fn the_mascot_blinks_at_thirty_fps() {
-    // Un parpadeo de 150 ms a 8 fps (el ritmo del ecualizador) no se ve;
-    // a 30 son 4-5 frames, y por software cuesta la mitad que a 60 (O47).
+    // Một cái chớp mắt 150 ms ở 8 fps (nhịp bộ cân bằng) không thấy rõ;
+    // ở 30 fps được 4-5 khung hình, và vẽ bằng phần mềm chỉ tốn một nửa so với 60 (O47).
     assert_eq!(ambient_fps(false, true, 60.0), MASCOT_FPS);
     assert_eq!(ambient_fps(false, true, 144.0), MASCOT_FPS);
     assert_eq!(ambient_fps(false, true, 24.0), 24.0);
@@ -336,11 +338,11 @@ fn the_mascot_blinks_at_thirty_fps() {
 
 #[test]
 fn input_during_rest_is_noticed_even_without_raw_input() {
-    // 30 s de reposo y la última entrada hace 5 s: hubo entrada que Raw
-    // Input no trajo (una ventana elevada delante).
+    // Nghỉ 30 s và lần thao tác cuối cách đây 5 s: có thao tác mà Raw Input
+    // không mang tới được (một cửa sổ quyền cao hơn nằm phía trước).
     assert!(missed_input(5.0, 30.0));
-    assert!(!missed_input(30.5, 30.0), "sin entrada desde que empezó");
-    assert!(!missed_input(29.5, 30.0), "medio segundo de margen");
+    assert!(!missed_input(30.5, 30.0), "không có thao tác nào từ lúc bắt đầu");
+    assert!(!missed_input(29.5, 30.0), "biên độ nửa giây");
 }
 
 #[test]
@@ -362,8 +364,8 @@ fn system_peeks_last_two_and_a_half_seconds() {
     assert_eq!(peek_secs(&PeekKind::Water), 20.0);
     assert_eq!(peek_secs(&PeekKind::Task(1)), 20.0);
     assert!(is_reminder(&PeekKind::Water) && is_reminder(&PeekKind::Task(1)));
-    // La pregunta de arranque (D148) espera como un recordatorio y no
-    // se apaga con ningún ajuste: solo se contesta.
+    // Câu hỏi tự khởi chạy (D148) chờ như một lời nhắc và không tắt được bằng
+    // bất kỳ cài đặt nào: chỉ cần trả lời nó.
     assert!(is_reminder(&PeekKind::AskAutostart));
     assert_eq!(peek_secs(&PeekKind::AskAutostart), 20.0);
     assert!(system_peek_allowed(&PeekKind::AskAutostart, &Settings::default()));
@@ -405,9 +407,9 @@ fn the_wheel_changes_page_from_the_lyrics_too() {
 fn system_news_on_the_closed_notch_do_not_wake_the_gpu() {
     assert!(
         !gpu_wanted_for_motion(false, false, false),
-        "un HUD o un aviso con el notch cerrado"
+        "HUD hoặc thông báo khi notch đang đóng"
     );
-    assert!(gpu_wanted_for_motion(false, true, false), "el puntero encima la precalienta");
+    assert!(gpu_wanted_for_motion(false, true, false), "con trỏ di lên trên sẽ khởi động trước");
     assert!(gpu_wanted_for_motion(true, false, false));
     assert!(gpu_wanted_for_motion(false, false, true));
 }
@@ -429,17 +431,17 @@ fn lyrics_mode_widens_only_with_music() {
 #[test]
 fn glass_capture_tests_need_both_switches() {
     assert!(glass_capture_test(Some("1"), Some("1")));
-    assert!(!glass_capture_test(None, Some("1")), "sin NOTCHNEIK_SIMULATE no se lee");
+    assert!(!glass_capture_test(None, Some("1")), "không có NOTCHNEIK_SIMULATE thì không đọc");
     assert!(!glass_capture_test(Some("1"), None));
     assert!(!glass_capture_test(Some("1"), Some("0")));
 }
 
 #[test]
 fn waking_over_frozen_light_glass_keeps_dark_ink() {
-    // Al despertar, hasta que llega el primer cristal vivo se sigue viendo
-    // el congelado (claro): la tinta sigue oscura.
+    // Khi thức dậy, cho tới khi có lớp kính sống đầu tiên thì vẫn thấy kính
+    // đóng băng (nền sáng): mực vẫn giữ tối.
     assert!(ink_is_dark(true, false, true));
-    // Sin cristal ni congelado a la vista: el ahumado, con tinta blanca.
+    // Không có kính sống lẫn kính đóng băng: dùng nền khói với mực trắng.
     assert!(!ink_is_dark(true, false, false));
     assert!(ink_is_dark(true, true, false));
     assert!(!ink_is_dark(false, true, true));
@@ -450,27 +452,27 @@ fn glass_live_respects_freeze_pref() {
     use notchneik_core::glass_prefs::GlassPrefs;
     let m = Mascot::new(0.0, 7, 60.0);
     let mut p = GlassPrefs::defaults(notchneik_core::settings::Style::Liquid);
-    assert!(glass_frozen(&p, Some(&m), 120.0), "dormida: congelado, como siempre");
-    assert!(!glass_frozen(&p, Some(&m), 5.0), "despierta: vivo");
+    assert!(glass_frozen(&p, Some(&m), 120.0), "đang ngủ: đóng băng như bình thường");
+    assert!(!glass_frozen(&p, Some(&m), 5.0), "đang thức: sống động");
     p.freeze_in_rest = false;
-    assert!(!glass_frozen(&p, Some(&m), 120.0), "sin congelar: vivo aunque duerma");
+    assert!(!glass_frozen(&p, Some(&m), 120.0), "tắt đóng băng: vẫn sống dù đang ngủ");
 }
 
 #[test]
 fn gpu_idle_timer_arms_only_when_closed_and_parked() {
     assert!(gpu_idle_due(&Mode::Closed, true, false));
-    // Con la mascota dormida el cristal no retiene la GPU (O23).
+    // Khi linh vật ngủ thì kính không giữ GPU (O23).
     let m = Mascot::new(0.0, 7, 60.0);
-    assert!(!deep_rest(Some(&m), 5.0), "despierta, parpadea");
-    assert!(deep_rest(Some(&m), 120.0), "dormida y quieta");
+    assert!(!deep_rest(Some(&m), 5.0), "đang thức, chớp mắt");
+    assert!(deep_rest(Some(&m), 120.0), "đang ngủ và đứng yên");
     let mut greeting = m.clone();
     greeting.greet(120.0);
-    assert!(!deep_rest(Some(&greeting), 120.1), "saludando vuelve el cristal vivo");
+    assert!(!deep_rest(Some(&greeting), 120.1), "khi chào, kính trở lại sống động");
     assert!(!deep_rest(None, 120.0));
     assert!(gpu_idle_due(&Mode::Rest, true, false));
     assert!(!gpu_idle_due(&Mode::Open(PageKind::Music), true, false));
     assert!(!gpu_idle_due(&Mode::Closed, false, false));
-    // Con el cristal en marcha la GPU se queda (D113).
+    // Khi kính đang chạy thì giữ GPU (D113).
     assert!(!gpu_idle_due(&Mode::Closed, true, true));
 }
 
@@ -601,10 +603,7 @@ fn apply_settings_dismisses_what_was_turned_off() {
         },
         &s
     ));
-    assert!(
-        system_peek_allowed(&PeekKind::Water, &s),
-        "los recordatorios no son avisos del sistema"
-    );
+    assert!(system_peek_allowed(&PeekKind::Water, &s), "lời nhắc không phải thông báo hệ thống");
     let old = Settings::default();
     let mut new = Settings::default();
     new.pages.water = false;
@@ -638,7 +637,7 @@ fn turned_off_reminders_go_away() {
 fn quick_presses_on_the_skip_buttons_all_count() {
     use crate::ui::wid;
     assert!(press_clicks(false, wid("music.next")));
-    assert!(!press_clicks(true, wid("music.next")), "un doble clic es uno");
+    assert!(!press_clicks(true, wid("music.next")), "nhấp đúp chỉ tính một lần");
     assert!(press_clicks(true, wid("music.back")) && press_clicks(true, wid("music.forward")));
 }
 
@@ -652,7 +651,7 @@ fn music_off_forgets_the_session() {
     new.equalizer = true;
     assert!(
         !settings_effects(&old, &new, PageKind::Pomodoro).media_off,
-        "el ecualizador sigue necesitando los medios"
+        "bộ cân bằng âm thanh vẫn cần media"
     );
 }
 
@@ -667,8 +666,14 @@ fn shelf_off_takes_no_drops() {
 fn the_window_shows_the_real_autostart() {
     let s = Settings::default();
     assert!(s.autostart);
-    assert!(!shown_settings(&s, Some(false)).autostart, "Windows (o el antivirus) no lo dejó");
-    assert!(shown_settings(&s, None).autostart, "hasta leer la clave, lo de los ajustes");
+    assert!(
+        !shown_settings(&s, Some(false)).autostart,
+        "Windows (hoặc phần mềm diệt virus) không cho phép"
+    );
+    assert!(
+        shown_settings(&s, None).autostart,
+        "cho đến khi đọc khóa, giữ giá trị trong cài đặt"
+    );
 }
 
 #[test]

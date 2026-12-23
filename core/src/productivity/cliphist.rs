@@ -1,38 +1,38 @@
-//! El historial del portapapeles (spec
+//! Lịch sử bảng nhớ tạm (spec
 //! `superpowers/specs/2026-12-21-rustyfiles-portapapeles-design.md`, 3; D142).
 //!
-//! Solo texto. Las entradas fijadas no salen al llenarse la lista ni al
-//! vaciarla. Vive en memoria; con "Guardar el historial" se escribe en
-//! `clipboard.json`, aparte de `data.json`.
+//! Chỉ lưu văn bản. Các mục đã ghim không bị đẩy ra khi danh sách đầy
+//! hoặc khi xóa trống. Lưu trên bộ nhớ; với tùy chọn lưu lịch sử sẽ ghi vào
+//! `clipboard.json`, tách biệt với `data.json`.
 
 use serde::{Deserialize, Serialize};
 
-/// Como mucho tantas entradas sin fijar.
+/// Số lượng tối đa các mục chưa ghim.
 pub const MAX_ITEMS: usize = 50;
-/// Como mucho tantas fijadas.
+/// Số lượng tối đa các mục đã ghim.
 pub const MAX_PINNED: usize = 20;
-/// Como mucho tantos caracteres por entrada (lo que pase se corta).
+/// Số ký tự tối đa mỗi mục (phần vượt quá sẽ bị cắt).
 pub const MAX_CHARS: usize = 16_000;
-/// Como mucho tantos caracteres en la línea que se ve.
+/// Số ký tự tối đa trên dòng hiển thị.
 pub const LINE_CHARS: usize = 120;
-/// La versión de `clipboard.json`.
+/// Phiên bản của `clipboard.json`.
 pub const VERSION: u32 = 1;
 
-/// Una entrada.
+/// Một mục.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     pub id: u64,
     pub text: String,
-    /// Cuándo se copió por última vez (segundos Unix).
+    /// Thời điểm được sao chép lần cuối (giây Unix).
     pub at: i64,
     #[serde(default)]
     pub pinned: bool,
-    /// La línea que se ve (`line_of(text)`); no se guarda.
+    /// Dòng hiển thị (`line_of(text)`); không được lưu.
     #[serde(skip)]
     pub line: String,
 }
 
-/// El historial: la entrada más nueva primero.
+/// Lịch sử: mục mới nhất đứng đầu.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClipHistory {
     #[serde(default)]
@@ -53,8 +53,8 @@ impl Default for ClipHistory {
     }
 }
 
-/// El texto de una entrada en una línea: los espacios y saltos seguidos se
-/// juntan en uno, sin los de los bordes, y cortada con "…".
+/// Văn bản của một mục trên một dòng: các khoảng trắng và xuống dòng liên tiếp
+/// được gộp thành một dấu cách, bỏ hai đầu, và cắt bằng "…".
 pub fn line_of(text: &str) -> String {
     let mut out = String::new();
     let mut n = 0usize;
@@ -79,8 +79,8 @@ pub fn line_of(text: &str) -> String {
     out
 }
 
-/// Lo que se guarda de un texto copiado: cortado a `MAX_CHARS` caracteres, o
-/// `None` si está vacío o solo son espacios.
+/// Phần được giữ lại của văn bản đã sao chép: cắt còn `MAX_CHARS` ký tự,
+/// hoặc `None` nếu trống hay chỉ toàn khoảng trắng.
 pub fn keepable(text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return None;
@@ -92,8 +92,8 @@ pub fn keepable(text: &str) -> Option<String> {
 }
 
 impl ClipHistory {
-    /// Apunta un texto copiado en `now`. Uno que ya está sube arriba (con su
-    /// chincheta). Devuelve su id, o `None` si no se guarda (vacío).
+    /// Ghi lại văn bản được sao chép tại `now`. Mục đã có sẽ lên đầu (giữ nguyên
+    /// trạng thái ghim). Trả về id của nó, hoặc `None` nếu không lưu (trống).
     pub fn add(&mut self, text: &str, now: i64) -> Option<u64> {
         let text = keepable(text)?;
         if let Some(pos) = self.items.iter().position(|c| c.text == text) {
@@ -120,8 +120,8 @@ impl ClipHistory {
         Some(id)
     }
 
-    /// Acota las no fijadas a `MAX_ITEMS` y las fijadas a `MAX_PINNED` (las
-    /// de más, las más viejas, se sueltan).
+    /// Giới hạn các mục chưa ghim ở mức `MAX_ITEMS` và các mục đã ghim ở mức `MAX_PINNED`
+    /// (phần dư là các mục cũ nhất sẽ bị bỏ ghim).
     fn trim(&mut self) {
         let mut pinned = 0;
         for c in self.items.iter_mut() {
@@ -146,8 +146,8 @@ impl ClipHistory {
         self.items.iter().find(|c| c.id == id)
     }
 
-    /// Fija o suelta una entrada. `false` si no está o si ya hay
-    /// `MAX_PINNED` fijadas.
+    /// Ghim hoặc bỏ ghim một mục. `false` nếu không tìm thấy hoặc đã đủ
+    /// `MAX_PINNED` mục được ghim.
     pub fn set_pinned(&mut self, id: u64, pinned: bool) -> bool {
         let full = self.pinned_count() >= MAX_PINNED;
         match self.items.iter_mut().find(|c| c.id == id) {
@@ -165,7 +165,7 @@ impl ClipHistory {
         self.items.retain(|c| c.id != id);
     }
 
-    /// Quita las no fijadas.
+    /// Xóa các mục chưa ghim.
     pub fn clear_unpinned(&mut self) {
         self.items.retain(|c| c.pinned);
     }
@@ -174,8 +174,8 @@ impl ClipHistory {
         self.items.iter().filter(|c| c.pinned).count()
     }
 
-    /// Las entradas en el orden de la página: las fijadas arriba, después el
-    /// resto; dentro de cada grupo, la más nueva primero. Sin reservar.
+    /// Các mục theo thứ tự hiển thị trên trang: các mục đã ghim ở trên, sau đó
+    /// là phần còn lại; trong mỗi nhóm, mới nhất đứng trước. Không cấp phát mới.
     pub fn ordered(&self) -> impl Iterator<Item = &Clip> {
         self.items
             .iter()
@@ -183,8 +183,8 @@ impl ClipHistory {
             .chain(self.items.iter().filter(|c| !c.pinned))
     }
 
-    /// Repara lo leído de disco: quita vacías y repetidas, corta textos,
-    /// acota cuántas hay, rehace las líneas y los ids repetidos o a 0.
+    /// Sửa dữ liệu đọc từ đĩa: bỏ mục trống và trùng, cắt bớt văn bản,
+    /// giới hạn số lượng, tạo lại các dòng hiển thị và cấp lại id trùng hoặc bằng 0.
     pub fn sanitize(&mut self) {
         let mut seen = std::collections::HashSet::new();
         let mut ids = std::collections::HashSet::new();
@@ -212,9 +212,9 @@ impl ClipHistory {
     }
 }
 
-/// Cuánto hace que se copió, para la columna de la derecha: "ahora", "5 min",
-/// "2 h", "ayer", "3 d" ("now" y "yesterday" en inglés; "vừa xong", "5 phút",
-/// "2 giờ", "hôm qua", "3 ngày" en vietnamita).
+/// Khoảng thời gian từ lúc sao chép cho cột bên phải: "ahora", "5 min",
+/// "2 h", "ayer", "3 d" ("now" và "yesterday" trong tiếng Anh; "vừa xong", "5 phút",
+/// "2 giờ", "hôm qua", "3 ngày" trong tiếng Việt).
 pub fn age_label(now: i64, at: i64) -> String {
     let secs = (now - at).max(0);
     match secs {
@@ -246,7 +246,7 @@ mod tests {
         let l = line_of(&long);
         assert_eq!(l.chars().count(), LINE_CHARS);
         assert!(l.ends_with('…'));
-        assert_eq!(line_of(&"é".repeat(LINE_CHARS)), "é".repeat(LINE_CHARS), "justo cabe: sin cortar");
+        assert_eq!(line_of(&"é".repeat(LINE_CHARS)), "é".repeat(LINE_CHARS), "vừa khít: không cắt");
     }
 
     #[test]
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(keepable(""), None);
         assert_eq!(keepable(" \r\n\t "), None);
         assert_eq!(keepable("x").as_deref(), Some("x"));
-        assert_eq!(keepable(" x ").as_deref(), Some(" x "), "se guarda tal cual se copió");
+        assert_eq!(keepable(" x ").as_deref(), Some(" x "), "được lưu nguyên văn như khi sao chép");
         let big = "ñ".repeat(MAX_CHARS + 5);
         assert_eq!(keepable(&big).unwrap().chars().count(), MAX_CHARS);
     }
@@ -267,7 +267,7 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(h.items[0].text, "dos");
         assert_eq!(h.items[0].line, "dos");
-        assert_eq!(h.add("uno", 30), Some(a), "el repetido conserva su id");
+        assert_eq!(h.add("uno", 30), Some(a), "mục trùng vẫn giữ nguyên id");
         assert_eq!(h.items.len(), 2);
         assert_eq!(h.items[0].text, "uno");
         assert_eq!(h.items[0].at, 30);
@@ -284,8 +284,8 @@ mod tests {
         for i in 0..MAX_ITEMS {
             h.add(&format!("t{i}"), 2 + i as i64);
         }
-        assert!(h.get(first).is_some(), "la fijada se queda");
-        assert!(h.get(second).is_none(), "la más vieja sin fijar sale");
+        assert!(h.get(first).is_some(), "mục đã ghim được giữ lại");
+        assert!(h.get(second).is_none(), "mục chưa ghim cũ nhất bị đẩy ra");
         assert_eq!(h.items.iter().filter(|c| !c.pinned).count(), MAX_ITEMS);
     }
 
@@ -306,10 +306,10 @@ mod tests {
         for id in &ids[..MAX_PINNED] {
             assert!(h.set_pinned(*id, true));
         }
-        assert!(!h.set_pinned(ids[MAX_PINNED], true), "ya hay MAX_PINNED");
+        assert!(!h.set_pinned(ids[MAX_PINNED], true), "đã đạt giới hạn MAX_PINNED");
         assert!(h.set_pinned(ids[0], false));
         assert!(h.set_pinned(ids[MAX_PINNED], true));
-        assert!(!h.set_pinned(999, true), "una que no está");
+        assert!(!h.set_pinned(999, true), "mục không tồn tại");
     }
 
     #[test]
@@ -346,9 +346,9 @@ mod tests {
         let mut h: ClipHistory = serde_json::from_str(json).unwrap();
         h.sanitize();
         let texts: Vec<&str> = h.items.iter().map(|c| c.text.as_str()).collect();
-        assert_eq!(texts, ["hola\nmundo", "otra"], "sin vacías ni repetidas");
+        assert_eq!(texts, ["hola\nmundo", "otra"], "không có mục trống hay trùng");
         assert_eq!(h.items[0].line, "hola mundo");
-        assert_ne!(h.items[0].id, h.items[1].id, "ids sin repetir");
+        assert_ne!(h.items[0].id, h.items[1].id, "id không được trùng");
         assert!(h.items.iter().all(|c| c.id != 0 && c.id < h.next_id));
         let id = h.add("nueva", 9).unwrap();
         assert_eq!(h.items.iter().filter(|c| c.id == id).count(), 1);
@@ -379,7 +379,7 @@ mod tests {
         assert_eq!(age_label(10_000, 10_000 - 2 * 3600), "2 h");
         assert_eq!(age_label(200_000, 200_000 - 30 * 3600), "ayer");
         assert_eq!(age_label(1_000_000, 1_000_000 - 3 * 86_400), "3 d");
-        assert_eq!(age_label(0, 100), "ahora", "un reloj que fue hacia atrás");
+        assert_eq!(age_label(0, 100), "ahora", "đồng hồ bị chạy ngược");
     }
 
     #[test]

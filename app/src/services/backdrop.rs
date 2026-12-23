@@ -1,25 +1,25 @@
-//! Lo que ve el cristal de la pantalla (D113): una copia del trozo bajo la
-//! ventana del notch, para que el cristal la doble, la esmerile y la tiña.
+//! Phần nền phía sau kính màn hình (D113): bản sao vùng bên dưới
+//! cửa sổ notch, để lớp kính bẻ cong, làm mờ và nhuộm màu.
 //!
-//! Solo corre con el Esmerilado o el Líquido elegidos y el notch a la vista.
-//! Un hilo propio tiene un dispositivo Direct3D en el adaptador del monitor
-//! del notch y duplica esa salida (DXGI Desktop Duplication). La ventana del
-//! notch queda fuera de las capturas (`window::exclude_from_capture`), así
-//! que la copia enseña lo que hay debajo, nunca el notch. Windows solo
-//! entrega un fotograma cuando el escritorio cambió; el hilo copia el
-//! rectángulo de la ventana y, si esos píxeles de verdad difieren de la
-//! última copia, la guarda y despierta al hilo de la UI.
+//! Chỉ chạy khi chọn Kính mờ (Frosted) hoặc Kính lỏng (Liquid) và notch đang hiện.
+//! Một thread riêng giữ thiết bị Direct3D trên adapter của màn hình
+//! chứa notch và nhân bản đầu ra đó (DXGI Desktop Duplication). Cửa sổ
+//! notch được loại khỏi vùng chụp (`window::exclude_from_capture`), nên
+//! bản sao chỉ thấy nội dung bên dưới, không bao giờ thấy notch. Windows chỉ
+//! giao khung hình khi desktop thay đổi; thread sao chép vùng hình chữ nhật
+//! của cửa sổ và, nếu các pixel thực sự khác bản sao gần nhất, thì lưu lại
+//! và đánh thức UI thread.
 //!
-//! La copia vive en memoria y se sobrescribe cada vez: nunca se guarda, se
-//! anota en el log ni se envía. Las interrupciones (el escritorio seguro de
-//! un aviso de UAC, un cambio de modo o una reconexión de la pantalla, un
-//! reinicio de la GPU) se esperan. Solo lo que no va a cambiar hace rendirse
-//! del todo, y el notch pasa al ahumado: una pantalla girada, o una que este
-//! PC no deja copiar (Escritorio remoto, o ningún adaptador que la enseñe la
-//! puede copiar). Una pantalla en HDR se copia en medios flotantes y se pasa
-//! aquí a sRGB de 8 bits (`notchneik_core::hdr`); a cualquier otra se le piden
-//! 8 bits, a los que Windows convierte aunque su gestión del color componga
-//! el escritorio en 16. El log dice por qué.
+//! Bản sao chỉ nằm trong bộ nhớ và bị ghi đè mỗi lần: không bao giờ lưu ra đĩa,
+//! ghi vào log hay gửi đi đâu. Các gián đoạn (màn hình bảo mật của
+//! thông báo UAC, đổi chế độ hoặc cắm lại màn hình, reset GPU) đều được
+//! chờ phục hồi. Chỉ những lỗi không thể tự hết mới khiến bỏ cuộc hẳn
+//! và notch chuyển sang kính khói (Smoke): màn hình bị xoay, hoặc màn hình
+//! mà máy này không cho phép sao chép (Remote Desktop, hoặc không adapter nào
+//! hiển thị nó có thể sao chép được). Màn hình HDR được sao chép ở dạng half-float
+//! và chuyển tại đây sang sRGB 8-bit (`notchneik_core::hdr`); mọi màn hình khác
+//! đều yêu cầu 8-bit, Windows tự chuyển đổi dù trình quản lý màu ghép
+//! desktop ở 16-bit. Log sẽ ghi rõ lý do.
 
 use crate::events::{AppEvent, EventSink};
 use notchneik_core::hdr::{white_from_level, HalfToSrgb, DEFAULT_WHITE};
@@ -36,9 +36,8 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::HMONITOR;
 
-/// Una copia del rectángulo de la ventana: BGRA, de arriba abajo, `w * 4`
-/// bytes por fila, hecha con la esquina de la ventana en (`left`, `top`)
-/// píxeles de pantalla.
+/// Bản sao vùng hình chữ nhật của cửa sổ: BGRA, từ trên xuống dưới, `w * 4`
+/// byte mỗi hàng, chụp khi góc cửa sổ ở tọa độ (`left`, `top`) pixel màn hình.
 pub struct Frame {
     pub w: i32,
     pub h: i32,
@@ -52,27 +51,27 @@ pub struct Frame {
 pub enum Status {
     Starting,
     Running,
-    /// Se rindió del todo (el notch pinta el ahumado); por qué, para el log.
+    /// Đã bỏ cuộc hẳn (notch chuyển sang vẽ kính khói); lý do để ghi log.
     Failed(String),
 }
 
 struct Shared {
-    /// El rectángulo de la ventana del notch en píxeles de pantalla.
+    /// Hình chữ nhật của cửa sổ notch theo tọa độ pixel màn hình.
     rect: Mutex<RECT>,
-    /// Sube cuando el rectángulo se mueve: el hilo empieza una duplicación
-    /// nueva, que entrega la pantalla entera de una vez.
+    /// Tăng khi hình chữ nhật di chuyển: thread bắt đầu một phiên duplication mới,
+    /// phiên mới sẽ giao toàn bộ màn hình một lần.
     rect_gen: AtomicU64,
     latest: Mutex<Option<Arc<Frame>>>,
     generation: AtomicU64,
     status: Mutex<Status>,
     stop: AtomicBool,
-    /// Lo mínimo entre dos esperas de un fotograma, en ms (O2): el notch
-    /// cerrado no necesita más de 20 copias por segundo de lo de detrás, y así
-    /// el puntero y lo que cambia en el resto del monitor no despiertan al
-    /// hilo cientos de veces por segundo.
+    /// Khoảng nghỉ tối thiểu giữa hai lần chờ khung hình, tính bằng ms (O2): notch
+    /// khi đóng không cần hơn 20 bản sao mỗi giây của phần nền phía sau, nhờ đó
+    /// con trỏ chuột và thay đổi ở phần còn lại của màn hình không đánh thức
+    /// thread hàng trăm lần mỗi giây.
     pace_ms: AtomicU32,
-    /// La frecuencia del monitor copiado (Hz; 0 mientras no se sabe), para la
-    /// fluidez Máxima (D134).
+    /// Tần số quét của màn hình đang sao chép (Hz; 0 khi chưa biết), dùng cho
+    /// độ mượt Tối đa (D134).
     refresh_hz: AtomicU32,
 }
 
@@ -83,7 +82,7 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// Empieza a copiar `rect` (píxeles de pantalla) en `monitor`.
+    /// Bắt đầu sao chép `rect` (pixel màn hình) trên `monitor`.
     pub fn start(sink: EventSink, monitor: isize, rect: RECT) -> Self {
         let shared = Arc::new(Shared {
             rect: Mutex::new(rect),
@@ -120,18 +119,18 @@ impl Backdrop {
         Self { shared, thread, taken: 0 }
     }
 
-    /// El ritmo máximo de la copia, en ms entre dos esperas (O2, D134;
+    /// Nhịp tối đa của việc sao chép, tính bằng ms giữa hai lần chờ (O2, D134;
     /// `notchneik_core::glass_prefs::pace_ms`).
     pub fn set_pace(&self, ms: u32) {
         self.shared.pace_ms.store(ms, Ordering::Relaxed);
     }
 
-    /// La frecuencia del monitor copiado (0 mientras no se sabe).
+    /// Tần số quét của màn hình đang sao chép (0 khi chưa biết).
     pub fn refresh_hz(&self) -> u32 {
         self.shared.refresh_hz.load(Ordering::Relaxed)
     }
 
-    /// La ventana del notch se movió o cambió de tamaño.
+    /// Cửa sổ notch đã di chuyển hoặc đổi kích thước.
     pub fn set_rect(&self, rect: RECT) {
         let mut r = self.shared.rect.lock().unwrap_or_else(|p| p.into_inner());
         if *r != rect {
@@ -144,7 +143,7 @@ impl Backdrop {
         self.shared.status.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// La copia más nueva, una vez cada una.
+    /// Bản sao mới nhất, mỗi bản chỉ lấy một lần.
     pub fn take_new(&mut self) -> Option<Arc<Frame>> {
         if self.shared.generation.load(Ordering::Acquire) == self.taken {
             return None;
@@ -158,15 +157,15 @@ impl Backdrop {
 impl Drop for Backdrop {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        // O27: no se espera al hilo en el de la UI (hasta 250 ms al cambiar
-        // de estilo, A19). Despierta al menos cada 250 ms, ve `stop` y termina
-        // solo; lo que comparte vive en el `Arc`.
+        // O27: không chờ thread trên UI thread (tối đa 250 ms khi đổi
+        // kiểu kính, A19). Thread thức dậy ít nhất mỗi 250 ms, thấy `stop` và tự
+        // kết thúc; dữ liệu dùng chung nằm trong `Arc`.
         drop(self.thread.take());
     }
 }
 
-/// Cada salida que enseña `monitor`, con su adaptador. Los portátiles con dos
-/// GPU pueden listar la pantalla en las dos; solo la que la mueve la copia.
+/// Mỗi đầu ra hiển thị `monitor`, kèm adapter của nó. Laptop có hai
+/// GPU có thể liệt kê màn hình trên cả hai; chỉ GPU điều khiển màn hình mới sao chép được.
 unsafe fn find_outputs(monitor: isize) -> std::result::Result<Vec<(IDXGIAdapter1, IDXGIOutput, DXGI_OUTPUT_DESC)>, String> {
     let factory: IDXGIFactory1 = CreateDXGIFactory1().map_err(|e| format!("no DXGI factory: {e}"))?;
     let mut found = Vec::new();
@@ -218,7 +217,7 @@ unsafe fn device_on(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11Devi
     }
 }
 
-/// La pantalla está en HDR (Windows le manda HDR10).
+/// Màn hình đang ở chế độ HDR (Windows gửi tín hiệu HDR10).
 unsafe fn is_hdr(output: &IDXGIOutput) -> bool {
     output
         .cast::<IDXGIOutput6>()
@@ -227,9 +226,9 @@ unsafe fn is_hdr(output: &IDXGIOutput) -> bool {
         .is_some_and(|d| d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
 }
 
-/// El brillo del contenido SDR de Windows en la pantalla `gdi`
-/// ("\\.\DISPLAY1"), en unidades scRGB (1,0 = 80 nits): dónde queda el blanco
-/// de las ventanas en un escritorio HDR.
+/// Độ sáng nội dung SDR của Windows trên màn hình `gdi`
+/// ("\\.\DISPLAY1"), theo đơn vị scRGB (1.0 = 80 nits): mức đặt màu trắng
+/// của các cửa sổ trên desktop HDR.
 unsafe fn sdr_white(gdi: &str) -> Option<f32> {
     let (mut np, mut nm) = (0u32, 0u32);
     if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).0 != 0 {
@@ -285,10 +284,10 @@ unsafe fn sdr_white(gdi: &str) -> Option<f32> {
     None
 }
 
-/// Duplica `output`: una pantalla en HDR en medios flotantes (la versión de 8
-/// bits de Windows sale pálida), cualquier otra en el BGRA de 8 bits que
-/// muestrea el cristal. La gestión del color de Windows también puede
-/// componer un escritorio SDR en 16 bits; pedir 8 hace que Windows convierta.
+/// Nhân bản `output`: màn hình HDR dùng half-float (bản 8-bit
+/// của Windows bị nhợt nhạt), các màn hình khác dùng BGRA 8-bit mà
+/// kính lấy mẫu. Trình quản lý màu của Windows cũng có thể
+/// ghép desktop SDR ở 16-bit; yêu cầu 8-bit sẽ buộc Windows tự chuyển đổi.
 unsafe fn duplicate(output: &IDXGIOutput, dev: &ID3D11Device, hdr: bool) -> std::result::Result<IDXGIOutputDuplication, String> {
     let formats: &[DXGI_FORMAT] = if hdr {
         &[DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM]
@@ -313,7 +312,7 @@ unsafe fn duplicate(output: &IDXGIOutput, dev: &ID3D11Device, hdr: bool) -> std:
     })
 }
 
-/// `r` menos `origin`, recortado a `w`×`h`.
+/// `r` trừ `origin`, cắt gọn trong `w`×`h`.
 fn local(r: RECT, origin: (i32, i32), w: i32, h: i32) -> RECT {
     RECT {
         left: (r.left - origin.0).clamp(0, w),
@@ -327,8 +326,8 @@ fn overlaps(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
-/// Si algún rectángulo sucio o movido del fotograma toca `area`. `meta` es el
-/// tamaño en bytes de los metadatos del fotograma, que acota las dos listas.
+/// Kiểm tra xem có dirty rect hay move rect nào của khung hình chạm vào `area` không. `meta` là
+/// kích thước theo byte của metadata khung hình, giới hạn hai danh sách đó.
 unsafe fn frame_touches(
     dup: &IDXGIOutputDuplication,
     meta: u32,
@@ -368,11 +367,11 @@ unsafe fn frame_touches(
         .any(|d| overlaps(d, area))
 }
 
-/// Las interrupciones se esperan con una pausa que crece; una pantalla que
-/// nunca se dejó copiar ni una vez se da por perdida pasado este tiempo.
+/// Các gián đoạn được chờ với khoảng nghỉ tăng dần; màn hình nào
+/// chưa từng sao chép được lần nào sẽ bị bỏ cuộc sau khoảng thời gian này.
 const NEVER_WORKED: Duration = Duration::from_secs(10);
 
-/// Pausa antes de reintentar tras una interrupción (`tries` hasta ahora).
+/// Khoảng nghỉ trước khi thử lại sau một gián đoạn (`tries` lần cho đến hiện tại).
 fn backoff(s: &Shared, tries: u32) -> bool {
     let wait = Duration::from_millis((100u64 << tries.min(4)).min(1000));
     let until = Instant::now() + wait;
@@ -385,25 +384,25 @@ fn backoff(s: &Shared, tries: u32) -> bool {
     true
 }
 
-/// El bucle de copia. Ok(()) cuando se le pide parar; Err(por qué) si no puede seguir.
+/// Vòng lặp sao chép. Trả về Ok(()) khi được yêu cầu dừng; Err(lý do) nếu không thể tiếp tục.
 fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), String> {
     unsafe {
         let started = Instant::now();
         let mut device: Option<(ID3D11Device, ID3D11DeviceContext)> = None;
-        // El adaptador en el que vive `device`.
+        // Adapter nơi `device` đang chạy.
         let mut device_on_luid = None;
         let mut staging: Option<(ID3D11Texture2D, i32, i32, DXGI_FORMAT)> = None;
-        // Donde se copia; pasa a la `Frame` solo si cambió algo.
+        // Nơi chứa bản sao tạm; chỉ chuyển sang `Frame` nếu có thay đổi.
         let mut spare: Vec<u8> = Vec::new();
-        // De medios flotantes a sRGB de 8 bits, para el blanco SDR para el que
-        // se hizo (solo con una pantalla en HDR).
+        // Chuyển từ half-float sang sRGB 8-bit, theo mức trắng SDR mục tiêu
+        // (chỉ dùng với màn hình HDR).
         let mut to_srgb: Option<HalfToSrgb> = None;
         let (mut moves, mut dirty) = (Vec::new(), Vec::new());
         let mut last: Option<Arc<Frame>> = None;
         let mut announced = false;
         let mut tries = 0u32;
-        // Reintentar tras una interrupción, salvo al parar o si esta pantalla
-        // nunca funcionó (entonces `why` es el motivo para rendirse).
+        // Thử lại sau gián đoạn, trừ khi dừng hoặc màn hình này
+        // chưa từng hoạt động (khi đó `why` là lý do bỏ cuộc).
         let retry = |tries: &mut u32, announced: bool, why: String| -> std::result::Result<bool, String> {
             if !announced && started.elapsed() > NEVER_WORKED {
                 return Err(why);
@@ -415,7 +414,7 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
             if s.stop.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            // Las pantallas se mueven, giran y reconectan: se busca de nuevo cada vez.
+            // Màn hình có thể di chuyển, xoay và kết nối lại: tìm lại mỗi lần.
             let found = match find_outputs(monitor) {
                 Ok(v) => v,
                 Err(why) => {
@@ -426,7 +425,7 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
                 }
             };
             let rect_gen = s.rect_gen.load(Ordering::Relaxed);
-            // Primero el adaptador que funcionó la última vez, luego los demás.
+            // Ưu tiên adapter đã hoạt động lần trước, rồi đến các adapter khác.
             let mut order: Vec<usize> = (0..found.len()).collect();
             order.sort_by_key(|&i| luid(&found[i].0) != device_on_luid);
             let mut why = String::new();
@@ -458,10 +457,9 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
                         break;
                     }
                     Err(e) => {
-                        // Se niega mientras hay un aviso de UAC o la pantalla de
-                        // bloqueo, o durante un cambio de modo; el dispositivo puede
-                        // ser de antes de un reinicio; o este adaptador solo lista la
-                        // pantalla que mueve otra GPU.
+                        // Bị từ chối khi đang có thông báo UAC hoặc màn hình khóa,
+                        // hoặc trong lúc đổi chế độ; thiết bị có thể từ trước khi
+                        // reset; hoặc adapter này chỉ liệt kê màn hình do GPU khác điều khiển.
                         why = e;
                         device = None;
                     }
@@ -476,10 +474,10 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
             let Some((dev, ctx)) = device.clone() else { continue };
             let origin = (odesc.DesktopCoordinates.left, odesc.DesktopCoordinates.top);
             let name = String::from_utf16_lossy(&odesc.DeviceName).trim_end_matches('\0').to_string();
-            // Las ventanas SDR quedan al brillo SDR de Windows en un escritorio
-            // HDR; cualquier otra cosa en medios flotantes tiene el blanco en 1,0.
+            // Các cửa sổ SDR giữ mức sáng SDR của Windows trên desktop
+            // HDR; mọi nội dung half-float khác có mức trắng tại 1.0.
             let white = if hdr { sdr_white(&name).unwrap_or(DEFAULT_WHITE) } else { 1.0 };
-            // La tabla (64 KB) solo hace falta con HDR.
+            // Bảng tra (64 KB) chỉ cần khi bật HDR.
             if !hdr {
                 to_srgb = None;
             } else if to_srgb.as_ref().map(|t| t.white()) != Some(white) {
@@ -489,15 +487,15 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
             let (ow, oh) = (ddesc.ModeDesc.Width as i32, ddesc.ModeDesc.Height as i32);
             let rate = ddesc.ModeDesc.RefreshRate;
             s.refresh_hz.store(rate.Numerator / rate.Denominator.max(1), Ordering::Relaxed);
-            let mut fresh = true; // una duplicación nueva empieza con la pantalla entera
+            let mut fresh = true; // phiên duplication mới bắt đầu với toàn màn hình
             let mut last_wait: Option<Instant> = None;
             loop {
                 if s.stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
-                // O2: como mucho una vuelta por `pace_ms`. Desktop Duplication
-                // acumula lo que cambia entre medias (rectángulos sucios
-                // incluidos), así que no se pierde nada: solo se agrupa.
+                // O2: tối đa một vòng lặp mỗi `pace_ms`. Desktop Duplication
+                // tích lũy các thay đổi ở giữa (bao gồm cả dirty rect),
+                // nên không mất gì: chỉ gom lại.
                 if let Some(t) = last_wait {
                     let pace = Duration::from_millis(s.pace_ms.load(Ordering::Relaxed) as u64);
                     let left = pace.saturating_sub(t.elapsed());
@@ -516,8 +514,8 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
                     Ok(()) => {}
                     Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
                     Err(e) => {
-                        // Perdida (cambio de escritorio o de modo) o la GPU se
-                        // reinició: de nuevo desde la pantalla, tras una pausa.
+                        // Mất phiên (đổi desktop hoặc đổi chế độ) hoặc GPU bị
+                        // reset: khởi tạo lại từ màn hình, sau một khoảng nghỉ.
                         if e.code() == DXGI_ERROR_DEVICE_REMOVED || e.code() == DXGI_ERROR_DEVICE_RESET {
                             device = None;
                         }
@@ -570,8 +568,8 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
                 tries = 0;
                 if copied.is_some() {
                     fresh = false;
-                    // Los rectángulos sucios también cubren redibujados que no
-                    // cambiaron nada: entonces el búfer se queda para la próxima.
+                    // Dirty rect cũng bao gồm các lần vẽ lại nhưng không
+                    // đổi gì: khi đó giữ lại bộ đệm cho lần sau.
                     let same = last
                         .as_ref()
                         .is_some_and(|l| l.w == w && l.h == h && l.left == rect.left && l.top == rect.top && l.px == spare);
@@ -607,10 +605,9 @@ fn run(s: &Shared, sink: &EventSink, monitor: isize) -> std::result::Result<(), 
     }
 }
 
-/// Copia el rectángulo de la ventana de la imagen del escritorio (BGRA de 8
-/// bits, o medios flotantes pasados por `to_srgb`) a memoria como BGRA de 8
-/// bits. (La ventana está en esta pantalla; lo que quede fuera conserva una
-/// copia anterior.)
+/// Sao chép vùng hình chữ nhật của cửa sổ từ ảnh desktop (BGRA 8-bit,
+/// hoặc half-float qua `to_srgb`) vào bộ nhớ dưới dạng BGRA 8-bit.
+/// (Cửa sổ nằm trên màn hình này; phần nằm ngoài vẫn giữ bản sao trước đó.)
 #[allow(clippy::too_many_arguments)]
 unsafe fn copy_area(
     dev: &ID3D11Device,
@@ -646,7 +643,7 @@ unsafe fn copy_area(
     let Some((st, ..)) = staging.as_ref() else {
         return Err(windows::Win32::Foundation::E_FAIL.into());
     };
-    // Dónde cae dentro de la ventana la parte visible de ella.
+    // Vị trí phần hiển thị của cửa sổ rơi vào bên trong cửa sổ.
     let (dx, dy) = ((area.left + origin.0 - rect.left) as u32, (area.top + origin.1 - rect.top) as u32);
     let src = D3D11_BOX {
         left: area.left as u32,
@@ -660,8 +657,8 @@ unsafe fn copy_area(
     let mut m = D3D11_MAPPED_SUBRESOURCE::default();
     ctx.Map(st, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
     let row = w as usize * 4;
-    // El búfer de la copia anterior si no se publicó (era igual): sin
-    // reservar memoria en cada vuelta (O2).
+    // Bộ đệm của bản sao trước nếu chưa được công bố (do giống hệt): không
+    // cần cấp phát lại bộ nhớ ở mỗi vòng (O2).
     out.resize(row * h as usize, 0);
     let half = format == DXGI_FORMAT_R16G16B16A16_FLOAT;
     let built;
@@ -681,8 +678,8 @@ unsafe fn copy_area(
             dst.copy_from_slice(std::slice::from_raw_parts(line, row));
         }
     }
-    // El alfa del escritorio no significa nada; el esmerilado trata la copia
-    // como opaca.
+    // Kênh alpha của desktop không có ý nghĩa; kính mờ coi bản sao
+    // là hoàn toàn đục.
     for a in out.iter_mut().skip(3).step_by(4) {
         *a = 255;
     }

@@ -1,9 +1,9 @@
-//! La ventana de ajustes (spec de ajustes, 5; D106): una ventana normal de
-//! Windows con aire de iOS, dibujada con el mismo `Ui` que el notch pero por
-//! software, a un DIB que se copia en `WM_PAINT`. Una sola; cerrada no deja
-//! nada (su `Gfx` y su ventana se sueltan con ella). Sigue el modo claro u
-//! oscuro de Windows. No guarda nada por su cuenta: cada cambio sale de
-//! `paint` como unos ajustes nuevos que la app aplica (`App::apply_settings`).
+//! Cửa sổ cài đặt (đặc tả cài đặt, 5; D106): một cửa sổ Windows thông thường
+//! mang phong cách iOS, vẽ bằng chính `Ui` của notch nhưng bằng phần mềm,
+//! vào một DIB được sao chép trong `WM_PAINT`. Chỉ có một cửa sổ; đóng đi không để lại
+//! gì (`Gfx` và cửa sổ được giải phóng theo). Tự theo chế độ sáng hoặc tối
+//! của Windows. Không tự lưu gì: mỗi thay đổi đi ra từ `paint` dưới dạng
+//! một bộ cài đặt mới để ứng dụng áp dụng (`App::apply_settings`).
 
 mod controls;
 mod sections;
@@ -28,25 +28,25 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Tamaño inicial y mínimo de la ventana (dp).
+/// Kích thước ban đầu và tối thiểu của cửa sổ (dp).
 const SIZE: (f32, f32) = (820.0, 560.0);
 const MIN: (f32, f32) = (680.0, 480.0);
-/// Ancho del panel lateral de navegación agrupada (dp).
+/// Chiều rộng bảng điều hướng bên trái theo nhóm (dp).
 const RAIL_W: f32 = 196.0;
-/// Alto de la barra superior fija del panel derecho (dp).
+/// Chiều cao thanh trên cùng cố định của bảng bên phải (dp).
 pub(super) const TOP_BAR_H: f32 = 44.0;
-/// Ancho máximo centrado del contenido derecho (dp).
+/// Chiều rộng tối đa căn giữa của nội dung bên phải (dp).
 const CONTENT_MAX_W: f32 = 640.0;
-/// Lo que baja el panel por cada paso de la rueda (dp).
+/// Khoảng cuộn xuống của bảng sau mỗi bước con lăn (dp).
 const WHEEL_STEP: f32 = 42.0;
-/// Temporizador de las animaciones (interruptores, cambio de sección).
+/// Bộ đếm thời gian cho các hoạt ảnh (công tắc, chuyển mục).
 const TIMER_ANIM: usize = 1;
-/// `DWMWA_USE_IMMERSIVE_DARK_MODE`: barra de título oscura.
+/// `DWMWA_USE_IMMERSIVE_DARK_MODE`: thanh tiêu đề tối.
 const DWMWA_DARK: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
-/// No lo exporta windows-rs 0.58.
+/// Không được windows-rs 0.58 xuất ra.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-/// Las secciones de la columna izquierda (spec de ajustes, 5.3).
+/// Các mục ở cột bên trái (đặc tả cài đặt, 5.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     General,
@@ -54,7 +54,7 @@ pub enum Section {
     Appearance,
     Pages,
     Notices,
-    /// La batería de los dispositivos (spec de dispositivos, 6.3).
+    /// Pin của các thiết bị (đặc tả thiết bị, 6.3).
     Devices,
     Mascot,
     Music,
@@ -115,10 +115,10 @@ impl Section {
     }
 }
 
-/// Los colores de la ventana, con el énfasis de Rusty Files si se sigue su
-/// skin (D157). `Ctl` los quiere `'static`: cada color se guarda una vez
-/// (unos cien bytes) y se reutiliza; solo crece si el usuario va cambiando de
-/// énfasis.
+/// Màu sắc của cửa sổ, kèm màu nhấn của Rusty Files nếu đang dùng skin của nó
+/// (D157). `Ctl` yêu cầu `'static`: mỗi màu chỉ lưu một lần
+/// (khoảng trăm byte) và dùng lại; chỉ tăng thêm nếu người dùng đổi liên tục
+/// màu nhấn.
 fn colors_with(dark: bool, accent: Option<u32>) -> &'static SettingsColors {
     let base = colors(dark);
     let Some(a) = accent else { return base };
@@ -133,10 +133,10 @@ fn colors_with(dark: bool, accent: Option<u32>) -> &'static SettingsColors {
     c
 }
 
-/// Si la ventana va en oscuro: el tema de Rusty Files si fija uno (oscuro y
-/// negro, oscuro; D149) y si no, el modo de Windows para las apps
-/// (`AppsUseLightTheme` = 0). Con `NOTCHNEIK_SIMULATE=1`,
-/// `NOTCHNEIK_THEME=light|dark` lo fuerza (pruebas).
+/// Cửa sổ có dùng chế độ tối hay không: theo chủ đề Rusty Files nếu có đặt
+/// (tối và đen, tối; D149), nếu không thì theo chế độ ứng dụng của Windows
+/// (`AppsUseLightTheme` = 0). Với `NOTCHNEIK_SIMULATE=1`,
+/// `NOTCHNEIK_THEME=light|dark` sẽ ép giá trị này (dùng để kiểm thử).
 pub fn windows_dark(simulate: bool) -> bool {
     if simulate {
         match std::env::var("NOTCHNEIK_THEME").as_deref() {
@@ -173,31 +173,31 @@ pub struct SettingsWindow {
     hits: Vec<Hit>,
     section: Section,
     dark: bool,
-    /// La skin de Rusty Files, si el notch la sigue (D157).
+    /// Skin của Rusty Files, nếu notch đang theo nó (D157).
     skin: Option<notchneik_core::rusty_skin::Skin>,
     simulate: bool,
     tracking: bool,
     ctl: Ctl,
-    /// Los ajustes provisionales del último pintado (D133).
+    /// Các cài đặt tạm thời từ lần vẽ cuối (D133).
     preview: Option<Settings>,
-    /// Cuánto se ha desplazado el panel derecho (dp).
+    /// Khoảng đã cuộn của bảng bên phải (dp).
     scroll: f32,
-    /// El alto del contenido de la sección en el último frame: la rueda se
-    /// acota con él antes de dibujar (D117).
+    /// Chiều cao nội dung của mục ở khung hình cuối: con lăn được
+    /// giới hạn theo giá trị này trước khi vẽ (D117).
     content_h: f32,
-    /// Los monitores conectados (se releen con `WM_DISPLAYCHANGE`).
+    /// Các màn hình đang kết nối (được đọc lại khi có `WM_DISPLAYCHANGE`).
     displays: Vec<Display>,
-    /// Los dispositivos con batería que ve la app (`set_devices`).
+    /// Các thiết bị có pin mà ứng dụng đang thấy (`set_devices`).
     devices: Vec<notchneik_core::devices::Device>,
-    /// El foco del teclado acaba de moverse: el panel se desplaza hasta él.
+    /// Tiêu điểm bàn phím vừa di chuyển: bảng sẽ cuộn tới vị trí đó.
     focus_moved: bool,
-    /// Se está usando el teclado: con el foco en la lista de secciones, la
-    /// elegida lleva el anillo. Un clic lo quita.
+    /// Đang dùng bàn phím: khi tiêu điểm ở danh sách mục, mục được
+    /// chọn sẽ có viền sáng. Một cú nhấp chuột sẽ bỏ viền này.
     keyboard: bool,
 }
 
 impl SettingsWindow {
-    /// Crea la ventana centrada en el monitor del notch y la trae al frente.
+    /// Tạo cửa sổ căn giữa trên màn hình của notch và đưa lên phía trước.
     pub fn open(monitor: &MonitorInfo, simulate: bool) -> Result<Self> {
         let s = monitor.dpi as f32 / 96.0;
         let (w, h) = ((SIZE.0 * s) as i32, (SIZE.1 * s) as i32);
@@ -270,8 +270,8 @@ impl SettingsWindow {
         }
     }
 
-    /// La skin de Rusty Files que sigue el notch (D157): la Configuración toma
-    /// su énfasis.
+    /// Skin của Rusty Files mà notch đang theo (D157): Cài đặt lấy
+    /// màu nhấn của nó.
     pub fn set_skin(&mut self, skin: Option<notchneik_core::rusty_skin::Skin>) {
         if skin != self.skin {
             self.skin = skin;
@@ -300,9 +300,9 @@ impl SettingsWindow {
         self.hits.iter().rev().find(|h| h.rect.contains(p)).copied()
     }
 
-    /// Lo que atiende la propia ventana; `Some(true)` en `.1` = el usuario
-    /// pidió cerrarla. La pintura la pide la app (`paint`), que tiene los
-    /// ajustes.
+    /// Những gì chính cửa sổ xử lý; `Some(true)` ở `.1` = người dùng
+    /// yêu cầu đóng nó. Việc vẽ do ứng dụng gọi (`paint`) vì ứng dụng giữ
+    /// các cài đặt.
     pub fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> (Option<LRESULT>, bool) {
         match msg {
             WM_MOUSEMOVE => {
@@ -321,7 +321,7 @@ impl SettingsWindow {
                 let before = self.input.mouse.and_then(|p| self.hit_at(p)).map(|h| h.id);
                 let p = self.dip(lp);
                 self.input.mouse = Some(p);
-                // O9: solo si cambia el control bajo el puntero o se arrastra.
+                // O9: chỉ vẽ lại khi điều khiển dưới con trỏ thay đổi hoặc đang kéo.
                 if move_needs_paint(before, self.hit_at(p).map(|h| h.id), self.input.down) {
                     self.invalidate();
                 }
@@ -336,11 +336,11 @@ impl SettingsWindow {
                 (Some(LRESULT(0)), false)
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                // Con el ratón, el anillo del teclado sobra.
+                // Khi dùng chuột, viền tiêu điểm bàn phím là thừa.
                 self.ctl.focus = None;
                 self.keyboard = false;
                 let p = self.dip(lp);
-                // Un clic fuera del campo enfocado lo suelta.
+                // Nhấp ra ngoài ô đang có tiêu điểm sẽ bỏ chọn nó.
                 if self.input.focused.is_some() && self.hit_at(p).map(|h| h.id) != self.input.focused {
                     self.input.focused = None;
                     self.input.edit = None;
@@ -395,7 +395,7 @@ impl SettingsWindow {
                 (None, false)
             }
             WM_KEYDOWN => self.key(wp.0 as u16),
-            // Un campo de texto enfocado (los nombres del Pomodoro, D126).
+            // Một ô nhập văn bản đang có tiêu điểm (tên các pha Pomodoro, D126).
             WM_CHAR if self.input.edit.is_some() => {
                 if let Some(c) = char::from_u32(wp.0 as u32).filter(|c| !c.is_control()) {
                     self.input.keys.push(crate::ui::KeyInput::Char(c));
@@ -416,7 +416,7 @@ impl SettingsWindow {
                 (None, false)
             }
             WM_GETMINMAXINFO => {
-                // SAFETY: con WM_GETMINMAXINFO, lParam apunta a un MINMAXINFO válido.
+                // SAFETY: với WM_GETMINMAXINFO, lParam trỏ tới một MINMAXINFO hợp lệ.
                 if let Some(mmi) = unsafe { (lp.0 as *mut MINMAXINFO).as_mut() } {
                     let s = self.scale();
                     mmi.ptMinTrackSize = POINT {
@@ -429,7 +429,7 @@ impl SettingsWindow {
             WM_DPICHANGED => {
                 let dpi = (wp.0 & 0xffff) as f32;
                 self.gfx.set_dpi(dpi);
-                // SAFETY: con WM_DPICHANGED, lParam apunta al rectángulo sugerido.
+                // SAFETY: với WM_DPICHANGED, lParam trỏ tới hình chữ nhật được gợi ý.
                 if let Some(r) = unsafe { (lp.0 as *const RECT).as_ref() } {
                     unsafe {
                         let _ = SetWindowPos(
@@ -446,8 +446,8 @@ impl SettingsWindow {
                 self.invalidate();
                 (Some(LRESULT(0)), false)
             }
-            // Otra ventana se llevó el ratón con el botón abajo: sin esto, un
-            // deslizador o un contador seguirían "pulsados" para siempre.
+            // Cửa sổ khác đã chiếm chuột khi nút đang nhấn: không có đoạn này, một
+            // thanh trượt hoặc bộ đếm sẽ bị "nhấn giữ" mãi mãi.
             WM_CAPTURECHANGED | WM_CANCELMODE => {
                 if msg == WM_CANCELMODE || HWND(lp.0 as _) != self.hwnd {
                     cancel_press(&mut self.input);
@@ -473,16 +473,16 @@ impl SettingsWindow {
         }
     }
 
-    /// Una tecla (D107): Tab y Mayús+Tab mueven el foco; Espacio o Enter
-    /// activan; izquierda y derecha mueven el control; arriba y abajo, sin
-    /// control con el foco, cambian de sección. Escape cierra la lista
-    /// desplegada y, si no hay, la ventana.
+    /// Một phím (D107): Tab và Shift+Tab di chuyển tiêu điểm; Space hoặc Enter
+    /// kích hoạt; trái và phải điều khiển phần tử; lên và xuống, khi không có
+    /// phần tử nào giữ tiêu điểm, sẽ đổi mục. Escape đóng danh sách đang mở
+    /// và nếu không có thì đóng cửa sổ.
     fn key(&mut self, vk: u16) -> (Option<LRESULT>, bool) {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
         let done = (Some(LRESULT(0)), false);
         let k = VIRTUAL_KEY(vk);
-        // Con un campo de texto enfocado, las teclas son suyas; Escape, Enter
-        // y Tab lo sueltan (D126).
+        // Khi có ô nhập văn bản đang giữ tiêu điểm, phím thuộc về nó; Escape, Enter
+        // và Tab sẽ nhả tiêu điểm (D126).
         if self.input.edit.is_some() {
             if matches!(k, VK_ESCAPE | VK_RETURN | VK_TAB) {
                 self.input.focused = None;
@@ -539,15 +539,15 @@ impl SettingsWindow {
         done
     }
 
-    /// Los ajustes provisionales del último pintado: un deslizador del
-    /// cristal arrastrándose (D133). None al soltarlo.
+    /// Các cài đặt tạm thời từ lần vẽ cuối: một thanh trượt của
+    /// hiệu ứng kính đang được kéo (D133). None khi thả ra.
     pub fn take_preview(&mut self) -> Option<Settings> {
         self.preview.take()
     }
 
-    /// Pinta la ventana (en `WM_PAINT`) con los ajustes de ahora; devuelve
-    /// los ajustes nuevos si el usuario cambió algo.
-    /// La lista de dispositivos de la sección Dispositivos; antes de `paint`.
+    /// Vẽ cửa sổ (trong `WM_PAINT`) với các cài đặt hiện tại; trả về
+    /// các cài đặt mới nếu người dùng có thay đổi gì.
+    /// Danh sách thiết bị cho mục Thiết bị; gọi trước `paint`.
     pub fn set_devices(&mut self, devices: Vec<notchneik_core::devices::Device>) {
         self.devices = devices;
     }
@@ -598,7 +598,7 @@ impl SettingsWindow {
                 let panel = Rect::new(RAIL_W, TOP_BAR_H, panel_w, view_h);
                 let content_w = panel_w.min(CONTENT_MAX_W);
                 let content_area = Rect::new(RAIL_W + (panel_w - content_w) / 2.0, TOP_BAR_H, content_w, view_h);
-                // Acotada antes de dibujar para evitar saltos de scroll.
+                // Giới hạn trước khi vẽ để tránh giật nhảy khi cuộn.
                 let wheel = ui.wheel_in(panel);
                 if wheel != 0.0 {
                     self.scroll = clamp_scroll(self.scroll - wheel * WHEEL_STEP, self.content_h, view_h);
@@ -624,9 +624,9 @@ impl SettingsWindow {
                     ui.c.fill_rrect(Rect::new(size.0 - 7.0, thumb_y, 4.0, thumb_h), 2.0, c.text2.with_alpha(0.28));
                 }
                 self.ctl.finish(&mut ui);
-                // Un deslizador del cristal que se arrastra: la app lo enseña ya (D133).
+                // Thanh trượt hiệu ứng kính đang kéo: ứng dụng hiển thị ngay (D133).
                 self.preview = self.ctl.preview.take();
-                // Si el foco del teclado cayó fuera de la vista, el panel baja o sube hasta él.
+                // Nếu tiêu điểm bàn phím rơi ra ngoài vùng nhìn thấy, bảng sẽ cuộn lên hoặc xuống tới đó.
                 let before = self.scroll;
                 if std::mem::take(&mut self.focus_moved) {
                     if let Some(f) = self.ctl.focus_rect {
@@ -652,7 +652,7 @@ impl SettingsWindow {
             self.gfx.blit_to(hdc, ps.rcPaint);
             let _ = EndPaint(self.hwnd, &ps);
         }
-        // Lo que copió o cortó un campo de texto, al portapapeles.
+        // Những gì ô nhập văn bản đã sao chép hoặc cắt sẽ đưa vào clipboard.
         if let Some(t) = self.input.copy_out.take() {
             crate::services::clipboard::set_text(self.hwnd, &t);
         }
@@ -669,12 +669,12 @@ impl SettingsWindow {
     }
 }
 
-/// Otra ventana se llevó el ratón con el botón abajo (Alt+Tab, Win, UAC):
-/// no llegará el `WM_LBUTTONUP`, así que se suelta aquí.
-/// Un movimiento del ratón repinta solo si cambia el control bajo el
-/// puntero (su resalte) o hay un botón pulsado (arrastre del deslizador, de
-/// la barra). Pintar la ventana entera por software cuesta milisegundos, y
-/// un ratón manda cientos de movimientos por segundo (O9).
+/// Cửa sổ khác chiếm chuột khi nút đang nhấn (Alt+Tab, Win, UAC):
+/// `WM_LBUTTONUP` sẽ không tới, nên thả chuột tại đây.
+/// Một chuyển động chuột chỉ vẽ lại khi điều khiển dưới con trỏ
+/// thay đổi (phần nổi bật) hoặc có nút đang nhấn (kéo thanh trượt, kéo
+/// thanh). Vẽ lại toàn bộ cửa sổ bằng phần mềm tốn vài mili-giây, còn
+/// chuột gửi hàng trăm sự kiện di chuyển mỗi giây (O9).
 fn move_needs_paint(before: Option<crate::ui::WidgetId>, after: Option<crate::ui::WidgetId>, down: bool) -> bool {
     down || before != after
 }
@@ -693,7 +693,7 @@ impl Drop for SettingsWindow {
     }
 }
 
-/// Dibuja el emblema geométrico de NotchNeik (squircle obsidiana + notch superior + monograma N aurora).
+/// Vẽ biểu trưng hình học của NotchNeik (squircle obsidian + notch trên + chữ lồng N aurora).
 pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
     let s = r.w / 28.0;
     let rad = 7.0 * s;
@@ -751,12 +751,12 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
     );
 }
 
-/// Dibuja el lienzo atmosférico, la barra lateral agrupada y la cabecera fija del panel derecho.
+/// Vẽ nền không gian, thanh bên trái được phân nhóm và thanh tiêu đề cố định của bảng bên phải.
 fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut Section) -> Vec<Rect> {
     use notchneik_core::geom::palette;
     let dark = c.window.luminance() < 0.5;
 
-    // 1. Lienzo base + resplandores ambientales Aurora sutiles en esquinas opuestas.
+    // 1. Nền cơ bản + ánh sáng môi trường Aurora tinh tế ở các góc đối diện.
     ui.c.fill_rect(Rect::new(0.0, 0.0, size.0, size.1), c.window);
     let glow_a = if dark { 0.06 } else { 0.04 };
     ui.c.fill_circle_glow(
@@ -770,7 +770,7 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
         palette::AURORA_VIOLET.with_alpha(glow_a),
     );
 
-    // 2. Panel lateral izquierdo de navegación agrupada (0..RAIL_W).
+    // 2. Bảng điều hướng bên trái được phân nhóm (0..RAIL_W).
     let rail_bg = if dark {
         Color::rgba(0.05, 0.07, 0.12, 0.94)
     } else {
@@ -779,7 +779,7 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
     ui.c.fill_rect(Rect::new(0.0, 0.0, RAIL_W, size.1), rail_bg);
     ui.c.line(Point::new(RAIL_W - 0.5, 0.0), Point::new(RAIL_W - 0.5, size.1), c.separator, 1.0);
 
-    // Cabecera de marca compacta en la barra lateral (0..42 dp).
+    // Tiêu đề thương hiệu gọn gàng ở thanh bên (0..42 dp).
     draw_brand_emblem(ui, Rect::new(14.0, 10.0, 22.0, 22.0));
     ui.c.text(
         "NotchNeik",
@@ -793,7 +793,7 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
         &TextStyle::new(10.5).color(c.text2).right(),
     );
 
-    // Secciones agrupadas respetando exactamente el orden de `Section::ALL`.
+    // Các mục được phân nhóm giữ nguyên chính xác thứ tự của `Section::ALL`.
     let groups: [(Option<&str>, std::ops::Range<usize>); 4] = [
         (Some(t!("Sistema", "System", "Hệ thống")), 0..3),
         (Some("Notch"), 3..7),
@@ -864,7 +864,7 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
         y -= item_gap;
     }
 
-    // 3. Barra superior compacta y fija del panel derecho (0..TOP_BAR_H).
+    // 3. Thanh tiêu đề gọn gàng và cố định của bảng bên phải (0..TOP_BAR_H).
     let panel_w = (size.0 - RAIL_W).max(0.0);
     let content_w = panel_w.min(CONTENT_MAX_W);
     let title_x = RAIL_W + (panel_w - content_w) / 2.0 + 16.0;
@@ -895,14 +895,14 @@ mod tests {
 
     #[test]
     fn a_move_repaints_only_when_what_is_under_the_pointer_changes() {
-        // O9: antes cada WM_MOUSEMOVE repintaba la ventana entera.
+        // O9: trước đây mỗi WM_MOUSEMOVE đều vẽ lại toàn bộ cửa sổ.
         let (a, b) = (crate::ui::wid("a"), crate::ui::wid("b"));
-        assert!(!move_needs_paint(Some(a), Some(a), false), "dentro del mismo control");
-        assert!(!move_needs_paint(None, None, false), "por el fondo");
+        assert!(!move_needs_paint(Some(a), Some(a), false), "trong cùng một điều khiển");
+        assert!(!move_needs_paint(None, None, false), "trên nền");
         assert!(move_needs_paint(Some(a), Some(b), false));
         assert!(move_needs_paint(None, Some(a), false));
         assert!(move_needs_paint(Some(a), None, false));
-        assert!(move_needs_paint(Some(a), Some(a), true), "arrastrando (el deslizador)");
+        assert!(move_needs_paint(Some(a), Some(a), true), "đang kéo (thanh trượt)");
     }
 
     #[test]
@@ -954,13 +954,13 @@ mod tests {
         assert_eq!(Section::About.title(), "Acerca de");
         assert!(
             Section::ALL.iter().all(|s| s.title() != "Aplicaciones"),
-            "sin el cajón de aplicaciones (D146)"
+            "không có ngăn kéo ứng dụng (D146)"
         );
         for (i, a) in Section::ALL.iter().enumerate() {
             assert!(!a.title().is_empty());
             for b in &Section::ALL[i + 1..] {
                 assert_ne!(a.title(), b.title());
-                assert_ne!(a.icon(), b.icon(), "{a:?} y {b:?}");
+                assert_ne!(a.icon(), b.icon(), "{a:?} và {b:?}");
             }
         }
     }

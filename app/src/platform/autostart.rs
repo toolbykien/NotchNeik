@@ -1,4 +1,4 @@
-//! "Start with Windows": un valor en HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
+//! "Start with Windows": một giá trị trong HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
 
 use crate::events::{AppEvent, EventSink};
 use windows::core::{w, Result, PCWSTR};
@@ -6,11 +6,11 @@ use windows::Win32::System::Registry::*;
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const VALUE: PCWSTR = w!("NotchNeik");
-/// Los nombres de antes (D115).
+/// Các tên cũ trước đây (D115).
 const LEGACY_VALUES: &[PCWSTR] = &[w!("Notchi"), w!("StaBar")];
 
-/// Ponerlo (si `set` es Some), luego leerlo, en un hilo propio, y enviar lo
-/// que es como `AppEvent::Autostart`. El notch sigue dibujando mientras tanto.
+/// Thiết lập (nếu `set` là Some), sau đó đọc lại trên một luồng riêng và gửi
+/// kết quả qua `AppEvent::Autostart`. Notch vẫn tiếp tục vẽ trong lúc đó.
 pub fn report(sink: EventSink, set: Option<bool>) {
     let spawned = std::thread::Builder::new().name("autostart".into()).spawn(move || {
         crate::services::background_thread();
@@ -32,8 +32,8 @@ pub fn report(sink: EventSink, set: Option<bool>) {
     }
 }
 
-/// Al desinstalar (D151): quita el valor `NotchNeik` si apunta dentro de `root`,
-/// la carpeta que Rusty Files va a borrar. `true` si lo quitó.
+/// Khi gỡ cài đặt (D151): xóa giá trị `NotchNeik` nếu nó trỏ vào bên trong
+/// `root`, thư mục mà Rusty Files sắp xóa. `true` nếu đã xóa.
 pub fn forget_inside(root: &std::path::Path) -> bool {
     match read_value() {
         Some(v) if notchneik_core::addon::run_value_inside(&v, root) => set_enabled(false).is_ok(),
@@ -51,8 +51,8 @@ pub fn is_enabled() -> bool {
     ok && size > 0
 }
 
-/// Adónde debe apuntar el valor: como complemento de Rusty Files, al
-/// lanzador estable (que se deja al día aquí; D141); si no, a este exe.
+/// Giá trị phải trỏ tới đâu: với tiện ích bổ sung của Rusty Files thì trỏ tới
+/// trình khởi chạy ổn định (được cập nhật tại đây; D141); nếu không thì trỏ tới exe này.
 fn wanted_target() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     let layout = crate::addon::layout();
@@ -61,16 +61,16 @@ fn wanted_target() -> std::path::PathBuf {
             return launcher;
         }
         if matches!(layout, notchneik_core::addon::Layout::Addon { .. }) {
-            // Sin lanzador (disco lleno, permisos): este exe, que funciona
-            // hasta la próxima actualización.
+            // Không có trình khởi chạy (đầy đĩa, thiếu quyền): dùng exe này, chạy
+            // được cho đến lần cập nhật tiếp theo.
             return exe;
         }
     }
     layout.run_target(&exe)
 }
 
-/// Encendido al arrancar: si el valor apunta adonde no debe (otra versión del
-/// complemento, un exe que ya no existe), se reescribe (D141).
+/// Đang bật khi khởi động: nếu giá trị trỏ sai chỗ (phiên bản khác của
+/// tiện ích bổ sung, một exe không còn tồn tại), ghi lại (D141).
 fn heal() {
     let Some(current) = read_value() else { return };
     let wanted = wanted_target();
@@ -83,7 +83,7 @@ fn heal() {
     }
 }
 
-/// El texto del valor `NotchNeik`, si está.
+/// Chuỗi văn bản của giá trị `NotchNeik`, nếu có.
 fn read_value() -> Option<String> {
     let key = open_run_key(KEY_READ).ok()?;
     let mut buf = [0u16; 1024];
@@ -125,13 +125,14 @@ fn open_run_key(access: REG_SAM_FLAGS) -> Result<HKEY> {
     Ok(key)
 }
 
-/// Lo que hay que poner en la clave Run sabiendo si estaba un valor viejo
-/// (Notchi o StaBar): si arrancaba con Windows, NotchNeik también (D115).
+/// Giá trị cần đặt vào khóa Run khi biết có giá trị cũ (Notchi hoặc StaBar)
+/// hay không: nếu trước đó tự khởi động cùng Windows thì NotchNeik cũng vậy (D115).
 fn after_legacy(set: Option<bool>, legacy_found: bool) -> Option<bool> {
     set.or(legacy_found.then_some(true))
 }
 
-/// Los valores que dejaban Notchi o StaBar en la clave Run: se quitan, y dice si alguno estaba.
+/// Các giá trị mà Notchi hoặc StaBar để lại trong khóa Run: xóa chúng đi và
+/// cho biết có cái nào tồn tại không.
 fn remove_legacy() -> bool {
     let Ok(key) = open_run_key(KEY_READ | KEY_WRITE) else {
         return false;
@@ -157,10 +158,14 @@ mod tests {
         assert_eq!(
             after_legacy(None, true),
             Some(true),
-            "el valor anterior arrancaba: NotchNeik también"
+            "giá trị cũ đã bật tự khởi động: NotchNeik cũng vậy"
         );
         assert_eq!(after_legacy(None, false), None);
-        assert_eq!(after_legacy(Some(false), true), Some(false), "lo que se pide manda");
+        assert_eq!(
+            after_legacy(Some(false), true),
+            Some(false),
+            "lựa chọn được yêu cầu phải được ưu tiên"
+        );
     }
 
     #[test]

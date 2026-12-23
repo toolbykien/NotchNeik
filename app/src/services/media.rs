@@ -1,4 +1,4 @@
-//! Lo que suena, por las sesiones multimedia de Windows (GSMTC, `Windows.Media.Control`).
+//! Nội dung đang phát, qua phiên đa phương tiện Windows (GSMTC, `Windows.Media.Control`).
 //!
 //! One dedicated MTA worker thread owns the session manager and every session
 //! object. WinRT event handlers fire on thread-pool threads and only post a
@@ -900,9 +900,8 @@ impl Worker {
             match read_props(&session) {
                 Ok(p) => {
                     let app_id = self.sessions[i].aumid.clone();
-                    // O35: ni el sitio del navegador (recorrer las ventanas y
-                    // volver a leer a los 1,5 s) ni nada más: el nombre solo va
-                    // al log (D23).
+                    // O35: không lấy trang web từ trình duyệt (duyệt cửa sổ và đọc
+                    // lại sau 1,5 s) hay làm gì khác: tên ứng dụng chỉ ghi log (D23).
                     let app_name = self.app_name(&app_id);
                     // A re-read that lost the type doesn't turn a video back
                     // into a song.
@@ -1522,7 +1521,7 @@ mod tests {
             Dirty { props: true, ..only },
             Dirty { sessions: true, ..only },
         ] {
-            assert!(!other.timeline_only(), "con algo más, la pasada completa");
+            assert!(!other.timeline_only(), "khi có cờ khác, cần chạy lượt đầy đủ");
         }
         assert!(!Dirty::default().timeline_only());
     }
@@ -1618,23 +1617,23 @@ mod tests {
     #[test]
     fn a_withdrawn_thumbnail_is_dropped_only_if_it_stays_away() {
         let mut art = ArtState::default();
-        assert!(art.expire(), "una pista que nunca trajo carátula");
+        assert!(art.expire(), "bài chưa từng có ảnh bìa");
         art.hash = Some(7);
-        assert!(!art.expire(), "la tiene");
-        // El reproductor la quita: la que se veía era de la pista anterior.
+        assert!(!art.expire(), "đang có ảnh");
+        // Trình phát gỡ ảnh đi: ảnh đang thấy là của bài trước đó.
         assert!(art.withdrawn());
-        assert!(!art.withdrawn(), "el plazo se arma una vez");
+        assert!(!art.withdrawn(), "thời hạn chỉ đặt một lần");
         art.back();
-        assert!(!art.expire(), "volvió a tiempo");
+        assert!(!art.expire(), "đã quay lại kịp lúc");
         art.withdrawn();
         assert!(art.expire());
-        assert_eq!(art.hash, None, "si vuelve más tarde, se enseña otra vez");
+        assert_eq!(art.hash, None, "nếu quay lại sau đó, sẽ hiển thị lại");
     }
 
     #[test]
     fn a_thumbnail_that_fails_to_decode_says_there_is_none() {
         let AppEvent::MediaArt { track_key, art } = art_event("k", crate::services::imaging::decode_art(b"nada", 64)) else {
-            panic!("otro evento");
+            panic!("nhận được sự kiện khác");
         };
         assert_eq!(track_key, "k");
         assert!(art.is_none());
@@ -1649,12 +1648,12 @@ mod tests {
         };
         let named = raw.named();
         assert_eq!((named.title.as_str(), named.untitled), ("Edge", true));
-        assert_eq!(named.named(), named, "ya con nombre, no cambia");
+        assert_eq!(named.named(), named, "đã có tên rồi thì không đổi");
         let song = Meta {
             title: "Edge".into(),
             ..raw
         };
-        assert_ne!(song.named(), named, "una canción que se llame igual no es lo mismo");
+        assert_ne!(song.named(), named, "bài hát trùng tên không phải là cùng một thứ");
     }
 
     #[test]

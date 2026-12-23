@@ -1,22 +1,22 @@
-//! Cómo pinta el notch: su fondo, su tinta y su borde.
+//! Cách notch tô màu: nền, nét mực và đường viền của nó.
 //!
-//! Las páginas dibujan en un solo vocabulario, el del notch clásico: fondo
-//! negro, contenido blanco a cierta opacidad y unos pocos acentos
-//! (`geom::palette`). Un [`Look`] traduce ese vocabulario a sus propios
-//! colores al pintar. [`CLASSIC`] pinta exactamente lo que se le pide;
-//! [`SMOKE`] y [`LIGHT`] son los estilos ahumado y claro (D112).
+//! Các trang vẽ bằng một bảng từ vựng thống nhất, chính là kiểu notch cổ điển:
+//! nền đen, nội dung trắng với độ mờ đục nhất định và một vài màu nhấn
+//! (`geom::palette`). Một [`Look`] dịch bảng từ vựng đó sang bảng màu riêng
+//! của mình khi vẽ. [`CLASSIC`] vẽ đúng nguyên bản những gì được yêu cầu;
+//! [`SMOKE`] và [`LIGHT`] là các kiểu kính khói và sáng (D112).
 
 use crate::geom::{palette, Color};
 
 #[derive(Debug, PartialEq)]
 pub struct Look {
-    /// El relleno del notch: lo que el clásico pinta de negro.
+    /// Màu nền của notch: thứ mà kiểu cổ điển vẽ bằng màu đen.
     pub ground: Color,
-    /// El contenido: lo que el clásico pinta de blanco.
+    /// Nội dung: thứ mà kiểu cổ điển vẽ bằng màu trắng.
     pub ink: Color,
-    /// Línea fina alrededor del notch.
+    /// Đường nét mảnh xung quanh notch.
     pub border: Color,
-    /// Fondo claro con contenido oscuro.
+    /// Nền sáng với nội dung tối.
     pub light: bool,
 }
 
@@ -27,9 +27,9 @@ pub const CLASSIC: Look = Look {
     light: false,
 };
 
-/// Cristal ahumado (D112): negro translúcido con un filo de luz; se intuye
-/// lo de detrás sin desenfocarlo. El borde va en el vocabulario del clásico
-/// (blanco a cierta opacidad).
+/// Kính khói (D112): đen bán trong suốt với một đường viền sáng mảnh; có thể
+/// lờ mờ thấy nền phía sau mà không làm mờ nó. Đường viền dùng bảng từ vựng
+/// của kiểu cổ điển (trắng ở một độ mờ đục nhất định).
 pub const SMOKE: Look = Look {
     ground: Color::rgba(0.04, 0.06, 0.11, 0.76),
     ink: Color::white(1.0),
@@ -37,7 +37,7 @@ pub const SMOKE: Look = Look {
     light: false,
 };
 
-/// Claro (D112): blanco casi opaco con la tinta oscura.
+/// Sáng (D112): trắng gần như đục với nét mực tối.
 pub const LIGHT: Look = Look {
     ground: Color::rgba(0.96, 0.97, 0.99, 0.96),
     ink: Color::rgba(0.06, 0.09, 0.16, 1.0),
@@ -45,9 +45,9 @@ pub const LIGHT: Look = Look {
     light: true,
 };
 
-/// El cristal claro (D133): sobre lo claro, el Esmerilado y el Líquido se
-/// vuelven blanquecinos y pintan con la tinta oscura del Claro. El fondo no
-/// se usa con el cristal en marcha (lo pinta el sombreador).
+/// Kính sáng (D133): trên nền sáng, Kính mờ và Kính lỏng chuyển sang hơi
+/// trắng và vẽ bằng nét mực tối của kiểu Sáng. Màu nền không được dùng khi
+/// hiệu ứng kính đang chạy (do shader trực tiếp vẽ).
 pub const GLASS_LIGHT: Look = Look {
     ground: LIGHT.ground,
     ink: LIGHT.ink,
@@ -55,8 +55,8 @@ pub const GLASS_LIGHT: Look = Look {
     light: true,
 };
 
-/// El `Look` de cada estilo. El cristal (esmerilado y líquido) pinta su
-/// propio fondo y usa la tinta del ahumado.
+/// `Look` của từng kiểu hiển thị. Kính (kính mờ và kính lỏng) tự vẽ nền riêng
+/// và dùng nét mực của kính khói.
 pub fn look_for(style: crate::settings::Style) -> &'static Look {
     use crate::settings::Style;
     match style {
@@ -67,12 +67,12 @@ pub fn look_for(style: crate::settings::Style) -> &'static Look {
 }
 
 impl Look {
-    /// El color con el que pintar una forma que la página pidió en `c`.
+    /// Màu dùng để tô một hình khối mà trang yêu cầu bằng màu `c`.
     pub fn paint(&self, c: Color) -> Color {
         self.map(c)
     }
 
-    /// El color con el que pintar texto (e iconos) que la página pidió en `c`.
+    /// Màu dùng để tô chữ (và biểu tượng) mà trang yêu cầu bằng màu `c`.
     pub fn paint_text(&self, c: Color) -> Color {
         self.map(c)
     }
@@ -87,8 +87,8 @@ impl Look {
                 v if v >= 1.0 => self.ink,
                 v => Color::lerp(self.ground, self.ink, v),
             };
-            // El alfa se multiplica: un fondo translúcido (ahumado) sigue
-            // siéndolo (D112).
+            // Alpha được nhân chồng: nền bán trong suốt (kính khói) vẫn giữ
+            // độ trong mờ của nó (D112).
             return base.with_alpha(base.a * c.a);
         }
         c
@@ -131,7 +131,7 @@ mod tests {
     fn smoke_keeps_the_ground_translucent() {
         let g = SMOKE.paint(palette::ISLAND);
         assert!(g.a > 0.6 && g.a < 0.9, "{g:?}");
-        assert_eq!(SMOKE.paint(Color::black(0.5)).a, g.a * 0.5, "el alfa se multiplica");
+        assert_eq!(SMOKE.paint(Color::black(0.5)).a, g.a * 0.5, "alpha được nhân lên");
         assert_eq!(SMOKE.paint_text(palette::TEXT), palette::TEXT);
     }
 
@@ -146,13 +146,13 @@ mod tests {
     #[test]
     fn inks_read_on_any_background() {
         use crate::settings_theme::contrast;
-        // El fondo del notch sobre negro y sobre blanco detrás.
+        // Nền notch đặt trên nền đen và nền trắng phía sau.
         for look in [&SMOKE, &LIGHT] {
             for behind in [Color::black(1.0), Color::white(1.0)] {
                 let ground = look.paint(palette::ISLAND);
                 let bg = Color::lerp(behind, ground.with_alpha(1.0), ground.a).with_alpha(1.0);
                 let ink = look.paint_text(Color::white(1.0));
-                assert!(contrast(ink, bg) >= 4.5, "{look:?} sobre {behind:?}: {}", contrast(ink, bg));
+                assert!(contrast(ink, bg) >= 4.5, "{look:?} trên {behind:?}: {}", contrast(ink, bg));
             }
         }
     }
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(look_for(Style::Classic), &CLASSIC);
         assert_eq!(look_for(Style::Smoke), &SMOKE);
         assert_eq!(look_for(Style::Light), &LIGHT);
-        // El cristal pinta su propio fondo; su tinta es la del ahumado.
+        // Kính tự vẽ nền riêng; nét mực là của kính khói.
         assert_eq!(look_for(Style::Liquid), &SMOKE);
         assert_eq!(look_for(Style::Frost), &SMOKE);
     }

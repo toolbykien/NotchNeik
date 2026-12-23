@@ -1,51 +1,50 @@
-//! Las cuentas del cristal (estilos Esmerilado y Líquido, D113), apartadas
-//! de Windows para probarlas aquí.
+//! Phép tính cho hiệu ứng kính (kiểu Kính mờ và Kính lỏng, D113), tách riêng
+//! khỏi Windows để kiểm thử tại đây.
 //!
-//! El cristal líquido no solo desenfoca la luz, la dobla: el borde convexo
-//! aumenta lo que tiene debajo como una lupa, el material es más grueso
-//! cuanto más grande es la forma, y el tinte oscurece solo lo que haga falta
-//! para que el texto se lea. El esmerilado es el mismo cristal con más
-//! desenfoque, sin lupa ni dispersión y algo más oscuro. El renderer
-//! (`app/src/glass.rs`) y su sombreador (`app/res/glass.hlsl`) usan los
-//! números y fórmulas de aquí; la app les da lo que vio la copia de pantalla.
+//! Kính lỏng không chỉ làm mờ ánh sáng mà còn bẻ cong nó: viền lồi phóng đại
+//! phần bên dưới như một thấu kính, vật liệu càng dày khi hình dạng càng lớn,
+//! và lớp phủ màu chỉ làm tối vừa đủ để chữ vẫn đọc được. Kính mờ là cùng
+//! chất liệu kính đó nhưng mờ hơn, không có hiệu ứng kính lúp hay tán sắc và
+//! hơi tối hơn một chút. Bộ dựng hình (`app/src/glass.rs`) và shader của nó
+//! (`app/res/glass.hlsl`) dùng các thông số và công thức từ đây; app truyền cho
+//! chúng dữ liệu thu được từ ảnh chụp màn hình.
 //!
-//! NotchNeik no pasa el cristal a claro según lo de
-//! detrás: siempre es oscuro y con la tinta blanca.
+//! NotchNeik không chuyển kính sang sáng theo nền phía sau: nó luôn tối với
+//! chữ trắng.
 
 use crate::geom::lerp;
 use crate::settings::Style;
 
-/// Exponente del perfil del borde: la lupa mueve un punto a `d` del borde
-/// `mag * (1 - d / bevel)^RIM_POWER` hacia el centro.
+/// Số mũ của biên dạng viền: hiệu ứng kính lúp dịch một điểm cách viền `d`
+/// một đoạn `mag * (1 - d / bevel)^RIM_POWER` vào phía tâm.
 pub const RIM_POWER: f32 = 1.5;
-/// `mag * RIM_POWER / bevel` queda por debajo de 1, así la posición que se
-/// muestrea, `d + offset(d)`, sigue entrando a medida que `d` crece: el borde
-/// aumenta lo que tiene debajo y nunca lo dobla sobre sí mismo.
+/// `mag * RIM_POWER / bevel` luôn nhỏ hơn 1, nhờ vậy vị trí lấy mẫu
+/// `d + offset(d)` tiếp tục đi vào trong khi `d` tăng: viền phóng đại phần
+/// bên dưới và không bao giờ gập ngược lên chính nó.
 pub const RIM_FOLD_GUARD: f32 = 0.85;
 
-/// Altos (DIPs) donde el cristal es más fino (el notch cerrado) y más
-/// grueso (una página abierta).
+/// Chiều cao (DIPs) tại đó kính mỏng nhất (notch đóng) và dày nhất (một trang
+/// đang mở).
 const THIN_H: f32 = 30.0;
 const THICK_H: f32 = 140.0;
 
-/// Lo sustancioso que es el cristal a un tamaño. Las longitudes, en DIPs.
+/// Độ dày dặn của lớp kính ở một kích thước nhất định. Độ dài tính bằng DIPs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thickness {
-    /// 0 para el notch cerrado, 1 para una página abierta.
+    /// 0 khi notch đóng, 1 khi mở một trang.
     pub t: f32,
-    /// Ancho de la banda curva del borde.
+    /// Bề rộng của dải viền cong.
     pub bevel: f32,
-    /// Cuánto hacia dentro mira el píxel más exterior del borde.
+    /// Mức độ điểm ảnh ngoài cùng của viền nhìn vào phía trong.
     pub mag: f32,
-    /// Alcance de la sombra bajo el notch, y cuánto cae. Juntos caben en el
-    /// margen de clics del notch (12 DIPs), la parte de la ventana que cada
-    /// frame redibuja alrededor.
+    /// Độ vươn của bóng đổ dưới notch và mức độ rủ xuống. Cả hai nằm gọn
+    /// trong vùng biên nhận nhấp chuột của notch (12 DIPs), phần cửa sổ được
+    /// vẽ lại xung quanh sau mỗi khung hình.
     pub shadow_reach: f32,
     pub shadow_drop: f32,
 }
 
-/// El cristal más grande es más grueso: borde más ancho, más curvatura,
-/// sombra más honda.
+/// Kính càng lớn thì càng dày: viền rộng hơn, độ cong lớn hơn, bóng đổ sâu hơn.
 pub fn thickness(height: f32) -> Thickness {
     let t = ((height - THIN_H) / (THICK_H - THIN_H)).clamp(0.0, 1.0);
     let bevel = lerp(8.0, 20.0, t);
@@ -58,7 +57,7 @@ pub fn thickness(height: f32) -> Thickness {
     }
 }
 
-/// Cuánto mueve la lupa hacia el centro un punto a `d` del borde.
+/// Mức độ hiệu ứng kính lúp kéo một điểm cách viền `d` vào phía tâm.
 pub fn rim_offset(d: f32, bevel: f32, mag: f32) -> f32 {
     if d >= bevel || bevel <= 0.0 {
         return 0.0;
@@ -74,12 +73,12 @@ fn to_linear(c: f32) -> f32 {
     }
 }
 
-/// Luminancia relativa de WCAG de un color sRGB (componentes de 0 a 1).
+/// Độ chói tương đối theo WCAG của một màu sRGB (các thành phần từ 0 đến 1).
 pub fn rel_luminance(c: [f32; 3]) -> f32 {
     0.2126 * to_linear(c[0]) + 0.7152 * to_linear(c[1]) + 0.0722 * to_linear(c[2])
 }
 
-/// Contraste de WCAG, de 1 a 21.
+/// Độ tương phản theo WCAG, từ 1 đến 21.
 pub fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
     let (la, lb) = (rel_luminance(a), rel_luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
@@ -89,9 +88,10 @@ fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
 }
 
-/// El menor tinte, entre `min` y `max`, de `toward` mezclado en el color del
-/// `material` del cristal que da a `ink` al menos `target` de contraste: deja
-/// ver tanto de lo de detrás como permite la lectura. `max` si ni así basta.
+/// Tỉ lệ pha màu nhỏ nhất, trong khoảng `min` đến `max`, của màu `toward`
+/// trộn vào màu `material` của kính để màu chữ `ink` đạt độ tương phản ít nhất
+/// là `target`: giữ hiển thị tối đa nền phía sau trong khi vẫn đọc được chữ.
+/// Trả về `max` nếu ngay cả `max` cũng chưa đủ.
 pub fn tint_for_contrast(material: [f32; 3], ink: [f32; 3], toward: [f32; 3], min: f32, max: f32, target: f32) -> f32 {
     let ok = |t: f32| contrast(mix3(material, toward, t), ink) >= target;
     if ok(min) {
@@ -112,43 +112,42 @@ pub fn tint_for_contrast(material: [f32; 3], ink: [f32; 3], toward: [f32; 3], mi
     hi
 }
 
-/// Lo que el cristal ve debajo: el color medio (sRGB, de 0 a 1), su
-/// luminancia, lo movido que está (el salto medio de brillo entre vecinos) y
-/// el color mediano (por canal), que unos pocos puntos claros u oscuros no
-/// mueven como mueven la media.
+/// Những gì lớp kính nhìn thấy bên dưới: màu trung bình (sRGB, từ 0 đến 1),
+/// độ chói của nó, mức độ rối mắt (bước nhảy độ sáng trung bình giữa các điểm
+/// lân cận) và màu trung vị (theo từng kênh), thứ mà một vài điểm sáng hoặc tối
+/// không làm lệch như trung bình cộng.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Backdrop {
     pub mean: [f32; 3],
     pub lum: f32,
     pub busy: f32,
     pub median: [f32; 3],
-    /// El color claro (percentil 85 por canal): con lo de detrás mitad claro
-    /// y mitad oscuro, el texto tiene que leerse también sobre lo claro.
+    /// Màu sáng (phân vị thứ 85 theo kênh): khi nền phía sau nửa sáng nửa tối,
+    /// chữ vẫn phải đọc được trên phần sáng.
     pub bright: [f32; 3],
-    /// El color oscuro (percentil 15 por canal): con el cristal claro y la
-    /// tinta oscura, el texto tiene que leerse también sobre lo oscuro (D133).
+    /// Màu tối (phân vị thứ 15 theo kênh): với kính sáng và chữ tối, chữ vẫn
+    /// phải đọc được trên phần tối (D133).
     pub dark: [f32; 3],
 }
 
-/// Si hay que subir la copia a la GPU: la primera, cada copia nueva
-/// (`generation` distinta de la subida) y tras perder la GPU.
+/// Có cần tải bản sao lên GPU hay không: lần đầu tiên, mỗi lần có bản sao mới
+/// (`generation` khác với bản đã tải) và sau khi GPU bị mất ngữ cảnh.
 pub fn needs_upload(generation: u64, uploaded: Option<u64>, has_copy: bool) -> bool {
     !has_copy || uploaded != Some(generation)
 }
 
-/// El contraste al que apunta el tinte: el 4,5:1 que pide el texto más un
-/// margen para lo que el esmerilado y el borde hacen al color después.
+/// Độ tương phản mục tiêu của lớp phủ màu: mức 4.5:1 tiêu chuẩn cho chữ cộng
+/// thêm một khoảng dự phòng cho những gì kính mờ và viền làm biến đổi màu sau đó.
 pub const TEXT_CONTRAST: f32 = 4.8;
 
-/// Muestrea una imagen BGRA (`stride` bytes por fila) dentro de `rect`
-/// (píxeles; izquierda y arriba incluidas, derecha y abajo no), cada `step`
-/// píxeles.
+/// Lấy mẫu ảnh BGRA (`stride` byte mỗi hàng) bên trong `rect` (tính theo điểm
+/// ảnh; bao gồm cạnh trái và trên, không gồm phải và dưới), mỗi `step` điểm ảnh.
 pub fn sample_backdrop(px: &[u8], stride: usize, rect: (i32, i32, i32, i32), step: usize) -> Option<Backdrop> {
     if stride < 4 {
         return None;
     }
-    // Solo lo que hay en la imagen (un rectángulo puede salirse de ella si la
-    // ventana creció y aún no llegó la copia siguiente).
+    // Chỉ lấy phần nằm trong ảnh (hình chữ nhật có thể vượt ra ngoài nếu cửa sổ
+    // vừa phóng to mà bản chụp kế tiếp chưa kịp tới).
     let (w, h) = ((stride / 4) as i32, (px.len() / stride) as i32);
     let (x0, y0, x1, y1) = (rect.0.max(0), rect.1.max(0), rect.2.min(w), rect.3.min(h));
     if x1 <= x0 || y1 <= y0 {
@@ -162,7 +161,7 @@ pub fn sample_backdrop(px: &[u8], stride: usize, rect: (i32, i32, i32, i32), ste
     };
     let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let (mut sum, mut n, mut steps, mut ns) = ([0.0f32; 3], 0u32, 0.0f32, 0u32);
-    // Cuántas veces sale cada valor de 8 bits en cada canal, para la mediana.
+    // Đếm số lần xuất hiện của mỗi giá trị 8-bit trên từng kênh để tính trung vị.
     let mut tally = [[0u32; 256]; 3];
     let mut y = y0;
     while y < y1 {
@@ -191,7 +190,7 @@ pub fn sample_backdrop(px: &[u8], stride: usize, rect: (i32, i32, i32, i32), ste
         return None;
     }
     let mean = sum.map(|v| v / n as f32);
-    // El valor de cada canal por debajo del cual queda la fracción `q`.
+    // Giá trị ở mỗi kênh mà phần tỉ lệ `q` nằm bên dưới nó.
     let percentile = |q: f32| {
         tally.map(|t| {
             let (want, mut seen) = (((n as f32 * q).ceil() as u32).max(1), 0u32);
@@ -217,41 +216,40 @@ pub fn sample_backdrop(px: &[u8], stride: usize, rect: (i32, i32, i32, i32), ste
     })
 }
 
-/// La sombra es más ligera sobre un fondo liso y más honda sobre uno movido
-/// (texto, fotos), para que el cristal siempre se despegue de lo de detrás.
+/// Bóng đổ nhẹ hơn trên nền phẳng và sâu hơn trên nền rối mắt (chữ, ảnh),
+/// giúp lớp kính luôn tách bạch khỏi phần phía sau.
 pub fn shadow_alpha(busy: f32, thick: f32) -> f32 {
     (0.10 + 0.06 * thick + 1.0 * busy).clamp(0.10, 0.30)
 }
 
-// ---------------------------------------------------------------- los dos cristales de NotchNeik
+// ---------------------------------------------------------------- hai chất liệu kính của NotchNeik
 
-/// Cómo es cada cristal (valores propios de NotchNeik, D113).
+/// Đặc tính của từng loại kính (thông số riêng của NotchNeik, D113).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
-    /// Desenfoque ligero y fuerte (DIPs de desviación típica), mezclados según
-    /// el grosor del cristal.
+    /// Độ mờ nhẹ và mạnh (độ lệch chuẩn tính theo DIPs), trộn theo độ dày kính.
     pub frost: (f32, f32),
-    /// Fuerza de la lupa del borde (0: sin lupa).
+    /// Cường độ thấu kính ở viền (0: không phóng đại).
     pub lens: f32,
-    /// Cuánto se ve nítido lo de detrás junto al borde (0: igual de
-    /// desenfocado en todo el cristal).
+    /// Mức độ sắc nét của nền phía sau ngay sát viền (0: mờ đồng đều trên toàn
+    /// bộ bề mặt kính).
     pub rim_sharp: f32,
-    /// Separación de los canales en el borde (el arcoíris de una lente).
+    /// Độ tách kênh màu ở viền (hiệu ứng cầu vồng của thấu kính).
     pub dispersion: f32,
-    /// Cuánto aviva el color (1: igual).
+    /// Mức độ làm rực màu (1: giữ nguyên).
     pub saturation: f32,
-    /// Tinte hacia negro: el mínimo y el máximo que elige el contraste.
+    /// Phủ màu về phía đen: ngưỡng tối thiểu và tối đa được chọn theo độ tương phản.
     pub tint: (f32, f32),
-    /// Brillo del filo y resplandor justo dentro del borde.
+    /// Độ sáng cạnh viền và quầng sáng ngay bên trong viền.
     pub rim: f32,
     pub glow: f32,
-    /// El contraste al que apunta el tinte con la tinta blanca; nunca por
-    /// debajo del 4,5:1 del texto.
+    /// Độ tương phản mục tiêu của lớp phủ màu với chữ trắng; không bao giờ
+    /// thấp hơn mức 4.5:1 cho chữ.
     pub contrast: f32,
 }
 
-/// Esmerilado: lo de detrás muy desenfocado y oscurecido, como el menú Inicio
-/// de Windows 11; sin lupa, sin dispersión y con un filo discreto.
+/// Kính mờ: nền phía sau rất mờ và tối, giống menu Start của Windows 11;
+/// không có kính lúp, không tán sắc và đường viền tinh tế.
 pub const FROST: Tuning = Tuning {
     frost: (10.0, 16.0),
     lens: 0.0,
@@ -264,8 +262,7 @@ pub const FROST: Tuning = Tuning {
     contrast: TEXT_CONTRAST,
 };
 
-/// Líquido: poco desenfoque, lupa en el borde, filo brillante y algo más de
-/// color.
+/// Kính lỏng: mờ nhẹ, có thấu kính ở viền, cạnh sáng rõ và màu sắc rực hơn một chút.
 pub const LIQUID: Tuning = Tuning {
     frost: (2.0, 6.5),
     lens: 1.0,
@@ -275,30 +272,29 @@ pub const LIQUID: Tuning = Tuning {
     tint: (0.20, 0.85),
     rim: 0.9,
     glow: 0.14,
-    // Con el margen justo sobre el 4,5:1: más luz y color, como el boceto.
+    // Vừa đủ biên độ trên mức 4.5:1: sáng hơn và rực màu hơn, đúng như bản phác thảo.
     contrast: 4.55,
 };
 
-// ---------------------------------------------------------------- el cristal claro (D133)
+// ---------------------------------------------------------------- kính sáng (D133)
 
-/// El blanco hacia el que se tiñe el cristal claro.
+/// Màu trắng mà kính sáng hướng tới khi pha màu.
 pub const LIGHT_WHITE: f32 = 0.985;
-/// El tinte hacia blanco del cristal claro: el mínimo y el máximo de serie.
+/// Mức phủ trắng của kính sáng: giá trị tối thiểu và tối đa mặc định.
 pub const LIGHT_TINT: (f32, f32) = (0.42, 0.88);
-/// Pasa a claro por encima de esta luminancia de lo de detrás y vuelve a
-/// oscuro por debajo de la otra; entre las dos no cambia.
+/// Chuyển sang sáng khi độ chói nền vượt ngưỡng này và quay lại tối khi xuống
+/// dưới ngưỡng kia; nằm giữa hai ngưỡng thì giữ nguyên.
 pub const FLIP_TO_LIGHT: f32 = 0.62;
 pub const FLIP_TO_DARK: f32 = 0.45;
-/// Lo que tiene que durar el cruce (segundos).
+/// Thời gian giao cắt phải duy trì (giây).
 pub const FLIP_HOLD: f64 = 0.25;
 
-/// El cristal cambia entre claro y oscuro con lo de detrás, con una banda
-/// muerta y una espera corta para que un fotograma claro que pasa no lo haga
-/// parpadear.
+/// Kính chuyển đổi giữa sáng và tối theo nền phía sau, có vùng trễ (dead-band)
+/// và khoảng chờ ngắn để một khung hình sáng thoáng qua không làm nhấp nháy.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flip {
     pub light: bool,
-    /// Cuándo cruzó por primera vez hacia el otro lado (segundos), si cruzó.
+    /// Thời điểm lần đầu vượt sang phía bên kia (giây), nếu có.
     pending_since: Option<f64>,
 }
 
@@ -310,7 +306,7 @@ impl Flip {
         }
     }
 
-    /// Da la luminancia media de lo de detrás en `now`; true si cambió.
+    /// Cập nhật theo độ chói trung bình của nền tại `now`; trả về true nếu đã đổi.
     pub fn update(&mut self, lum: f32, now: f64) -> bool {
         let wants = if self.light { lum >= FLIP_TO_DARK } else { lum > FLIP_TO_LIGHT };
         if wants == self.light {
@@ -331,24 +327,24 @@ impl Flip {
         }
     }
 
-    /// Cuándo vence la espera de un cruce, si hay uno esperando: hace falta
-    /// un frame entonces para que termine.
+    /// Thời điểm hết hạn chờ chuyển trạng thái, nếu đang chờ: cần thêm một
+    /// khung hình vào lúc đó để hoàn tất.
     pub fn pending_until(&self) -> Option<f64> {
         self.pending_since.map(|t| t + FLIP_HOLD)
     }
 
-    /// Salta directamente al lado de lo de detrás (el primer frame, un cambio
-    /// de modo, la vuelta del reposo).
+    /// Nhảy thẳng sang trạng thái khớp với nền phía sau (khung hình đầu tiên,
+    /// khi đổi chế độ, hoặc khi thoát trạng thái nghỉ).
     pub fn settle(&mut self, lum: f32) {
         self.light = lum > (FLIP_TO_LIGHT + FLIP_TO_DARK) / 2.0;
         self.pending_since = None;
     }
 }
 
-/// De dónde viene la luz que brilla en el filo (arriba a la izquierda).
+/// Hướng nguồn sáng phản chiếu trên cạnh viền (từ trên bên trái).
 pub const LIGHT_DIR: (f32, f32) = (-0.5, -0.866);
 
-/// El cristal de un estilo, si lo es.
+/// Thông số kính của một kiểu hiển thị, nếu kiểu đó có dùng kính.
 pub fn tuning_for(style: Style) -> Option<&'static Tuning> {
     match style {
         Style::Frost => Some(&FROST),
@@ -357,11 +353,11 @@ pub fn tuning_for(style: Style) -> Option<&'static Tuning> {
     }
 }
 
-/// Si el cristal (y con él la copia de la pantalla) tiene que estar en
-/// marcha: con el Esmerilado o el Líquido, el notch a la vista (spec 7.4) y
-/// fuera de las capturas (`hidden_in_capture`, el ajuste del usuario; si no,
-/// la copia lo vería a él mismo, D118). Si falta algo, nada: el estilo se
-/// pinta como el Ahumado.
+/// Kính (và theo đó là bản chụp màn hình) có cần chạy hay không: khi chọn
+/// Kính mờ hoặc Kính lỏng, notch đang hiển thị (spec 7.4) và được ẩn khỏi ảnh
+/// chụp màn hình (`hidden_in_capture`, tùy chọn của người dùng; nếu không bản
+/// chụp sẽ nhìn thấy chính notch, D118). Thiếu bất kỳ điều kiện nào thì tắt:
+/// kiểu hiển thị sẽ vẽ như Kính khói.
 pub fn glass_wanted(style: Style, notch_visible: bool, hidden_in_capture: bool) -> bool {
     notch_visible && hidden_in_capture && tuning_for(style).is_some()
 }
@@ -378,11 +374,11 @@ mod tests {
             let mut d = 0.0f32;
             while d <= th.bevel + 2.0 {
                 let sample = d + rim_offset(d, th.bevel, th.mag);
-                assert!(sample > last, "alto {h}: la muestra a {d} volvió atrás ({sample} <= {last})");
+                assert!(sample > last, "chiều cao {h}: mẫu tại {d} bị lùi lại ({sample} <= {last})");
                 last = sample;
                 d += 0.05;
             }
-            // El píxel más exterior mira más adentro; pasado el bisel nada se mueve.
+            // Điểm ảnh ngoài cùng nhìn vào sâu nhất; qua khỏi phần vát không còn dịch chuyển.
             assert!((rim_offset(0.0, th.bevel, th.mag) - th.mag).abs() < 1e-5);
             assert_eq!(rim_offset(th.bevel, th.bevel, th.mag), 0.0);
         }
@@ -398,7 +394,7 @@ mod tests {
         assert!(page.shadow_reach > closed.shadow_reach && page.shadow_drop > closed.shadow_drop);
         let mid = thickness(85.0);
         assert!(mid.bevel > closed.bevel && mid.bevel < page.bevel);
-        // La sombra cabe en el margen de clics (12 DIPs), que se redibuja.
+        // Bóng đổ nằm gọn trong vùng biên nhận nhấp chuột (12 DIPs) được vẽ lại.
         assert!(page.shadow_reach + page.shadow_drop < 12.0);
     }
 
@@ -406,7 +402,7 @@ mod tests {
     fn contrast_matches_wcag() {
         assert!((contrast([1.0; 3], [0.0; 3]) - 21.0).abs() < 0.01);
         assert!((contrast([0.5; 3], [0.5; 3]) - 1.0).abs() < 1e-5);
-        // #767676 sobre blanco es el clásico 4,54:1.
+        // #767676 trên nền trắng là tỉ lệ 4.54:1 kinh điển.
         let g = 0x76 as f32 / 255.0;
         assert!((contrast([g; 3], [1.0; 3]) - 4.54).abs() < 0.02);
     }
@@ -415,22 +411,22 @@ mod tests {
     fn tint_stops_where_text_becomes_readable() {
         let white = [1.0; 3];
         let black = [0.0; 3];
-        // El texto blanco sobre una página naranja clara pide un tinte de verdad.
+        // Chữ trắng trên nền cam nhạt đòi hỏi lớp phủ màu thực sự.
         let orange = [0.98, 0.70, 0.45];
         let t = tint_for_contrast(orange, white, black, 0.30, 0.9, 4.5);
         assert!(t > 0.30 && t < 0.9, "{t}");
         assert!(contrast(mix3(orange, black, t), white) >= 4.5);
-        // ...y solo ese: un poco menos no llega.
+        // ...và vừa khít mức đó: bớt một chút là không đạt.
         assert!(contrast(mix3(orange, black, t - 0.02), white) < 4.5);
-        // Sobre una página oscura ya se lee con el mínimo.
+        // Trên nền tối thì chỉ cần mức tối thiểu là đã đọc được.
         assert_eq!(tint_for_contrast([0.10, 0.10, 0.12], white, black, 0.30, 0.9, 4.5), 0.30);
-        // Un objetivo imposible da el máximo.
+        // Mục tiêu bất khả thi trả về mức tối đa.
         assert_eq!(tint_for_contrast([0.5; 3], [0.5; 3], black, 0.3, 0.6, 4.5), 0.6);
     }
 
     #[test]
     fn white_ink_reads_on_both_glasses_over_white() {
-        // Lo peor que puede haber detrás de un cristal oscuro: blanco puro.
+        // Trường hợp tệ nhất phía sau kính tối: màu trắng tinh.
         for tuning in [&FROST, &LIQUID] {
             let t = tint_for_contrast([1.0; 3], [1.0; 3], [0.0; 3], tuning.tint.0, tuning.tint.1, tuning.contrast);
             assert!(contrast(mix3([1.0; 3], [0.0; 3], t), [1.0; 3]) >= 4.5, "{tuning:?}");
@@ -439,7 +435,7 @@ mod tests {
 
     #[test]
     fn backdrop_sampling_sees_colour_and_busyness() {
-        // 8x4 BGRA: la mitad izquierda roja, la derecha blanca.
+        // BGRA 8x4: nửa trái màu đỏ, nửa phải màu trắng.
         let (w, h) = (8usize, 4usize);
         let mut px = vec![0u8; w * h * 4];
         for y in 0..h {
@@ -457,7 +453,7 @@ mod tests {
         assert!((all.mean[0] - 1.0).abs() < 1e-6 && (all.mean[1] - 0.5).abs() < 1e-6);
         assert!(all.busy > 0.0);
         assert!(sample_backdrop(&px, w * 4, (2, 2, 2, 3), 1).is_none());
-        // Un rectángulo que se sale solo lee lo que hay, nunca la fila siguiente.
+        // Hình chữ nhật vượt ra ngoài chỉ đọc phần có trong ảnh, không bao giờ tràn sang hàng kế.
         assert!(sample_backdrop(&px, w * 4, (-4, -4, 2, 2), 1).is_some());
         let right = sample_backdrop(&px, w * 4, (6, 0, 40, 1), 1).unwrap();
         assert_eq!(right.mean, [1.0, 1.0, 1.0]);
@@ -466,15 +462,15 @@ mod tests {
 
     #[test]
     fn every_new_copy_reaches_the_gpu() {
-        assert!(needs_upload(1, None, false), "la primera");
-        assert!(!needs_upload(1, Some(1), true), "la misma ya está");
-        assert!(needs_upload(2, Some(1), true), "llegó una nueva");
-        assert!(needs_upload(1, Some(1), false), "se perdió la GPU");
+        assert!(needs_upload(1, None, false), "lần đầu tiên");
+        assert!(!needs_upload(1, Some(1), true), "bản hiện tại đã có");
+        assert!(needs_upload(2, Some(1), true), "có bản mới");
+        assert!(needs_upload(1, Some(1), false), "mất kết nối GPU");
     }
 
     #[test]
     fn the_tint_looks_at_the_bright_part() {
-        // Mitad blanca (una barra de pestañas) y mitad oscura (el fondo).
+        // Nửa trắng (thanh tab) và nửa tối (hình nền).
         let (w, h) = (20usize, 20usize);
         let mut px = vec![0u8; w * h * 4];
         for y in 0..h / 2 {
@@ -488,13 +484,13 @@ mod tests {
         let t = tint_for_contrast(b.bright, white, [0.0; 3], LIQUID.tint.0, LIQUID.tint.1, LIQUID.contrast);
         assert!(
             contrast(mix3([1.0; 3], [0.0; 3], t), white) >= 4.5,
-            "el texto se lee sobre la parte blanca"
+            "chữ đọc được trên phần nền trắng"
         );
     }
 
     #[test]
     fn a_few_dark_specks_dont_lighten_the_tint_choice() {
-        // Una página blanca con iconos y texto oscuros: 85 píxeles claros, 15 negros.
+        // Trang trắng có biểu tượng và chữ tối: 85 điểm ảnh sáng, 15 điểm đen.
         let light = [0xF4u8, 0xF5, 0xF7];
         let mut px = Vec::new();
         for i in 0..100 {
@@ -509,8 +505,8 @@ mod tests {
             b.median
         );
         assert!(b.mean[0] < b.median[0] - 0.1);
-        // Cristal oscuro con tinta blanca, tintado para la media, no llega a
-        // 4,5:1 donde está casi todo el cristal; tintado para la mediana, sí.
+        // Kính tối với chữ trắng, nếu phủ màu theo giá trị trung bình thì không đạt
+        // 4.5:1 ở phần lớn mặt kính; phủ theo trung vị thì đạt.
         let (white, black) = ([1.0; 3], [0.0; 3]);
         let t_mean = tint_for_contrast(b.mean, white, black, 0.30, 0.88, 4.5);
         let t_median = tint_for_contrast(b.median, white, black, 0.30, 0.88, TEXT_CONTRAST);
@@ -520,7 +516,7 @@ mod tests {
 
     #[test]
     fn the_dark_percentile_sees_the_dark_half() {
-        // Mitad blanca y mitad negra, como en `the_tint_looks_at_the_bright_part`.
+        // Nửa trắng và nửa đen, giống như trong `the_tint_looks_at_the_bright_part`.
         let (w, h) = (20usize, 20usize);
         let mut px = vec![0u8; w * h * 4];
         for y in 0..h / 2 {
@@ -598,12 +594,12 @@ mod tests {
         assert_eq!(FROST.dispersion, 0.0);
         assert_eq!(FROST.rim_sharp, 0.0);
         assert!(FROST.frost.0 > LIQUID.frost.0 && FROST.frost.1 > LIQUID.frost.1);
-        // Algo más oscuro y menos vivo que el líquido.
+        // Hơi tối hơn và ít rực màu hơn so với kính lỏng.
         assert!(FROST.tint.0 > LIQUID.tint.0);
         assert!(FROST.saturation < LIQUID.saturation);
         assert!(LIQUID.lens > 0.0 && LIQUID.dispersion > 0.0);
-        // El líquido, más luminoso y con más color que el esmerilado (el
-        // boceto), pero sin bajar del 4,5:1 del texto.
+        // Kính lỏng sáng hơn và rực màu hơn kính mờ (theo bản phác thảo),
+        // nhưng không hạ xuống dưới ngưỡng 4.5:1 cho chữ.
         assert!(LIQUID.contrast >= 4.5 && LIQUID.contrast < FROST.contrast);
         assert!(LIQUID.saturation >= 1.5);
     }
@@ -616,11 +612,11 @@ mod tests {
             assert!(!glass_wanted(s, true, true), "{s:?}");
             assert!(tuning_for(s).is_none());
         }
-        // Escondido (pantalla completa): nada, ni con el líquido.
+        // Khi ẩn (toàn màn hình): không chạy, kể cả với kính lỏng.
         assert!(!glass_wanted(Style::Frost, false, true));
         assert!(!glass_wanted(Style::Liquid, false, true));
-        // Con el notch en las capturas el cristal se vería a sí mismo: nada
-        // (se pinta como el Ahumado; D118).
+        // Khi notch xuất hiện trong ảnh chụp màn hình thì kính sẽ tự nhìn thấy chính mình:
+        // tắt đi (vẽ như Kính khói; D118).
         assert!(!glass_wanted(Style::Liquid, true, false));
         assert!(!glass_wanted(Style::Frost, true, false));
         assert_eq!(tuning_for(Style::Frost), Some(&FROST));

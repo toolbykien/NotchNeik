@@ -1,8 +1,8 @@
-//! La batería de los dispositivos HID (spec de dispositivos, 5.1 y 5.3): el
-//! hilo `notchneik-hidbat` duerme en su canal y hace una ronda al arrancar, al
-//! llegar o irse un dispositivo, al pedirla la app (abrir el notch, volver
-//! de suspensión) y cada `POLL_EVERY_S` si algún dispositivo necesita
-//! pregunta. Solo manda a la UI lo que cambia.
+//! Pin của các thiết bị HID (spec thiết bị, 5.1 và 5.3):
+//! thread `notchneik-hidbat` ngủ chờ trên channel của nó và chạy một lượt
+//! khi khởi động, khi thiết bị gắn vào hoặc rút ra, khi app yêu cầu (mở notch,
+//! quay lại từ chế độ ngủ) và mỗi `POLL_EVERY_S` nếu có thiết bị cần hỏi thăm.
+//! Chỉ gửi lên UI những gì thay đổi.
 
 pub mod hid;
 pub mod hidpp;
@@ -22,9 +22,9 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
 
-/// Un receptor saca varias colecciones de golpe: se espera a que se calme.
+/// Một receiver xuất hiện nhiều collection cùng lúc: chờ cho ổn định.
 const ARRIVAL_SETTLE: Duration = Duration::from_secs(1);
-/// Al parar, lo que se espera al hilo (puede estar dentro de una consulta).
+/// Khi dừng, thời gian chờ thread (có thể đang thực hiện một truy vấn).
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 enum Msg {
@@ -38,16 +38,16 @@ pub struct HidBatteryService {
     done: Receiver<()>,
     thread: Option<JoinHandle<()>>,
     notify: Option<HCMNOTIFICATION>,
-    /// El `Sender` que usa la función de aviso de Windows (se suelta al
-    /// quitar el registro).
+    /// `Sender` được hàm callback thông báo của Windows sử dụng (được giải phóng sau khi
+    /// hủy đăng ký).
     notify_ctx: *mut Sender<Msg>,
 }
 
-// SAFETY: `notify_ctx` solo lo lee la función de aviso, y se suelta después
-// de quitar el registro, que espera a las llamadas en curso.
+// SAFETY: `notify_ctx` chỉ được đọc bởi hàm thông báo và được giải phóng sau khi
+// hủy đăng ký, thao tác hủy sẽ chờ các lời gọi đang chạy kết thúc.
 unsafe impl Send for HidBatteryService {}
 
-/// Cuánto esperar hasta la próxima ronda de fondo; `None` = sin plazo.
+/// Thời gian chờ đến lượt chạy nền tiếp theo; `None` = không giới hạn thời gian.
 fn plan_wait(now_s: f64, last_round_s: Option<f64>, any_polled: bool) -> Option<Duration> {
     next_round(last_round_s, now_s, any_polled).map(|t| Duration::from_secs_f64((t - now_s).max(0.0)))
 }
@@ -60,7 +60,7 @@ unsafe extern "system" fn on_notify(
     _size: u32,
 ) -> u32 {
     if action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL || action == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL {
-        // SAFETY: `ctx` es el `Sender` que vive hasta quitar el registro.
+        // SAFETY: `ctx` là `Sender` tồn tại cho đến khi hủy đăng ký.
         if let Some(tx) = unsafe { (ctx as *const Sender<Msg>).as_ref() } {
             let _ = tx.send(Msg::Arrival);
         }
@@ -93,7 +93,7 @@ impl HidBatteryService {
             },
         };
         let mut h = HCMNOTIFICATION::default();
-        // SAFETY: el filtro vive durante la llamada; el contexto, hasta `Drop`.
+        // SAFETY: bộ lọc tồn tại trong suốt lời gọi; ngữ cảnh tồn tại đến `Drop`.
         let r = unsafe { CM_Register_Notification(&filter, Some(notify_ctx as *const _), Some(on_notify), &mut h) };
         let notify = if r == CR_SUCCESS {
             Some(h)
@@ -110,7 +110,7 @@ impl HidBatteryService {
         })
     }
 
-    /// Pedir una ronda ya.
+    /// Yêu cầu chạy một lượt ngay.
     pub fn refresh(&self) {
         let _ = self.tx.send(Msg::Refresh);
     }
@@ -119,10 +119,10 @@ impl HidBatteryService {
 impl Drop for HidBatteryService {
     fn drop(&mut self) {
         if let Some(h) = self.notify.take() {
-            // SAFETY: el registro es nuestro; espera a los avisos en curso.
+            // SAFETY: đăng ký thuộc sở hữu của ta; chờ các thông báo đang chạy.
             let _ = unsafe { CM_Unregister_Notification(h) };
         }
-        // SAFETY: ya no hay avisos que lo usen.
+        // SAFETY: không còn thông báo nào dùng nó nữa.
         drop(unsafe { Box::from_raw(self.notify_ctx) });
         let _ = self.tx.send(Msg::Stop);
         let Some(thread) = self.thread.take() else { return };
@@ -138,8 +138,8 @@ impl Drop for HidBatteryService {
 fn run(sink: EventSink, rx: Receiver<Msg>) {
     let start = Instant::now();
     let secs = || start.elapsed().as_secs_f64();
-    // `Windows.Gaming.Input` necesita el hilo en el apartamento MTA.
-    // SAFETY: se sale de él al acabar el hilo.
+    // `Windows.Gaming.Input` cần thread nằm trong MTA apartment.
+    // SAFETY: thoát khỏi nó khi thread kết thúc.
     let com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     let mut reader = table::Reader::default();
     let mut logitech = hidpp::Logitech::default();
@@ -147,7 +147,7 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
     let mut last_round: Option<f64> = None;
     let mut any_polled = false;
     let mut arrival: Option<f64> = None;
-    let mut due = true; // la primera ronda, al arrancar
+    let mut due = true; // lượt đầu tiên, khi khởi động
     loop {
         if due {
             due = false;
@@ -182,14 +182,14 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
         }
     }
     if com.is_ok() {
-        // SAFETY: se entró arriba, en este mismo hilo.
+        // SAFETY: đã vào ở trên, trong chính thread này.
         unsafe { windows::Win32::System::Com::CoUninitialize() };
     }
 }
 
-/// Lo que hay que mandar: lo que cambió y `DeviceGone` de lo que ya no
-/// está, por dispositivo y fuente. Un dispositivo que no contesta solo sale
-/// (dormido) si antes contestó.
+/// Những gì cần gửi: các thay đổi và `DeviceGone` cho thiết bị không còn nữa,
+/// theo từng thiết bị và nguồn. Thiết bị không phản hồi chỉ được gửi ra
+/// (trạng thái ngủ) nếu trước đó từng phản hồi.
 fn changes(sent: &mut HashMap<(DeviceId, Source), DeviceReading>, readings: Vec<DeviceReading>) -> Vec<AppEvent> {
     let mut out = Vec::new();
     let mut seen = Vec::with_capacity(readings.len());

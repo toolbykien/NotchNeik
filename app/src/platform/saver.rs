@@ -1,28 +1,28 @@
-//! Los guardados de `data.json` y `settings.json`, fuera del hilo de UI (O15).
+//! Các thao tác lưu `data.json` và `settings.json`, chạy ngoài luồng UI (O15).
 //!
-//! La UI serializa y entrega (ruta, bytes); un hilo corto (`notchneik-save`)
-//! escribe con `save_bytes_atomic` (temporal, `fsync`, respaldo y renombrado)
-//! y termina en cuanto la cola se vacía: en reposo no hay hilo. De cada
-//! archivo solo se guarda el último estado pedido. Al salir, `flush` espera
-//! a que se escriba todo antes de parar nada.
+//! UI tuần tự hóa và giao (đường dẫn, bytes); một luồng ngắn (`notchneik-save`)
+//! ghi bằng `save_bytes_atomic` (tệp tạm, `fsync`, sao lưu và đổi tên) rồi kết
+//! thúc ngay khi hàng đợi trống: lúc nhàn rỗi không có luồng nào. Với mỗi tệp
+//! chỉ lưu trạng thái mới nhất được yêu cầu. Khi thoát, `flush` chờ ghi xong
+//! toàn bộ trước khi dừng bất cứ thứ gì.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Lo pendiente: por archivo, el último contenido pedido, en orden de llegada.
+/// Hàng đợi đang chờ: theo từng tệp, nội dung cuối cùng được yêu cầu, theo thứ tự đến.
 #[derive(Default)]
 struct Queue {
     jobs: Vec<(PathBuf, Vec<u8>)>,
-    /// Si hay un hilo escribiendo (o a punto de mirar la cola).
+    /// Có một luồng đang ghi (hoặc chuẩn bị kiểm tra hàng đợi).
     busy: bool,
-    /// Los archivos cuyo último guardado falló: la UI no debe darlos por escritos.
+    /// Các tệp mà lần lưu gần nhất bị lỗi: UI không được coi là đã ghi xong.
     failed: HashSet<PathBuf>,
 }
 
 impl Queue {
-    /// Pone `bytes` para `path`, sustituyendo lo que aún no se escribió.
+    /// Đặt `bytes` cho `path`, thay thế phần chưa kịp ghi.
     fn put(&mut self, path: PathBuf, bytes: Vec<u8>) {
         match self.jobs.iter_mut().find(|(p, _)| *p == path) {
             Some(job) => job.1 = bytes,
@@ -41,7 +41,7 @@ pub struct Saver {
 }
 
 impl Saver {
-    /// Guarda `bytes` en `path` en segundo plano.
+    /// Lưu `bytes` vào `path` ở nền.
     pub fn save(&self, path: PathBuf, bytes: Vec<u8>) {
         let (lock, _) = &*self.shared;
         let Ok(mut q) = lock.lock() else { return };
@@ -57,18 +57,18 @@ impl Saver {
             .name("notchneik-save".into())
             .spawn(move || run(&shared));
         if let Err(e) = spawned {
-            // Sin hilo, se escribe aquí: perder el guardado sería peor.
+            // Không tạo được luồng thì ghi trực tiếp tại đây: mất dữ liệu lưu còn tệ hơn.
             pwarn!("save thread failed to start ({e}); saving on the UI thread");
             run(&self.shared);
         }
     }
 
-    /// Si el último guardado de `path` falló (para volver a intentarlo).
+    /// Lần lưu gần nhất của `path` có thất bại không (để thử lại).
     pub fn failed(&self, path: &PathBuf) -> bool {
         self.shared.0.lock().is_ok_and(|q| q.failed.contains(path))
     }
 
-    /// Espera a que todo lo pedido esté en disco, como mucho `limit`.
+    /// Chờ mọi yêu cầu được ghi xuống đĩa, tối đa `limit`.
     pub fn flush(&self, limit: Duration) {
         let (lock, cv) = &*self.shared;
         let end = Instant::now() + limit;
@@ -87,7 +87,7 @@ impl Saver {
     }
 }
 
-/// El hilo: escribe hasta vaciar la cola y se va.
+/// Luồng nền: ghi cho tới khi cạn hàng đợi rồi thoát.
 fn run(shared: &(Mutex<Queue>, Condvar)) {
     let (lock, cv) = shared;
     loop {
@@ -140,14 +140,14 @@ mod tests {
         }
         saver.flush(Duration::from_secs(5));
         assert_eq!(fs::read_to_string(&path).unwrap(), "{\"n\":19}");
-        assert!(!saver.shared.0.lock().unwrap().busy, "sin trabajo no queda hilo");
+        assert!(!saver.shared.0.lock().unwrap().busy, "không còn việc thì không giữ luồng");
         assert!(!saver.failed(&path));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_failed_save_is_reported() {
-        // Un directorio donde va el archivo: no se puede escribir.
+        // Tạo thư mục tại vị trí tệp để không thể ghi được.
         let dir = std::env::temp_dir().join(format!("notchneik-saver-fail-{}", std::process::id()));
         let path = dir.join("data.json");
         let _ = fs::remove_dir_all(&dir);

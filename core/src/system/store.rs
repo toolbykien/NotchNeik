@@ -23,22 +23,22 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Versión del esquema de `data.json`. 2: registro de agua (`water`).
-/// 3: tareas (`todo`). 4: `repeat_day` en las tareas y lectura tolerante (D66).
-/// 5: el Shelf (`shelf`, D81).
+/// Phiên bản lược đồ của `data.json`. 2: nhật ký uống nước (`water`).
+/// 3: tác vụ (`todo`). 4: `repeat_day` trong tác vụ và đọc khoan dung (D66).
+/// 5: Shelf (`shelf`, D81).
 pub const STORE_VERSION: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Store {
     pub version: u32,
-    /// Última página abierta, para volver a ella al arrancar.
+    /// Trang mở gần nhất, để quay lại khi khởi động.
     pub last_page: String,
-    /// Los tragos de agua de los últimos días (`water::KEEP_DAYS`).
+    /// Các lần uống nước trong những ngày gần đây (`water::KEEP_DAYS`).
     pub water: Vec<crate::water::WaterEntry>,
-    /// Las tareas y sus listas (D57).
+    /// Các tác vụ và danh sách của chúng (D57).
     pub todo: crate::todo::Todo,
-    /// Lo que se ha dejado en el Shelf (D81).
+    /// Những gì đã đặt trong Shelf (D81).
     pub shelf: crate::shelf::Shelf,
 }
 
@@ -55,11 +55,11 @@ impl Default for Store {
 }
 
 impl Store {
-    /// Lleva un `data.json` de una versión anterior a la actual. De la 1 a la
-    /// 2 se añade `water`, de la 2 a la 3 `todo` (con la lista Personal) y de
-    /// la 3 a la 4 `repeat_day` (vacío: "Every month" vuelve al día de su
-    /// fecha) y de la 4 a la 5 `shelf` (vacío); serde ya los rellena. Repara
-    /// además las tareas y el Shelf editados a mano.
+    /// Nâng cấp `data.json` từ phiên bản cũ lên phiên bản hiện tại. Từ 1 lên 2
+    /// thêm `water`, từ 2 lên 3 thêm `todo` (với danh sách Personal), từ 3 lên 4
+    /// thêm `repeat_day` (rỗng: "Every month" lấy lại ngày của tác vụ) và từ 4
+    /// lên 5 thêm `shelf` (rỗng); serde tự điền sẵn các trường này. Ngoài ra
+    /// còn sửa chữa các tác vụ và Shelf bị chỉnh tay.
     pub fn migrated(mut self) -> Self {
         if self.version < STORE_VERSION {
             self.version = STORE_VERSION;
@@ -69,8 +69,8 @@ impl Store {
         self
     }
 
-    /// Lo escribió una versión más nueva de la app: se lee, pero no se
-    /// sobrescribe (como `settings.json`, D22).
+    /// Được ghi bởi một phiên bản ứng dụng mới hơn: vẫn đọc, nhưng không ghi
+    /// đè lên (giống `settings.json`, D22).
     pub fn from_a_newer_version(&self) -> bool {
         self.version > STORE_VERSION
     }
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn data_saves_are_compact_and_keep_their_backup() {
-        // O17: data.json se reescribe a menudo y nadie lo edita a mano.
+        // O17: data.json được ghi lại thường xuyên và không ai chỉnh tay.
         let d = tmpdir("compact");
         let (pretty, compact) = (d.join("pretty.json"), d.join("compact.json"));
         save_json_atomic(&pretty, &sample(1)).unwrap();
@@ -563,7 +563,7 @@ mod tests {
         let (bak, _): (Store, _) = load_json(&backup_path(&compact));
         assert_eq!(bak, sample(1));
         let (p, c) = (fs::read(&pretty).unwrap(), fs::read(&backup_path(&compact)).unwrap());
-        assert!(c.len() < p.len() && !c.contains(&b'\n'), "sin sangría ni saltos de línea");
+        assert!(c.len() < p.len() && !c.contains(&b'\n'), "không thụt lề và không xuống dòng");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -595,8 +595,8 @@ mod tests {
         assert_eq!(cur, sample(2));
         // No temp files are left behind.
         assert_eq!(names(&d), vec!["store.bak.json".to_string(), "store.json".to_string()]);
-        // El respaldo es un enlace duro (O15): el siguiente guardado lo
-        // sustituye por la versión de antes, sin tocar la nueva.
+        // Bản sao lưu là một liên kết cứng (O15): lần lưu tiếp theo sẽ thay
+        // thế nó bằng phiên bản trước đó, không đụng tới bản mới.
         save_json_atomic(&p, &sample(3)).unwrap();
         let (bak, _): (Store, _) = load_json(&backup_path(&p));
         assert_eq!(bak, sample(2));

@@ -1,12 +1,11 @@
-//! Las apps de la carpeta "Aplicaciones" de Windows (las de la Tienda
-//! también, D131): no tienen ruta de archivo, se abren con
-//! `shell:AppsFolder\<id>`. El Shelf las guarda así cuando se arrastran desde
-//! el menú Inicio.
+//! Các ứng dụng trong thư mục "Applications" của Windows (cả ứng dụng từ
+//! Store, D131): không có đường dẫn tệp, được mở bằng `shell:AppsFolder\<id>`.
+//! Shelf lưu chúng theo dạng này khi kéo từ menu Start.
 
-/// Lo que va delante del id de una app de la carpeta "Aplicaciones".
+/// Tiền tố đứng trước id của một ứng dụng trong thư mục "Applications".
 pub const APPS_FOLDER: &str = "shell:AppsFolder\\";
 
-/// Si `path` es una app de la carpeta "Aplicaciones" (`shell:AppsFolder\id`).
+/// `path` có phải là ứng dụng trong thư mục "Applications" (`shell:AppsFolder\id`) không.
 pub fn is_shell_app(path: &str) -> bool {
     path.len() > APPS_FOLDER.len() && path.get(..APPS_FOLDER.len()).is_some_and(|p| p.eq_ignore_ascii_case(APPS_FOLDER))
 }

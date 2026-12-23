@@ -1,19 +1,18 @@
-//! El trabajador del Shelf (spec del Shelf 6.5 y 6.6, D84): un hilo
-//! `notchneik-shelf`, un STA porque es lo que esperan los extractores de
-//! miniaturas del Shell, que comprueba rutas (si existen, si son carpeta y
-//! su tamaño) y saca miniaturas. Nada de esto toca el disco en el hilo de
-//! UI; las respuestas llegan como `AppEvent::ShelfStat` y
-//! `AppEvent::ShelfThumb`.
+//! Worker của Shelf (spec Shelf 6.5 và 6.6, D84): một luồng `notchneik-shelf`
+//! chạy STA vì đó là yêu cầu của các trình trích xuất ảnh thu nhỏ Shell, dùng
+//! để kiểm tra đường dẫn (tồn tại, thư mục hay tệp và kích thước) và lấy ảnh
+//! thu nhỏ. Không thao tác đĩa nào diễn ra trên luồng UI; kết quả trả về dưới
+//! dạng `AppEvent::ShelfStat` và `AppEvent::ShelfThumb`.
 //!
-//! * Duerme en su canal: sin peticiones no gasta nada.
-//! * Una miniatura ya pedida no se pide dos veces, y cada petición se
-//!   contesta una vez, también si el trabajador falla.
-//! * Una ruta de red que falla (o tarda) se deja en paz un rato (60 s, que
-//!   dobla hasta 10 min), y todo su recurso compartido o unidad si el fallo
-//!   dice que no se llega: un servidor caído no atasca el trabajador. Lo que
-//!   está en respiro no se contesta (la app conserva lo que sabía).
-//! * Las rutas de red piden solo el icono.
-//! * El log no lleva rutas ni nombres.
+//! * Ngủ trên kênh của mình: không có yêu cầu thì không tốn tài nguyên.
+//! * Ảnh thu nhỏ đang được yêu cầu sẽ không yêu cầu lại, và mỗi yêu cầu chỉ
+//!   trả lời một lần, kể cả khi worker gặp sự cố.
+//! * Đường dẫn mạng bị lỗi (hoặc chậm) sẽ được tạm bỏ qua một lúc (60 s,
+//!   nhân đôi lên tối đa 10 phút), và áp dụng cho cả thư mục chia sẻ hoặc ổ
+//!   mạng đó nếu lỗi báo không tới được: một máy chủ sập không làm nghẽn worker.
+//!   Mục đang tạm nghỉ sẽ không trả lời (app giữ nguyên thông tin cũ).
+//! * Đường dẫn mạng chỉ lấy biểu tượng (icon).
+//! * Log không ghi đường dẫn hay tên tệp.
 
 use crate::events::{AppEvent, EventSink};
 use crate::gfx::{Image, ImageData};
@@ -38,31 +37,30 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
 
-/// Los iconos (archivos sin miniatura) van dentro de la tarjeta con aire
-/// alrededor, no de borde a borde.
+/// Biểu tượng (tệp không có ảnh thu nhỏ) nằm gọn trong thẻ có khoảng trống
+/// xung quanh, không sát mép.
 const ICON_FRACTION: f32 = 0.72;
-/// Miniaturas que el trabajador recuerda, para no volver a sacar las de un
-/// archivo que no cambió.
+/// Số ảnh thu nhỏ worker ghi nhớ lại để tránh trích xuất lại tệp không đổi.
 const THUMB_CACHE: usize = 64;
-/// Primer respiro tras fallar una ruta de red; dobla con cada repetición.
+/// Thời gian tạm nghỉ đầu tiên sau khi lỗi đường dẫn mạng; nhân đôi mỗi lần lặp lại.
 const NET_BACKOFF: Duration = Duration::from_secs(60);
-/// Respiro más largo para una ruta o un recurso compartido.
+/// Thời gian tạm nghỉ tối đa cho một đường dẫn hoặc thư mục chia sẻ.
 const NET_BACKOFF_MAX: Duration = Duration::from_secs(10 * 60);
-/// Un fallo de red al menos así de lento quiere decir que no se llega.
+/// Lỗi mạng chậm ít nhất bằng mức này nghĩa là không kết nối được.
 const NET_SLOW: Duration = Duration::from_millis(1500);
-/// Respiros que se guardan antes de podar los caducados.
+/// Số mục tạm nghỉ lưu giữ trước khi dọn các mục hết hạn.
 const BACKOFF_CAP: usize = 256;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// ---------------------------------------------------------------- peticiones
+// ---------------------------------------------------------------- yêu cầu
 
-/// Una miniatura pedida. Se contesta una vez: con [`ThumbJob::reply`] o, si
-/// se suelta sin contestar (trabajador caído), sin imagen. Antes de
-/// contestar sale de [`PENDING`], así que una petición hecha en respuesta a
-/// la contestación vuelve a encolarse.
+/// Một yêu cầu ảnh thu nhỏ. Chỉ trả lời một lần: qua [`ThumbJob::reply`] hoặc,
+/// nếu bị hủy mà chưa trả lời (worker sập), trả về không có ảnh. Trước khi
+/// trả lời sẽ xóa khỏi [`PENDING`], nên một yêu cầu mới gửi ra khi phản hồi
+/// sẽ được đưa vào hàng đợi lại.
 struct ThumbJob {
     path: String,
     px: u32,
@@ -91,24 +89,24 @@ impl Drop for ThumbJob {
 enum Job {
     Stat(Vec<String>, EventSink),
     Thumb(ThumbJob),
-    /// Soltar la caché de miniaturas (con el reposo del GPU, D86).
+    /// Giải phóng bộ nhớ đệm ảnh thu nhỏ (khi GPU nghỉ, D86).
     Forget,
 }
 
-/// Miniaturas pedidas que aún no tienen respuesta (rutas exactas).
+/// Các ảnh thu nhỏ đã yêu cầu nhưng chưa có phản hồi (đường dẫn chính xác).
 static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static QUEUE: Mutex<Option<Sender<Job>>> = Mutex::new(None);
 
-/// Comprueba `paths` en el trabajador; contesta `AppEvent::ShelfStat` con
-/// las que no están en respiro.
+/// Kiểm tra `paths` trên worker; trả lời `AppEvent::ShelfStat` cho các đường
+/// dẫn không nằm trong thời gian tạm nghỉ.
 pub fn request_stat(paths: Vec<String>, sink: EventSink) {
     if !paths.is_empty() {
         send(Job::Stat(paths, sink));
     }
 }
 
-/// Saca la miniatura de `path` a `px` píxeles en el trabajador; contesta
-/// `AppEvent::ShelfThumb`. Una ruta ya pedida no se vuelve a pedir.
+/// Lấy ảnh thu nhỏ của `path` ở kích thước `px` pixel trên worker; trả lời
+/// `AppEvent::ShelfThumb`. Đường dẫn đang chờ sẽ không được yêu cầu lại.
 pub fn request_thumb(path: String, px: u32, sink: EventSink) {
     if !lock(&PENDING).insert(path.clone()) {
         return;
@@ -125,8 +123,8 @@ pub fn request_thumb(path: String, px: u32, sink: EventSink) {
     send(Job::Thumb(job));
 }
 
-/// Suelta las miniaturas que el trabajador recuerda. Sin trabajador en
-/// marcha no hay nada que soltar y no se arranca uno.
+/// Giải phóng các ảnh thu nhỏ worker đang nhớ. Nếu chưa có worker nào đang
+/// chạy thì không có gì để giải phóng và cũng không khởi động thêm.
 pub fn forget() {
     if let Some(tx) = lock(&QUEUE).as_ref() {
         let _ = tx.send(Job::Forget);
@@ -138,7 +136,7 @@ fn send(mut job: Job) {
     if let Some(tx) = queue.as_ref() {
         match tx.send(job) {
             Ok(()) => return,
-            // El trabajador ya no está (no sale solo): se arranca otro.
+            // Worker không còn nữa (nó không tự thoát): khởi động worker khác.
             Err(mpsc::SendError(j)) => job = j,
         }
     }
@@ -149,7 +147,7 @@ fn send(mut job: Job) {
             *queue = Some(tx);
         }
         Err(e) => {
-            // Soltar el trabajo contesta la miniatura sin imagen.
+            // Giải phóng job sẽ trả lời yêu cầu ảnh thu nhỏ bằng None.
             crate::pwarn!("shelf worker failed to start: {e}");
             *queue = None;
         }
@@ -160,7 +158,7 @@ fn worker(rx: Receiver<Job>) {
     crate::services::background_thread();
     let _com = ComInit::new(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     let mut thumbs = Thumbs::default();
-    // Bloquea mientras no hay nada que hacer: sin sondeo.
+    // Chặn chờ khi không có việc gì: không polling.
     while let Ok(job) = rx.recv() {
         match job {
             Job::Stat(paths, sink) => {
@@ -185,8 +183,8 @@ fn worker(rx: Receiver<Job>) {
     }
 }
 
-/// Un STA no debe dejar mensajes sin atender: lo que los componentes del
-/// Shell hayan encolado mientras sacaban la miniatura.
+/// Luồng STA không được để thông điệp tồn đọng: xử lý những gì các thành phần
+/// Shell đã đưa vào hàng đợi trong lúc trích xuất ảnh thu nhỏ.
 fn pump_messages() {
     unsafe {
         let mut msg = MSG::default();
@@ -197,9 +195,9 @@ fn pump_messages() {
     }
 }
 
-// ---------------------------------------------------------------- rutas
+// ---------------------------------------------------------------- đường dẫn
 
-/// Lo que dice el disco de `path`, sin más.
+/// Thông tin đĩa trả về cho `path`, không xử lý thêm.
 fn stat_path(path: &str) -> PathInfo {
     match std::fs::metadata(path) {
         Ok(m) if m.is_dir() => PathInfo::Folder,
@@ -208,8 +206,8 @@ fn stat_path(path: &str) -> PathInfo {
     }
 }
 
-/// [`stat_path`] con el respiro de red: un fallo de una ruta de red que dice
-/// que no se llega no se contesta (None) y deja en respiro su recurso.
+/// [`stat_path`] kèm cơ chế tạm nghỉ mạng: lỗi ở đường dẫn mạng báo không
+/// tới được sẽ không trả lời (`None`) và đưa thư mục chia sẻ của nó vào tạm nghỉ.
 fn stat_checked(path: &str) -> Option<PathInfo> {
     let Some(root) = network_root(path) else {
         return Some(stat_path(path));
@@ -238,16 +236,16 @@ fn status_key(path: &str) -> String {
     path.trim().to_lowercase()
 }
 
-// ---------------------------------------------------------------- respiro de red
+// ---------------------------------------------------------------- tạm nghỉ mạng
 
-/// Una clave en respiro: nada antes de `until`; `strikes` fallos seguidos.
+/// Một khóa đang tạm nghỉ: bỏ qua trước `until`; `strikes` lần lỗi liên tiếp.
 #[derive(Clone, Copy, Debug)]
 struct Strike {
     until: Instant,
     strikes: u32,
 }
 
-/// Rutas y recursos de red que fallaron.
+/// Các đường dẫn và tài nguyên mạng đã bị lỗi.
 #[derive(Default)]
 struct Backoff {
     entries: HashMap<String, Strike>,
@@ -258,7 +256,7 @@ impl Backoff {
         self.entries.get(key).is_some_and(|s| now < s.until)
     }
 
-    /// Apunta un fallo de `key`; devuelve cuánto queda en respiro.
+    /// Ghi nhận một lỗi của `key`; trả về thời gian còn phải tạm nghỉ.
     fn fail(&mut self, key: &str, now: Instant) -> Duration {
         if self.entries.len() >= BACKOFF_CAP && !self.entries.contains_key(key) {
             self.prune(now);
@@ -282,14 +280,14 @@ impl Backoff {
         self.entries.remove(key);
     }
 
-    /// Olvida los que caducaron hace rato (sus fallos ya no cuentan).
+    /// Quên những mục đã hết hạn từ lâu (số lỗi của chúng không còn tính nữa).
     fn prune(&mut self, now: Instant) {
         self.entries
             .retain(|_, s| s.until.checked_add(NET_BACKOFF_MAX).is_none_or(|t| now < t));
     }
 }
 
-/// El respiro tras `strikes` fallos seguidos: 60 s, 120 s, 240 s… hasta 10 min.
+/// Thời gian tạm nghỉ sau `strikes` lần lỗi liên tiếp: 60 s, 120 s, 240 s… tối đa 10 phút.
 fn backoff_delay(strikes: u32) -> Duration {
     let doublings = strikes.saturating_sub(1).min(16);
     NET_BACKOFF.saturating_mul(1u32 << doublings).min(NET_BACKOFF_MAX)
@@ -297,9 +295,9 @@ fn backoff_delay(strikes: u32) -> Duration {
 
 static BACKOFF: LazyLock<Mutex<Backoff>> = LazyLock::new(|| Mutex::new(Backoff::default()));
 
-/// El recurso compartido (`\\servidor\recurso`) o la unidad (`z:`) de una
-/// ruta, en minúsculas. Solo sintaxis: si una letra es una unidad de red lo
-/// decide [`network_root`] en el trabajador.
+/// Phần chia sẻ (`\\server\share`) hoặc ổ đĩa (`z:`) của một đường dẫn, viết
+/// thường. Chỉ xét cú pháp: việc một chữ cái có phải ổ mạng hay không do
+/// [`network_root`] quyết định trên worker.
 fn net_root(path: &str) -> Option<String> {
     let p = path.trim();
     let (unc, rest) = if let Some(r) = strip_prefix_ci(p, r"\\?\UNC\") {
@@ -329,8 +327,8 @@ fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     head.eq_ignore_ascii_case(prefix).then(|| &s[prefix.len()..])
 }
 
-/// [`net_root`] cuando `path` está en la red: las UNC siempre, las letras de
-/// unidad si el Shell dice que es una unidad de red. Solo en el trabajador.
+/// [`net_root`] khi `path` nằm trên mạng: đường dẫn UNC luôn đúng, còn ký tự
+/// ổ đĩa chỉ tính nếu Shell báo đó là ổ mạng. Chỉ gọi trên worker.
 fn network_root(path: &str) -> Option<String> {
     let root = net_root(path)?;
     if root.starts_with(r"\\") {
@@ -340,7 +338,7 @@ fn network_root(path: &str) -> Option<String> {
     unsafe { PathIsNetworkPathW(&drive) }.as_bool().then_some(root)
 }
 
-/// Errores de Win32 que dicen que no se llega al servidor o al recurso.
+/// Các mã lỗi Win32 báo hiệu không thể kết nối tới máy chủ hoặc tài nguyên.
 const NET_ERRORS: [WIN32_ERROR; 15] = [
     ERROR_REM_NOT_LIST,
     ERROR_BAD_NETPATH,
@@ -359,21 +357,21 @@ const NET_ERRORS: [WIN32_ERROR; 15] = [
     ERROR_NOT_CONNECTED,
 ];
 
-/// Si un acceso fallido (error `code`, tras `elapsed`) dice que no se llega
-/// al recurso: un error de red, o un fallo lento (el redirector agotando el
-/// plazo).
+/// Xác định một lần truy cập lỗi (mã `code`, sau `elapsed`) có đồng nghĩa
+/// không tới được tài nguyên không: lỗi mạng, hoặc lỗi phản hồi chậm (redirector
+/// chờ hết thời gian).
 fn share_unreachable(code: Option<u32>, elapsed: Duration) -> bool {
     elapsed >= NET_SLOW || code.is_some_and(|c| NET_ERRORS.iter().any(|e| e.0 == c))
 }
 
-/// El error de Win32 dentro de un `HRESULT_FROM_WIN32`.
+/// Mã lỗi Win32 bên trong một `HRESULT_FROM_WIN32`.
 fn win32_code(hr: HRESULT) -> Option<u32> {
     let v = hr.0 as u32;
     (v & 0xFFFF_0000 == 0x8007_0000).then_some(v & 0xFFFF)
 }
 
-/// Si `path` (o su recurso o su unidad) está en respiro. Barato: trabajo de
-/// cadenas y dos búsquedas.
+/// Kiểm tra `path` (hoặc phần chia sẻ/ổ đĩa của nó) có đang tạm nghỉ không.
+/// Nhẹ: xử lý chuỗi và tra cứu hai lần.
 fn net_blocked(path: &str) -> bool {
     let key = status_key(path);
     let root = net_root(path);
@@ -382,9 +380,9 @@ fn net_blocked(path: &str) -> bool {
     b.blocked(&key, now) || root.as_deref().is_some_and(|r| b.blocked(r, now))
 }
 
-/// Si `path` (o su recurso o su unidad) está en respiro: no se llega a él.
-/// Barato; lo usa el hilo de UI para no sacar lo que congelaría el arrastre
-/// (D85).
+/// Kiểm tra `path` (hoặc phần chia sẻ/ổ đĩa của nó) có đang tạm nghỉ không:
+/// không kết nối được tới nó. Nhẹ; luồng UI dùng để tránh lấy thông tin gây
+/// đơ khi kéo thả (D85).
 pub fn is_blocked(path: &str) -> bool {
     net_blocked(path)
 }
@@ -412,10 +410,10 @@ fn note_net_success(key: &str, root: &str) {
     b.clear(root);
 }
 
-// ---------------------------------------------------------------- miniaturas
+// ---------------------------------------------------------------- hình thu nhỏ
 
-/// El tamaño que cubre un cuadrado de `px` sin deformar (el lado corto mide
-/// `px`); lo que ya es pequeño se queda.
+/// Kích thước phủ kín hình vuông `px` mà không bị méo (cạnh ngắn dài `px`);
+/// ảnh vốn đã nhỏ thì giữ nguyên.
 fn cover(w: u32, h: u32, px: u32) -> (u32, u32) {
     let short = w.min(h);
     if short <= px {
@@ -425,7 +423,7 @@ fn cover(w: u32, h: u32, px: u32) -> (u32, u32) {
     (((w as f64 * s).round() as u32).max(1), ((h as f64 * s).round() as u32).max(1))
 }
 
-/// Un `HBITMAP` del Shell que se borra al soltarse.
+/// Một `HBITMAP` từ Shell tự động bị xóa khi drop.
 struct OwnedBitmap(HBITMAP);
 
 impl Drop for OwnedBitmap {
@@ -465,11 +463,11 @@ impl Thumbs {
         self.cache = HashMap::new();
     }
 
-    /// La miniatura de `path` a `px` píxeles (o el icono de su tipo), del
-    /// caché si el archivo no cambió.
+    /// Ảnh thu nhỏ của `path` ở kích thước `px` pixel (hoặc biểu tượng loại tệp),
+    /// lấy từ bộ nhớ đệm nếu tệp chưa thay đổi.
     fn get(&mut self, path: &str, px: u32) -> Option<Image> {
-        // Una app de la carpeta "Aplicaciones" (D131): no está en el disco;
-        // su icono sale del Shell igual.
+        // Ứng dụng từ thư mục "Applications" (D131): không nằm trên đĩa;
+        // biểu tượng của nó vẫn lấy từ Shell như thường.
         if notchneik_core::shell_app::is_shell_app(path) {
             return unsafe { self.extract(path, px, true) }.ok();
         }
@@ -512,13 +510,13 @@ impl Thumbs {
         }
     }
 
-    /// La miniatura del Shell (fotos, vídeos, documentos) o, si no hay o
-    /// `icon_only`, el icono de su tipo.
+    /// Ảnh thu nhỏ từ Shell (ảnh, video, tài liệu) hoặc, nếu không có hay đặt
+    /// `icon_only`, biểu tượng theo loại tệp.
     unsafe fn extract(&mut self, path: &str, px: u32, icon_only: bool) -> WinResult<Image> {
         let factory = self.factory()?;
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-        // 96×96 al 100 %; más en pantallas densas para que una miniatura 3:2
-        // siga cubriendo la tarjeta.
+        // 96×96 ở 100%; lớn hơn trên màn hình mật độ điểm ảnh cao để ảnh thu nhỏ
+        // tỷ lệ 3:2 vẫn phủ kín thẻ.
         let req = ((px as f32 * 1.5).ceil() as i32).max(96);
         let size = SIZE { cx: req, cy: req };
         let get = |flags: SIIGBF| item.GetImage(size, SIIGBF_BIGGERSIZEOK | flags);
@@ -530,7 +528,7 @@ impl Thumbs {
                 Err(_) => (get(SIIGBF_ICONONLY)?, true),
             }
         };
-        // Declarado antes que los objetos de WIC, para borrarlo después.
+        // Khai báo trước các đối tượng WIC để được xóa sau chúng.
         let hbmp = OwnedBitmap(hbmp);
         let bitmap = factory.CreateBitmapFromHBITMAP(hbmp.0, HPALETTE::default(), WICBitmapUsePremultipliedAlpha)?;
         let source: IWICBitmapSource = bitmap.cast()?;
@@ -538,8 +536,8 @@ impl Thumbs {
         let icon_px = ((px as f32 * ICON_FRACTION).round() as u32).max(16);
         let target = if is_icon { fit_within(w, h, icon_px) } else { cover(w, h, px) };
         let mut pixels = to_pbgra(&factory, &source, (w, h), target)?;
-        // Algunos dan DIB de 32 bits con el alfa todo a cero ("sin alfa"):
-        // se tratan como opacos.
+        // Một số trả về DIB 32-bit với toàn bộ kênh alpha bằng 0 ("không alpha"):
+        // coi chúng như ảnh đục.
         if pixels.iter().skip(3).step_by(4).all(|&a| a == 0) {
             for a in pixels.iter_mut().skip(3).step_by(4) {
                 *a = 255;
@@ -554,8 +552,8 @@ impl Thumbs {
     }
 }
 
-/// Copia una imagen BGRA de `w`×`h` en el centro de un lienzo transparente
-/// de `cw`×`ch`.
+/// Sao chép một ảnh BGRA kích thước `w`×`h` vào giữa một khung vẽ trong suốt
+/// kích thước `cw`×`ch`.
 fn center_on_canvas(src: &[u8], w: u32, h: u32, cw: u32, ch: u32) -> Vec<u8> {
     let mut out = vec![0u8; (cw * ch * 4) as usize];
     let ox = ((cw - w) / 2) as usize;

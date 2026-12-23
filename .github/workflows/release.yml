@@ -7,6 +7,7 @@ name: release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,23 +20,23 @@ jobs:
         target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
     steps:
       - uses: actions/checkout@v4
-      # Sin acciones de terceros en lo que compila la release: rustup ya viene
-      # en windows-latest.
-      - name: Rust estable
+      # Không dùng action bên thứ ba cho bước biên dịch release: rustup đã có sẵn trên windows-latest.
+      - name: Cài đặt Rust stable
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
-      - name: La etiqueta es la versión de Cargo.toml
+      - name: Kiểm tra tag khớp phiên bản Cargo.toml
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "La etiqueta ${{ github.ref_name }} no es v$v" }
-      - name: Tests
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} không khớp với v$v trong Cargo.toml" }
+      - name: Chạy kiểm thử
         if: matrix.target == 'x86_64-pc-windows-msvc'
         run: cargo test --workspace --locked
-      - name: Build
+      - name: Biên dịch bản release
         run: cargo build -p notchneik --release --locked --target ${{ matrix.target }}
-      - name: Zip
+      - name: Đóng gói zip
         shell: pwsh
         run: ./tools/package_addon.ps1 -Repo "${{ github.repository }}" -Target ${{ matrix.target }} -NoBuild
       - uses: actions/upload-artifact@v4
@@ -56,18 +57,30 @@ jobs:
           path: dist
           pattern: zip-*
           merge-multiple: true
-      # Solo escribe la entrada y el icono: los zips son los del paso anterior.
-      - name: Entrada para addons.json
+      # Chỉ tạo mục addons-entry.json và biểu tượng: các file zip lấy từ bước trước.
+      - name: Tạo addons-entry.json và SHA-256
         shell: pwsh
         run: |
           ./tools/package_addon.ps1 -Repo "${{ github.repository }}" -EntryOnly
           Get-ChildItem dist\notchneik-*.zip | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\addons-entry.json
-      - name: Publicar la release
+      - name: Phát hành Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $v = "${{ github.ref_name }}".TrimStart('v')
-          gh release create "${{ github.ref_name }}" --title "NotchNeik $v" --notes "Built by CI from ${{ github.ref_name }} (${{ github.sha }})." `
-            "dist/notchneik-$v-x64.zip" "dist/notchneik-$v-arm64.zip" dist/notchneik-256.png dist/addons-entry.json dist/SHA256SUMS.txt
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $tag = "v$v"
+          $assets = @(
+            "dist/notchneik-$v-x64.zip",
+            "dist/notchneik-$v-arm64.zip",
+            "dist/notchneik-256.png",
+            "dist/addons-entry.json",
+            "dist/SHA256SUMS.txt"
+          )
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag --target "${{ github.sha }}" --title "NotchNeik $v" --notes "Biên dịch tự động bởi GitHub Actions từ $tag (${{ github.sha }})." @assets
+          }

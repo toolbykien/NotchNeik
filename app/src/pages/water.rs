@@ -1,7 +1,7 @@
-//! La página Agua (sección 5.6 del diseño): litros de hoy, objetivo y
-//! porcentaje con su barra, Drink (siempre activo, D50), el interruptor de
-//! recordatorios y el gráfico de lo bebido por hora. Sin botón Settings
-//! hasta que exista la ventana de ajustes (D49).
+//! Trang Nước (mục 5.6 của bản thiết kế): số lít hôm nay, mục tiêu và
+//! phần trăm kèm thanh tiến trình, Drink (luôn bật, D50), công tắc
+//! nhắc nhở và biểu đồ lượng nước uống theo giờ. Chưa có nút Settings
+//! cho tới khi có cửa sổ cài đặt (D49).
 
 use crate::commands::Command;
 use crate::gfx::{TextStyle, Weight};
@@ -12,33 +12,33 @@ use notchneik_core::geom::{palette, Rect};
 use notchneik_core::i18n::Text;
 use notchneik_core::water::{by_hour, fmt_liters, percent, today_ml};
 
-// Textos de la interfaz (en español, D111).
+// Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111).
 const DRINK: Text = Text::new("Beber", "Drink", "Uống");
-// "Avisos" y no "Recordatorios", que no cabe en los 56 dp del rótulo; en la
-// ventana de ajustes, con sitio, sí se llama así (D111).
+// Dùng "Avisos" chứ không dùng "Recordatorios" vì không vừa 56 dp của nhãn; trong
+// cửa sổ cài đặt có đủ chỗ thì vẫn gọi đầy đủ như vậy (D111).
 const REMINDERS: Text = Text::new("Avisos", "Reminders", "Nhắc nhở");
 
-/// Litros de hoy, objetivo y porcentaje, barra.
+/// Số lít hôm nay, mục tiêu và phần trăm, thanh tiến trình.
 const AMOUNT: (f32, f32, f32, f32) = (48.0, 44.0, 150.0, 26.0);
 const AMOUNT_SIZE: f32 = 22.0;
 const GOAL: (f32, f32, f32, f32) = (48.0, 70.0, 150.0, 14.0);
 const GOAL_SIZE: f32 = 11.5;
 const BAR: (f32, f32, f32, f32) = (48.0, 88.0, 150.0, 4.0);
-/// Drink, botón de restar (−), etiqueta del interruptor e interruptor.
+/// Drink, nút trừ (−), nhãn công tắc và công tắc.
 const DRINK_PILL: (f32, f32, f32, f32) = (48.0, 100.0, 68.0, 22.0);
 const UNDRINK_PILL: (f32, f32, f32, f32) = (120.0, 100.0, 24.0, 22.0);
 const REMINDERS_LABEL: (f32, f32, f32, f32) = (146.0, 100.0, 44.0, 22.0);
 const SMALL_SIZE: f32 = 9.5;
 const SWITCH: (f32, f32, f32, f32) = (194.0, 103.0, 30.0, 16.0);
-/// Gráfico por horas: área, ancho de barra, marcas de hora debajo.
+/// Biểu đồ theo giờ: vùng vẽ, chiều rộng cột, mốc giờ bên dưới.
 const CHART: (f32, f32, f32, f32) = (236.0, 46.0, 140.0, 62.0);
 const CHART_BAR_W: f32 = 4.0;
 const CHART_LABEL_Y: f32 = 118.0;
 const CHART_LABEL_HOURS: [usize; 4] = [0, 6, 12, 18];
-/// Opacidad de las horas que no son la actual.
+/// Độ mờ của các giờ không phải giờ hiện tại.
 const PAST_ALPHA: f32 = 0.45;
 
-/// Dibuja la página sobre `body` y atiende su entrada.
+/// Vẽ trang lên `body` và xử lý đầu vào của nó.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let at = |(x, y, w, h): (f32, f32, f32, f32)| Rect::new(body.x + x, body.y + y, w, h);
     let cfg = &st.settings.water;
@@ -82,8 +82,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         cmds.push(Command::SetWaterReminders(!cfg.reminders));
     }
 
-    // Gráfico: la altura de cada hora frente a la más alta (o dos tragos,
-    // para que uno solo no llene la barra).
+    // Biểu đồ: chiều cao từng giờ so với giờ cao nhất (hoặc hai ngụm,
+    // để chỉ một ngụm không làm đầy cột).
     let hours = by_hour(&st.store.water, today);
     let chart = at(CHART);
     let slot = chart.w / 24.0;

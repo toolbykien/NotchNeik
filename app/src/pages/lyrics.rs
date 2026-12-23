@@ -1,8 +1,7 @@
-//! La columna de letra del modo Letras (sección 5.6 del diseño): la línea
-//! actual grande y blanca en el centro, las demás pequeñas y atenuadas,
-//! desplazamiento continuo al ritmo de la canción (`LyricClock`), clic en
-//! una línea para saltar a ella; las letras sin sincronizar se leen con la
-//! rueda. Una línea que no cabe se parte en varias filas (D117).
+//! Cột lời bài hát của chế độ Lời bài hát (mục 5.6 của thiết kế): dòng hiện
+//! tại lớn và trắng ở giữa, các dòng khác nhỏ và mờ hơn, cuộn liên tục theo
+//! nhịp bài hát (`LyricClock`), nhấp vào một dòng để tua tới đó; lời chưa
+//! đồng bộ đọc bằng con lăn chuột. Một dòng quá dài sẽ tách thành nhiều hàng (D117).
 
 use crate::commands::{Command, MediaCmd};
 use crate::gfx::{TextStyle, Weight};
@@ -14,7 +13,7 @@ use notchneik_core::lrc::Lyrics;
 use notchneik_core::lyrics_layout::{content_height, offsets, rows, synced_view};
 use notchneik_core::timeline::LyricClock;
 
-// Textos de la interfaz (en español, D111).
+// Văn bản giao diện (D111).
 const LOOKING: Text = Text::new(
     "Buscando la letra\u{2026}",
     "Looking for lyrics\u{2026}",
@@ -27,29 +26,29 @@ const NO_LYRICS: Text = Text::new(
 );
 const INSTRUMENTAL: Text = Text::new("Instrumental", "Instrumental", "Nhạc không lời");
 
-/// Tamaño de la letra sincronizada y de la plana, y hueco entre líneas.
+/// Cỡ chữ của lời đồng bộ và lời thường, cùng khoảng cách giữa các dòng.
 const SYNCED_SIZE: f32 = 16.0;
 const PLAIN_SIZE: f32 = 13.0;
 const SYNCED_GAP: f32 = 5.0;
 const PLAIN_GAP: f32 = 2.0;
-/// Interlineado de las filas de una línea partida.
+/// Giãn dòng giữa các hàng của một dòng bị tách.
 const LINE_SPACING: f32 = 1.2;
-/// Píxeles de desplazamiento por tic de rueda en la letra plana.
+/// Số pixel cuộn mỗi nấc con lăn chuột ở chế độ lời thường.
 const WHEEL_STEP: f32 = 36.0;
-/// Compensación de latencia (GSMTC suele ir ~500 ms por delante del audio oído).
+/// Bù độ trễ (GSMTC thường đi trước âm thanh nghe được khoảng ~500 ms).
 const SYNC_LAG_S: f64 = 0.65;
-/// Ancho del desvanecimiento superior e inferior de la columna (dp).
+/// Chiều rộng vùng mờ dần ở đầu và cuối cột (dp).
 const EDGE_FADE: f32 = 14.0;
 
-/// Estado de la columna, dentro de `PageUiState`.
+/// Trạng thái của cột lời bài hát, nằm trong `PageUiState`.
 #[derive(Clone, Debug, Default)]
 pub struct LyricsUi {
     clock: LyricClock,
-    /// Desplazamiento de la letra plana (dp).
+    /// Vị trí cuộn của lời thường (dp).
     scroll: f32,
-    /// Para reiniciar el reloj y el desplazamiento al cambiar de canción.
+    /// Để đặt lại đồng hồ và vị trí cuộn khi đổi bài hát.
     track_key: String,
-    /// El alto medido de cada línea, y de qué letra, estilo y ancho es.
+    /// Chiều cao đã đo của từng dòng, kèm khóa nhận diện lời, kiểu chữ và chiều rộng.
     heights: Vec<f32>,
     heights_key: u64,
 }
@@ -68,7 +67,7 @@ fn edge_fade(y: f32, viewport_h: f32) -> f32 {
     smoothstep(dist / EDGE_FADE)
 }
 
-/// Una huella de la letra, el estilo y el ancho: si cambia, se vuelve a medir.
+/// Dấu vân tay của lời, kiểu chữ và chiều rộng: nếu đổi thì đo lại.
 fn heights_key(lyrics: &Lyrics, synced: bool, w: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -80,7 +79,7 @@ fn heights_key(lyrics: &Lyrics, synced: bool, w: f32) -> u64 {
     h.finish()
 }
 
-/// El alto de cada línea partida a `w` con `style` (las vacías, una fila).
+/// Chiều cao của mỗi dòng khi ngắt ở chiều rộng `w` với `style` (dòng trống tính một hàng).
 fn measure_lines(ui: &mut Ui, lyrics: &Lyrics, style: &TextStyle, w: f32) -> Vec<f32> {
     let one = ui.c.measure("Ag", style, w).1;
     lyrics
@@ -96,7 +95,7 @@ fn measure_lines(ui: &mut Ui, lyrics: &Lyrics, style: &TextStyle, w: f32) -> Vec
         .collect()
 }
 
-/// Dibuja la columna de letra en `area` y atiende su entrada.
+/// Vẽ cột lời bài hát trong `area` và xử lý tương tác đầu vào.
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let now = ui.now;
     let Some(m) = st.media.as_ref() else { return };
@@ -165,8 +164,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         }
     } else {
         let max_scroll = (content_height(&lu.heights, PLAIN_GAP) - area.h).max(0.0);
-        // La rueda solo desplaza si la letra no cabe; si cabe, cambia de
-        // página como en el resto del notch.
+        // Con lăn chỉ cuộn khi lời không vừa khung; nếu vừa thì chuyển trang
+        // như ở phần còn lại của notch.
         if max_scroll > 0.0 {
             let wheel = ui.wheel_in(area);
             if wheel != 0.0 {

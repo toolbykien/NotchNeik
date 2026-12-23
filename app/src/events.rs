@@ -1,7 +1,7 @@
-//! Mensajes de los hilos de servicio al hilo de UI.
+//! Thông điệp từ các luồng dịch vụ gửi về luồng UI.
 //!
-//! Los servicios tienen un [`EventSink`]. `send` encola en un canal mpsc y
-//! envía `WM_APP_EVENT` a la ventana del notch; el hilo de UI drena el canal.
+//! Các dịch vụ sở hữu một [`EventSink`]. `send` đẩy vào kênh mpsc và
+//! gửi `WM_APP_EVENT` tới cửa sổ notch; luồng UI sẽ rút toàn bộ kênh.
 
 use crate::gfx::Image;
 use crate::state::{MediaSession, PowerState};
@@ -15,14 +15,14 @@ pub const WM_APP_EVENT: u32 = WM_APP + 1;
 pub const WM_APP_FRAME: u32 = WM_APP + 2;
 pub const WM_APP_TRAY: u32 = WM_APP + 3;
 pub const WM_APP_APPBAR: u32 = WM_APP + 4;
-/// El dispositivo D3D11 que se creaba en otro hilo está listo (O30).
+/// Thiết bị D3D11 được tạo trên luồng khác đã sẵn sàng (O30).
 pub const WM_APP_GPU_READY: u32 = WM_APP + 5;
-/// Una segunda instancia manda una orden a la ventana auxiliar (`wParam`:
-/// `notchneik_core::addon::Remote`, `lParam`: su versión; D141). Devuelve 1 si
-/// esta instancia va a salir.
+/// Phiên bản thứ hai gửi lệnh tới cửa sổ phụ (`wParam`:
+/// `notchneik_core::addon::Remote`, `lParam`: phiên bản của nó; D141). Trả về 1 nếu
+/// phiên bản hiện tại sắp thoát.
 pub const WM_APP_REMOTE: u32 = WM_APP + 6;
 
-/// Un HWND que puede cruzar hilos (solo para PostMessage).
+/// Một HWND có thể truyền qua lại giữa các luồng (chỉ dùng cho PostMessage).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SendHwnd(pub isize);
 unsafe impl Send for SendHwnd {}
@@ -56,7 +56,7 @@ impl EventSink {
         }
     }
 
-    #[allow(dead_code)] // usado por planes posteriores
+    #[allow(dead_code)] // được sử dụng bởi các kế hoạch sau
     pub fn hwnd(&self) -> SendHwnd {
         self.hwnd
     }
@@ -65,89 +65,89 @@ impl EventSink {
 #[derive(Clone, Debug)]
 pub enum AppEvent {
     Power(PowerState),
-    /// Start with Windows está activado (true) o no, leído de la clave Run.
+    /// Start with Windows đang bật (true) hay tắt, đọc từ khóa Run.
     Autostart(bool),
-    /// La sesión multimedia cambió (None: nada suena). Cada informe trae los
-    /// metadatos completos; la carátula llega aparte.
+    /// Phiên đa phương tiện đã thay đổi (None: không có gì đang phát). Mỗi báo cáo
+    /// mang đầy đủ siêu dữ liệu; ảnh bìa được gửi riêng.
     Media(Option<MediaSession>),
-    /// Solo cambió la posición o el estado de reproducción.
+    /// Chỉ thay đổi vị trí phát hoặc trạng thái phát/tạm dừng.
     MediaTimeline {
         track_key: String,
         timeline: Timeline,
     },
-    /// La carátula de `track_key` (None si no la hay o no se pudo decodificar).
+    /// Ảnh bìa của `track_key` (None nếu không có hoặc không giải mã được).
     MediaArt {
         track_key: String,
         art: Option<Image>,
     },
-    /// Resultado de la búsqueda de letra de `track_key`.
+    /// Kết quả tìm kiếm lời bài hát cho `track_key`.
     Lyrics {
         track_key: String,
         result: LyricsResult,
     },
-    /// Volumen maestro (0..=1) y silencio. `user` es false en el primer
-    /// informe de un dispositivo (al arrancar o al cambiar el de por defecto):
-    /// ese no saca el HUD (D92).
+    /// Âm lượng chính (0..=1) và trạng thái tắt tiếng. `user` là false ở báo cáo
+    /// đầu tiên của một thiết bị (khi khởi động hoặc khi đổi thiết bị mặc định):
+    /// lần đó không hiện HUD (D92).
     Volume {
         level: f32,
         muted: bool,
         user: bool,
     },
-    /// Lo que el trabajador del Shelf sabe de estas rutas (D84).
+    /// Thông tin mà worker của Shelf biết về các đường dẫn này (D84).
     ShelfStat(Vec<(String, notchneik_core::shelf::PathInfo)>),
-    /// La miniatura de una ruta del Shelf (None si no hay).
+    /// Ảnh thu nhỏ của một đường dẫn trên Shelf (None nếu không có).
     ShelfThumb {
         path: String,
         image: Option<Image>,
     },
-    /// Una lectura de batería de un dispositivo, nueva o cambiada (spec de
-    /// dispositivos, 5.1).
+    /// Một kết quả đọc mức pin của thiết bị, mới hoặc đã thay đổi (đặc tả
+    /// thiết bị, mục 5.1).
     Device(notchneik_core::devices::DeviceReading),
-    /// Esa fuente ya no ve el dispositivo.
+    /// Nguồn đó không còn nhìn thấy thiết bị nữa.
     DeviceGone {
         id: notchneik_core::devices::DeviceId,
         source: notchneik_core::devices::Source,
     },
-    /// Un aparato Bluetooth se conectó o se desconectó;
-    /// `audio` si es de sonido. La app solo avisa de los de audio conectados.
+    /// Một thiết bị Bluetooth vừa kết nối hoặc ngắt kết nối;
+    /// `audio` nếu là thiết bị âm thanh. Ứng dụng chỉ thông báo khi thiết bị âm thanh kết nối.
     Bluetooth {
         name: String,
         connected: bool,
         battery: Option<u8>,
         audio: bool,
     },
-    /// Hay Internet (`online`) y, si es por Wi-Fi, el nombre de la red.
+    /// Có Internet (`online`) và nếu qua Wi-Fi thì kèm tên mạng.
     Network {
         online: bool,
         wifi: Option<String>,
     },
-    /// El brillo de la pantalla (0..=100).
+    /// Độ sáng màn hình (0..=100).
     Brightness(u8),
-    /// Bloq Mayús tras una pulsación.
+    /// Trạng thái Caps Lock sau một lần nhấn phím.
     CapsLock(bool),
-    /// La distribución de teclado: nombre corto ("SPA") y el suyo ("Spanish").
+    /// Bố cục bàn phím: tên ngắn ("SPA") và tên đầy đủ ("Spanish").
     Language {
         short: String,
         layout: String,
     },
-    /// Una ventana a pantalla completa cubre el monitor del notch (o dejó de).
+    /// Một cửa sổ toàn màn hình che màn hình của notch (hoặc vừa thoát).
     Fullscreen(bool),
-    /// Otra ventana pasó a primer plano en un monitor sin pantalla completa.
+    /// Một cửa sổ khác chuyển lên tiền cảnh trên màn hình không toàn màn hình.
     Foreground,
-    /// El PC volvió de suspensión.
+    /// Máy tính vừa thức dậy sau chế độ ngủ.
     Resumed,
-    /// Solo en pruebas (`NOTCHNEIK_SIMULATE`): la pregunta de arranque con
-    /// Windows de un complemento (D148), sin mirar la clave Run.
+    /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE`): câu hỏi khởi động cùng
+    /// Windows của tiện ích bổ sung (D148), không kiểm tra khóa Run.
     SimAskAutostart,
-    /// La copia de la pantalla del cristal tiene píxeles nuevos (o se paró)
+    /// Bản sao màn hình của lớp kính có các pixel mới (hoặc đã dừng)
     /// (D113).
     Backdrop,
-    /// Solo pruebas (D90): un trozo de ajustes que se mezcla sobre los de
-    /// ahora y pasa por `App::apply_settings`, como lo que cambia la ventana.
+    /// Chỉ dùng cho kiểm thử (D90): một phần cài đặt được gộp vào cài đặt hiện
+    /// tại và đi qua `App::apply_settings`, giống như thay đổi từ cửa sổ cài đặt.
     SimSettings(serde_json::Value),
 }
 
-/// Lo que el servicio de letras encontró.
+/// Kết quả mà dịch vụ tìm lời bài hát tìm thấy.
 #[derive(Clone, Debug)]
 pub enum LyricsResult {
     Found { lyrics: Lyrics, source: String },

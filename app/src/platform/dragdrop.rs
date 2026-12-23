@@ -1,14 +1,14 @@
-//! Arrastrar y soltar con OLE: los archivos y carpetas que se sueltan sobre
-//! el notch van al Shelf (spec del Shelf 6.2, D83), y las tarjetas del
-//! Shelf se sacan a cualquier sitio que acepte archivos, con el objeto de
-//! datos del propio Shell (6.3, D85). Solo `CF_HDROP`: texto, enlaces y
-//! archivos virtuales (imágenes del navegador, adjuntos) se rechazan.
+//! Kéo và thả với OLE: tệp và thư mục thả lên notch sẽ đi vào Shelf (spec
+//! của Shelf 6.2, D83), và các thẻ trên Shelf có thể kéo ra bất kỳ đâu chấp
+//! nhận tệp bằng đối tượng dữ liệu của chính Shell (6.3, D85). Chỉ hỗ trợ
+//! `CF_HDROP`: văn bản, liên kết và tệp ảo (ảnh từ trình duyệt, tệp đính kèm)
+//! đều bị từ chối.
 //!
-//! Corre en el hilo de UI, un STA que `main.rs` abre con `OleInitialize`.
-//! OLE llama al destino desde el bucle de mensajes, fuera de cualquier
-//! préstamo de la app, así que el destino le pregunta con `with_app`; si la
-//! app estuviera prestada, el arrastre se rechaza. Sacar ([`drag_out`]) corre
-//! el bucle modal de `DoDragDrop` desde un `Deferred`, fuera del préstamo.
+//! Chạy trên luồng UI, một STA mà `main.rs` mở bằng `OleInitialize`.
+//! OLE gọi đích thả từ vòng lặp thông điệp, bên ngoài mọi lần mượn của app,
+//! nên đích thả hỏi qua `with_app`; nếu app đang bị mượn, thao tác kéo bị từ
+//! chối. Thao tác kéo ra ([`drag_out`]) chạy vòng lặp modal của `DoDragDrop`
+//! từ một `Deferred`, bên ngoài lần mượn.
 
 use crate::app::with_app;
 use std::cell::{Cell, OnceCell};
@@ -31,10 +31,10 @@ use windows::Win32::UI::Shell::{
     SHCreateShellItemArrayFromIDLists, SHParseDisplayName, DSH_ALLOWDROPDESCRIPTIONTEXT, HDROP,
 };
 
-/// Rutas que se leen como mucho de un arrastre (uno de miles no cabe igual).
+/// Số đường dẫn tối đa đọc từ một lần kéo (hàng nghìn đường dẫn đằng nào cũng không vừa).
 const MAX_READ: u32 = 10_000;
 
-/// Mientras el propio Shelf saca algo (el notch rechaza su propio arrastre).
+/// Khi chính Shelf đang kéo thứ gì ra ngoài (notch từ chối thao tác kéo của chính mình).
 static DRAGGING_OUT: AtomicBool = AtomicBool::new(false);
 
 pub fn is_dragging_out() -> bool {
@@ -58,13 +58,13 @@ fn point(pt: &POINTL) -> POINT {
 #[implement(IDropTarget)]
 struct DropTarget {
     hwnd: HWND,
-    /// El ayudante del Shell que dibuja la imagen del arrastre sobre el notch.
-    /// Se crea con el primer arrastre, no al arrancar: carga parte del Shell
-    /// y quien no arrastra nunca no tiene por qué pagarla (D86).
+    /// Trình trợ giúp của Shell vẽ hình ảnh kéo qua trên notch.
+    /// Chỉ được tạo ở lần kéo đầu tiên, không phải khi khởi động: nó tải một phần
+    /// Shell và ai không bao giờ kéo thì không phải gánh chi phí đó (D86).
     helper: OnceCell<Option<IDropTargetHelper>>,
-    /// La app acepta lo que se arrastra (cabe en el Shelf).
+    /// App chấp nhận thứ đang kéo (chứa vừa trong Shelf).
     accept: Cell<bool>,
-    /// La app abrió el notch para este arrastre (hay que avisarla al salir).
+    /// App đã mở notch cho lần kéo này (cần báo cho app khi rời đi).
     entered: Cell<bool>,
 }
 
@@ -83,9 +83,9 @@ impl DropTarget {
             .as_ref()
     }
 
-    /// Copiar, o vínculo con Alt, dentro de lo que permite el origen. Nunca
-    /// "mover": el Shelf solo guarda la ruta, y un "mover" haría que el
-    /// origen borrara el archivo.
+    /// Sao chép, hoặc liên kết với phím Alt, trong phạm vi nguồn cho phép. Không
+    /// bao giờ "di chuyển": Shelf chỉ lưu đường dẫn, và "di chuyển" sẽ khiến
+    /// nguồn xóa mất tệp.
     fn effect(&self, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT) -> DROPEFFECT {
         if !self.accept.get() {
             return DROPEFFECT_NONE;
@@ -105,7 +105,7 @@ impl DropTarget {
     }
 }
 
-/// Lee y escribe el parámetro de entrada y salida `pdweffect`.
+/// Đọc và ghi tham số vào/ra `pdweffect`.
 fn allowed_effects(p: *mut DROPEFFECT) -> DROPEFFECT {
     if p.is_null() {
         DROPEFFECT_COPY | DROPEFFECT_LINK
@@ -132,7 +132,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         self.accept.set(false);
         self.entered.set(false);
         if !paths.is_empty() {
-            // `None`: la app estaba prestada; se rechaza sin abrir nada.
+            // `None`: app đang bị mượn; từ chối mà không mở gì.
             if let Some(accept) = with_app(|a| a.drag_enter(&paths)) {
                 self.entered.set(true);
                 self.accept.set(accept);
@@ -196,8 +196,8 @@ impl IDropTarget_Impl for DropTarget_Impl {
     }
 }
 
-/// Las rutas de un `CF_HDROP`, en el orden del arrastre; None si el
-/// arrastre no trae archivos.
+/// Các đường dẫn của một `CF_HDROP`, theo đúng thứ tự kéo; None nếu lần kéo
+/// không mang theo tệp.
 unsafe fn dropped_paths(data: &IDataObject) -> Option<Vec<String>> {
     if data.QueryGetData(&hdrop_format()) != S_OK {
         return None;
@@ -223,7 +223,7 @@ unsafe fn dropped_paths(data: &IDataObject) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Hace del notch un destino de arrastre.
+/// Biến notch thành đích thả.
 pub fn register(hwnd: HWND) -> windows::core::Result<()> {
     let target: IDropTarget = DropTarget {
         hwnd,
@@ -232,7 +232,7 @@ pub fn register(hwnd: HWND) -> windows::core::Result<()> {
         entered: Cell::new(false),
     }
     .into();
-    // OLE guarda su propia referencia hasta `RevokeDragDrop`.
+    // OLE giữ tham chiếu riêng của nó cho đến `RevokeDragDrop`.
     unsafe { RegisterDragDrop(hwnd, &target) }
 }
 
@@ -244,7 +244,7 @@ pub fn revoke(hwnd: HWND) {
     }
 }
 
-// ---------------------------------------------------------------- sacar
+// ---------------------------------------------------------------- kéo ra ngoài
 
 #[implement(IDropSource)]
 struct DropSource;
@@ -265,17 +265,17 @@ impl IDropSource_Impl for DropSource_Impl {
     }
 }
 
-/// Cómo acabó un arrastre hacia fuera.
+/// Kết quả sau khi kéo ra ngoài.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DragOutcome {
-    /// Se soltó en un destino (`DRAGDROP_S_DROP`); no con Escape, el
-    /// botón derecho o un fallo.
+    /// Đã thả vào một đích (`DRAGDROP_S_DROP`); không phải do nhấn Escape, chuột
+    /// phải hay gặp lỗi.
     pub dropped: bool,
-    /// Las rutas que salieron de verdad (las que el Shell pudo leer).
+    /// Các đường dẫn thực sự đã đi ra (những đường dẫn Shell đọc được).
     pub parsed: Vec<String>,
 }
 
-/// PIDL de `SHParseDisplayName`, que se liberan con `CoTaskMemFree`.
+/// PIDL từ `SHParseDisplayName`, được giải phóng bằng `CoTaskMemFree`.
 struct Pidls(Vec<*mut ITEMIDLIST>);
 
 impl Drop for Pidls {
@@ -286,10 +286,10 @@ impl Drop for Pidls {
     }
 }
 
-/// Saca estas rutas con un arrastre OLE modal (copiar, mover o vínculo, lo
-/// que elija el destino), con el objeto de datos del Shell: el destino
-/// recibe lo mismo que si vinieran del Explorador, con su vista previa y los
-/// rótulos "Copiar a…"/"Mover a…". Las que ya no existen se saltan.
+/// Kéo các đường dẫn này ra bằng thao tác kéo OLE dạng modal (sao chép, di
+/// chuyển hoặc liên kết, tùy đích chọn), dùng đối tượng dữ liệu của Shell:
+/// đích nhận được y hệt như khi kéo từ Explorer, kèm ảnh xem trước và nhãn
+/// "Copy to…"/"Move to…". Đường dẫn không còn tồn tại sẽ bị bỏ qua.
 pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
     unsafe {
         let mut pidls = Pidls(Vec::with_capacity(paths.len()));
@@ -309,8 +309,8 @@ pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
         drop(pidls);
         let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
 
-        // La imagen del arrastre estándar del Shell (miniatura o icono y la
-        // cuenta), con los rótulos de los destinos.
+        // Hình ảnh kéo chuẩn của Shell (ảnh thu nhỏ hoặc biểu tượng kèm số lượng),
+        // với các nhãn của đích thả.
         match CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
             Ok(helper) => {
                 if let Ok(h2) = helper.cast::<IDragSourceHelper2>() {
@@ -324,7 +324,7 @@ pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
         let source: IDropSource = DropSource.into();
         let mut effect = DROPEFFECT_NONE;
         let was = DRAGGING_OUT.swap(true, Ordering::Relaxed);
-        // DRAGDROP_S_DROP y DRAGDROP_S_CANCEL son éxitos.
+        // DRAGDROP_S_DROP và DRAGDROP_S_CANCEL đều là kết quả thành công.
         let hr = DoDragDrop(&data, &source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut effect);
         DRAGGING_OUT.store(was, Ordering::Relaxed);
         hr.ok()?;

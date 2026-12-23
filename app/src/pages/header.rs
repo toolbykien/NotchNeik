@@ -1,7 +1,6 @@
-//! La cabecera común de las páginas: barra de estado arriba (batería, fecha
-//! y hora), flechas laterales, y abajo una barra de pestañas flotante oculta
-//! por defecto que aparece separada bajo el notch al pasar el ratón por el
-//! borde inferior.
+//! Phần đầu trang dùng chung của các trang: thanh trạng thái phía trên (pin,
+//! ngày và giờ), mũi tên hai bên, và bên dưới là thanh tab nổi mặc định ẩn,
+//! tách rời bên dưới notch khi di chuột qua mép dưới.
 
 use crate::activities::draw_battery_ring;
 use crate::commands::Command;
@@ -14,11 +13,11 @@ use crate::winfmt;
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::spring::Spring;
 
-/// Fila superior: centro vertical.
+/// Hàng trên cùng: tâm theo chiều dọc.
 const TOP_Y: f32 = 18.0;
-/// Centro horizontal de la barra de pestañas (en dp desde el cuerpo de 420).
+/// Tâm ngang của thanh tab (tính bằng dp từ thân rộng 420).
 const DOTS_X: f32 = 210.0;
-/// Medidas del dock flotante separado bajo el notch y las píldoras de pestaña.
+/// Kích thước của thanh dock nổi tách bên dưới notch và các viên tab.
 const DOCK_GAP: f32 = 7.0;
 const DOCK_H: f32 = 28.0;
 const DOCK_PAD_X: f32 = 5.0;
@@ -33,31 +32,31 @@ const DIVIDER_W: f32 = 9.0;
 const ACTIVE_MIN_W: f32 = 62.0;
 const ACTIVE_MAX_W: f32 = 102.0;
 const TAB_LABEL_SIZE: f32 = 10.5;
-/// Flechas laterales: diámetro y centros (en la fila superior, para que la
-/// carátula de Música no las pise).
+/// Mũi tên hai bên: đường kính và tọa độ tâm (ở hàng trên, để ảnh bìa Nhạc
+/// không đè lên).
 const ARROW: f32 = 20.0;
 const ARROW_Y: f32 = 18.0;
 const ARROW_LEFT_X: f32 = 22.0;
 const ARROW_RIGHT_X: f32 = 395.0;
-/// Ancho de página para el que están pensadas las posiciones fijas.
+/// Chiều rộng trang làm chuẩn cho các vị trí cố định.
 const BASE_W: f32 = 420.0;
-/// Centro de la batería en la página de 420, y lo que hay hasta la fecha.
+/// Tâm biểu tượng pin trên trang 420 và khoảng cách tới ngày.
 const BATTERY_X: f32 = 146.0;
 const DATE_GAP: f32 = 17.0;
-/// En modo Letras, el centro de la batería: su borde izquierdo en la columna
-/// de texto de Música (x=100), a la derecha de la carátula (D118).
+/// Ở chế độ Lời bài hát, tâm của pin: mép trái nằm ở cột chữ của Nhạc
+/// (x=100), bên phải ảnh bìa (D118).
 const LYRICS_BATTERY_X: f32 = 100.0 + crate::activities::RING_D / 2.0;
 
-/// Hueco entre los anillos de dispositivo, y hasta el del PC.
+/// Khoảng cách giữa các vòng pin thiết bị và tới vòng của PC.
 pub const DEVICE_RING_GAP: f32 = 4.0;
-/// En la barra caben dos dispositivos; el resto va como "+N" (spec de
-/// dispositivos, 6.1).
+/// Thanh chứa tối đa hai thiết bị; phần còn lại hiển thị dạng "+N" (spec
+/// thiết bị, 6.1).
 pub const BAR_DEVICES: usize = 2;
-/// Ancho del "+N".
+/// Chiều rộng của "+N".
 const MORE_W: f32 = 18.0;
 
-/// Dónde acaban (a la derecha) los anillos de dispositivo: junto al del PC, o
-/// en su sitio si el PC no tiene batería.
+/// Điểm kết thúc (bên phải) của các vòng thiết bị: ngay cạnh vòng PC, hoặc
+/// tại vị trí của nó nếu PC không có pin.
 pub fn device_rings_right(pc_ring: bool) -> f32 {
     let r = crate::activities::RING_D / 2.0;
     if pc_ring {
@@ -67,16 +66,15 @@ pub fn device_rings_right(pc_ring: bool) -> f32 {
     }
 }
 
-/// Dónde va cada anillo de dispositivo (de izquierda a derecha) y el "+N"
-/// con su número.
+/// Vị trí từng vòng thiết bị (từ trái sang phải) và mục "+N" kèm số lượng.
 pub struct DeviceBar {
     pub rings: Vec<Rect>,
     pub more: Option<(Rect, usize)>,
 }
 
-/// Los anillos de `count` dispositivos y el "+N" de `overflow` más, acabando
-/// en `right` (dp desde el cuerpo). Nada pasa a la izquierda de la flecha:
-/// los que no caben se suman al "+N".
+/// Các vòng của `count` thiết bị và "+N" cho `overflow` thiết bị thừa, kết
+/// thúc tại `right` (dp từ thân). Không vượt sang trái mũi tên: những mục
+/// không đủ chỗ được cộng vào "+N".
 pub fn device_ring_rects(right: f32, cy: f32, count: usize, overflow: usize) -> DeviceBar {
     let d = crate::activities::RING_D;
     let min_x = ARROW_LEFT_X + ARROW / 2.0 + 8.0;
@@ -102,8 +100,8 @@ pub fn device_ring_rects(right: f32, cy: f32, count: usize, overflow: usize) -> 
     DeviceBar { rings, more }
 }
 
-/// El anillo de un dispositivo: como el del PC (rojo con poca batería, rayo
-/// cargando), con el icono de su tipo dentro; atenuado si duerme.
+/// Vòng pin của một thiết bị: giống của PC (đỏ khi pin yếu, tia sét khi
+/// đang sạc), có biểu tượng loại thiết bị bên trong; mờ đi nếu đang ngủ.
 pub fn draw_device_ring(ui: &mut Ui, d: &notchneik_core::devices::Device, c: Point, threshold: u8) {
     let alpha = if d.asleep { 0.45 } else { 1.0 };
     let r = crate::activities::RING_D / 2.0;
@@ -123,12 +121,12 @@ pub fn draw_device_ring(ui: &mut Ui, d: &notchneik_core::devices::Device, c: Poi
     ui.c.icon(icon, Rect::from_center(c, 8.0, 8.0), Color::white(0.95 * alpha));
 }
 
-/// Estado animado de la cabecera, dentro de `PageUiState`.
+/// Trạng thái hoạt ảnh của phần đầu trang, nằm trong `PageUiState`.
 #[derive(Clone, Debug)]
 pub struct HeaderUi {
-    /// Ancho animado de cada píldora de pestaña (una por página de `PageKind::ALL`).
+    /// Chiều rộng động của mỗi viên tab (tương ứng từng trang trong `PageKind::ALL`).
     tab_w: [Spring; PageKind::ALL.len()],
-    /// 0 = dock oculto, 1 = dock flotante visible bajo el notch.
+    /// 0 = dock ẩn, 1 = dock nổi hiển thị bên dưới notch.
     reveal: Spring,
     last_t: f64,
 }
@@ -143,12 +141,12 @@ impl Default for HeaderUi {
     }
 }
 
-/// Franja del borde inferior del notch que despliega el dock flotante.
+/// Dải ở mép dưới của notch dùng để mở thanh dock nổi.
 fn trigger_zone(body: Rect) -> Rect {
     Rect::new(body.x + 28.0, body.bottom() - TRIGGER_H, body.w - 56.0, TRIGGER_H + 2.0)
 }
 
-/// Zona continua desde el borde inferior del notch, cruzando el hueco, hasta cubrir el dock y el botón pin.
+/// Vùng liên tục từ mép dưới notch, băng qua khoảng hở, bao phủ tới hết dock và nút ghim.
 fn dock_hover_zone(body: Rect, dock: Rect, pin: Rect) -> Rect {
     let x = dock.x.min(body.x + 28.0) - 8.0;
     let right = dock.right().max(pin.right()).max(body.right() - 28.0) + 8.0;
@@ -157,7 +155,7 @@ fn dock_hover_zone(body: Rect, dock: Rect, pin: Rect) -> Rect {
     Rect::new(x, y, right - x, bottom - y)
 }
 
-/// Rectángulos de la barra de pestañas inferior (dock, píldoras, separador, engranaje y pin).
+/// Các hình chữ nhật của thanh tab dưới (dock, viên tab, vạch chia, bánh răng và ghim).
 pub struct TabBarLayout {
     pub dock: Rect,
     pub tabs: Vec<Rect>,
@@ -166,8 +164,8 @@ pub struct TabBarLayout {
     pub pin: Rect,
 }
 
-/// Calcula la geometría centrada en `(cx, cy)` para las pestañas con anchos `widths`,
-/// seguidas de un separador vertical, el botón de Configuración y un botón pin circular separado.
+/// Tính toán hình học căn giữa tại `(cx, cy)` cho các tab có chiều rộng `widths`,
+/// theo sau là vạch chia dọc, nút Cài đặt và nút ghim tròn tách rời.
 pub fn tab_bar_layout(cx: f32, cy: f32, widths: &[f32]) -> TabBarLayout {
     let tabs_w: f32 = widths.iter().sum::<f32>() + TAB_GAP * widths.len().saturating_sub(1) as f32;
     let inner_w = tabs_w + DIVIDER_W + TAB_ICON_W;
@@ -207,19 +205,19 @@ fn page_icon(p: PageKind) -> Icon {
     }
 }
 
-/// Centro x de la flecha derecha para un cuerpo de ancho `body_w` (dp, relativo al cuerpo).
+/// Tâm x của mũi tên phải cho thân có chiều rộng `body_w` (dp, tương đối theo thân).
 pub fn arrow_right_x(body_w: f32) -> f32 {
     ARROW_RIGHT_X + (body_w - BASE_W)
 }
 
-/// Centro x de la fila de puntos para un cuerpo de ancho `body_w`.
+/// Tâm x của hàng chấm cho thân có chiều rộng `body_w`.
 pub fn dots_x(body_w: f32) -> f32 {
     DOTS_X + center_shift(body_w)
 }
 
-/// Cuánto se desplaza la barra de estado: nada en la página de 420; en el
-/// modo Letras, a la columna de texto de la izquierda, alineada con el título
-/// (centrada sobre la columna caía encima de la carátula; D118).
+/// Độ dịch chuyển của thanh trạng thái: không dịch trên trang 420; ở chế độ
+/// Lời bài hát, dịch sang cột chữ bên trái, thẳng hàng với tiêu đề
+/// (nếu căn giữa theo cột sẽ đè lên ảnh bìa; D118).
 pub fn status_shift(body_w: f32) -> f32 {
     if body_w > BASE_W {
         LYRICS_BATTERY_X - BATTERY_X
@@ -228,38 +226,37 @@ pub fn status_shift(body_w: f32) -> f32 {
     }
 }
 
-/// Dónde empieza lo que haya más a la izquierda en la barra de estado de la
-/// página de 420: el "+N" o el primer anillo de dispositivo, el anillo del PC
-/// o la fecha.
+/// Điểm bắt đầu ngoài cùng bên trái trên thanh trạng thái của trang 420:
+/// "+N" hoặc vòng thiết bị đầu tiên, vòng pin PC hoặc ngày tháng.
 fn status_left(pc_ring: bool, devices: Option<&DeviceBar>) -> f32 {
     let r = crate::activities::RING_D / 2.0;
     let pc = if pc_ring { BATTERY_X - r } else { BATTERY_X + DATE_GAP };
     devices.map_or(pc, |b| b.more.map(|m| m.0.x).or(b.rings.first().map(|r| r.x)).unwrap_or(pc))
 }
 
-/// Cuánto se desplaza la barra de estado con un vídeo en la página Música:
-/// lo justo para que nada pise la miniatura, alineada con el título (D158).
+/// Độ dịch của thanh trạng thái khi có video trên trang Nhạc: vừa đủ để
+/// không đè lên ảnh thu nhỏ, thẳng hàng với tiêu đề (D158).
 fn video_shift(left: f32) -> f32 {
     (notchneik_core::music_layout::VIDEO_TEXT_X - left).max(0.0)
 }
 
-/// Cuánto se desplaza lo que va centrado (barra de estado, puntos) en un
-/// cuerpo más ancho que la página de 420 (el modo Letras).
+/// Độ dịch của phần căn giữa (thanh trạng thái, các chấm) trên thân rộng hơn
+/// trang 420 (chế độ Lời bài hát).
 fn center_shift(body_w: f32) -> f32 {
     (body_w - BASE_W) / 2.0
 }
 
-/// Dibuja la cabecera, la barra de pestañas fija y las flechas, y pide el
-/// cambio de página que el usuario haya pulsado.
+/// Vẽ phần đầu trang, thanh tab và các mũi tên, đồng thời yêu cầu chuyển
+/// trang khi người dùng nhấp chọn.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let page = st.page;
-    // Solo las páginas encendidas en los ajustes (D105).
+    // Chỉ các trang được bật trong cài đặt (D105).
     let pages = crate::pages::enabled_pages(&st.settings.pages);
     let toggles = st.settings.pages;
-    // --- barra de estado
+    // --- thanh trạng thái
     let cy = body.y + TOP_Y;
     let lyrics = body.w > BASE_W;
-    // En el modo Letras no hay sitio a la izquierda (la carátula).
+    // Ở chế độ Lời bài hát không còn chỗ bên trái (do ảnh bìa).
     let bar = if lyrics { None } else { device_bar(st) };
     let video = page == PageKind::Music && st.media.as_ref().is_some_and(|m| m.is_video());
     let shift = if video && !lyrics {
@@ -280,7 +277,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     ui.c.text(&date, Rect::new(x0, cy - 10.0, dw + 2.0, 20.0), &date_st);
     ui.c.text(&time, Rect::new(x0 + dw + 6.0, cy - 10.0, 80.0, 20.0), &time_st);
 
-    // --- flechas laterales (píldoras traslúcidas discretas)
+    // --- mũi tên hai bên (viên mờ tinh tế)
     let arrow = |ui: &mut Ui, id: &str, x: f32, icon: Icon| -> bool {
         let r = Rect::from_center(Point::new(body.x + x, body.y + ARROW_Y), ARROW, ARROW);
         ui.c.fill_circle(r.center(), ARROW / 2.0, Color::white(0.08));
@@ -293,7 +290,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         st.cmd(Command::SetPage(page.next_on(&toggles)));
     }
 
-    // --- barra de pestañas flotante separada (oculta por defecto; sale al pasar por el borde inferior)
+    // --- thanh tab nổi tách rời (mặc định ẩn; hiện ra khi di chuột qua mép dưới)
     let label_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).color(palette::TEXT);
     let active_label_w = ui.c.measure(page.short_title(), &label_st, ACTIVE_MAX_W).0;
     let active_w = (active_label_w + 30.0).clamp(ACTIVE_MIN_W, ACTIVE_MAX_W);
@@ -326,7 +323,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         ui.request_anim();
     }
 
-    // Indicador discreto en el borde inferior del notch cuando la barra está oculta.
+    // Thanh chỉ báo tinh tế ở mép dưới notch khi thanh tab đang ẩn.
     if k < 0.98 {
         let handle = Rect::from_center(Point::new(cx, body.bottom() - 4.5), 28.0, 2.5);
         ui.c.fill_rrect(handle, 1.25, Color::white(0.20 * (1.0 - k)));
@@ -341,7 +338,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let pin = base_layout.pin.offset(0.0, slide_y);
         let interactive = k > 0.25;
 
-        // Sombra suave y cuerpo flotante acorde al tema activo.
+        // Đổ bóng nhẹ và thân nổi phù hợp với chủ đề đang bật.
         ui.c.fill_rrect(dock.offset(0.0, 3.0), dock.h / 2.0, Color::black(0.28 * k));
         let border = ui.c.look().border.mul_alpha(k);
         ui.c.fill_rrect(dock, dock.h / 2.0, palette::ISLAND.with_alpha(0.94 * k));
@@ -394,7 +391,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             }
         }
 
-        // Separador vertical y botón de Configuración.
+        // Vạch chia dọc và nút Cài đặt.
         let dy = dock.center().y;
         ui.c.line(
             Point::new(divider_x, dy - 6.0),
@@ -421,7 +418,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             st.cmd(Command::OpenSettings);
         }
 
-        // Botón pin circular separado a la derecha de la barra.
+        // Nút ghim tròn tách rời ở bên phải thanh dock.
         ui.c.fill_circle(pin.offset(0.0, 3.0).center(), pin.w / 2.0, Color::black(0.28 * k));
         ui.c.fill_circle(pin.center(), pin.w / 2.0, palette::ISLAND.with_alpha(0.94 * k));
         let pin_resp = if interactive {
@@ -492,18 +489,18 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
 }
 
-/// El rectángulo que cubre `a` y `b`.
+/// Hình chữ nhật bao phủ cả `a` và `b`.
 fn hull(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
 }
 
-/// Si la barra de estado lleva el anillo de la batería del PC.
+/// Thanh trạng thái có hiển thị vòng pin của PC hay không.
 fn has_pc_ring(st: &AppState) -> bool {
     st.power.has_battery && st.power.percent.is_some()
 }
 
-/// Los anillos de dispositivo que tocan en la barra de estado, si hay.
+/// Các vòng thiết bị cần hiển thị trên thanh trạng thái, nếu có.
 fn device_bar(st: &AppState) -> Option<DeviceBar> {
     let s = &st.settings.devices;
     if !(s.enabled && s.in_bar) {
@@ -513,8 +510,8 @@ fn device_bar(st: &AppState) -> Option<DeviceBar> {
     (!shown.is_empty()).then(|| device_ring_rects(device_rings_right(has_pc_ring(st)), TOP_Y, shown.len(), rest))
 }
 
-/// Los anillos de los dispositivos (spec de dispositivos, 6.1) de `bar`, con
-/// su origen en `at`; un clic abre la página Dispositivos si está encendida.
+/// Các vòng thiết bị (spec thiết bị, 6.1) của `bar`, với gốc tại `at`;
+/// nhấp vào sẽ mở trang Thiết bị nếu trang này đang bật.
 fn draw_device_rings(ui: &mut Ui, st: &mut AppState, bar: &DeviceBar, at: Point) {
     let s = &st.settings.devices;
     let (shown, _) = st.devices.bar(&s.hidden, BAR_DEVICES);
@@ -550,8 +547,8 @@ mod tests {
             assert_eq!(bar.rings.len(), 2);
             assert_eq!(bar.more.map(|m| m.1), Some(3));
             let left = bar.more.map(|m| m.0.x).unwrap_or(bar.rings[0].x);
-            assert!(left >= min, "{left} pisa la flecha ({min})");
-            // Con muchos, el "+N" se queda los que no caben.
+            assert!(left >= min, "{left} đè lên mũi tên ({min})");
+            // Khi có nhiều thiết bị, "+N" gom các mục không đủ chỗ.
             let many = device_ring_rects(right, TOP_Y, 9, 0);
             let left = many.more.map(|m| m.0.x).unwrap_or(many.rings[0].x);
             assert!(left >= min, "{left}");
@@ -565,7 +562,7 @@ mod tests {
         let last = bar.rings.last().unwrap();
         assert_eq!(last.right(), BATTERY_X - crate::activities::RING_D / 2.0 - DEVICE_RING_GAP);
         assert!(bar.more.is_none());
-        // Sin batería en el PC, el último ocupa su sitio.
+        // Khi PC không có pin, thiết bị cuối chiếm vị trí đó.
         let bar = device_ring_rects(device_rings_right(false), TOP_Y, 1, 0);
         assert_eq!(bar.rings[0].center().x, BATTERY_X);
     }
@@ -581,24 +578,24 @@ mod tests {
             status_left(true, Some(&more)),
             status_left(false, Some(&rings)),
         ] {
-            // Lo de más a la izquierda queda alineado con el título.
+            // Phần ngoài cùng bên trái thẳng hàng với tiêu đề.
             let shift = video_shift(left);
             assert_eq!(left + shift, VIDEO_TEXT_X, "{left}");
             assert!(left + shift >= art.right() + 8.0);
-            // Con todo puesto, la fecha y la hora (unos 120 dp en 12 h) no
-            // llegan a la flecha.
+            // Khi bật đủ mọi thứ, ngày và giờ (khoảng 120 dp ở định dạng 12 giờ)
+            // không chạm tới mũi tên.
             assert!(BATTERY_X + 17.0 + shift + 120.0 <= ARROW_RIGHT_X - ARROW / 2.0 - 8.0, "{shift}");
         }
-        // Sin anillos la fecha ya queda a la derecha: no se mueve.
+        // Không có vòng thì ngày đã ở bên phải: không dịch chuyển.
         assert_eq!(video_shift(status_left(false, None)), 0.0);
     }
 
     #[test]
     fn arrows_and_dots_follow_the_body_width() {
-        // Página de 420: como siempre.
+        // Trang 420: như bình thường.
         assert_eq!(arrow_right_x(420.0), 395.0);
         assert_eq!(dots_x(420.0), 210.0);
-        // Modo Letras de 520: la flecha al borde derecho, los puntos centrados.
+        // Chế độ Lời bài hát 520: mũi tên ở mép phải, các chấm căn giữa.
         assert_eq!(arrow_right_x(520.0), 495.0);
         assert_eq!(dots_x(520.0), 260.0);
     }
@@ -608,18 +605,18 @@ mod tests {
         use notchneik_core::geom::Rect;
         use notchneik_core::music_layout::{layout, LYRICS_SPLIT_X};
         assert_eq!(status_shift(420.0), 0.0);
-        // A 520 la barra de estado (batería, fecha, hora) va a la columna de
-        // texto: ni encima de la carátula ni pasado el separador.
+        // Ở 520, thanh trạng thái (pin, ngày, giờ) nằm ở cột chữ:
+        // không đè lên ảnh bìa và không vượt qua vạch chia.
         let s = status_shift(520.0);
         let l = layout(Rect::new(0.0, 0.0, 520.0, 140.0), true);
         let battery_left = BATTERY_X + s - crate::activities::RING_D / 2.0;
         assert!(
             battery_left >= l.art.right() + 8.0,
-            "{battery_left} pisa la carátula ({})",
+            "{battery_left} đè lên ảnh bìa ({})",
             l.art.right()
         );
-        assert_eq!(battery_left, l.title.x, "alineada con el título");
-        // La fecha y la hora ocupan unos 100 dp ("30/10/2026 16:05" a 12 dp).
+        assert_eq!(battery_left, l.title.x, "thẳng hàng với tiêu đề");
+        // Ngày và giờ chiếm khoảng 100 dp ("30/10/2026 16:05" ở cỡ 12 dp).
         let text_end = BATTERY_X + 17.0 + s + 100.0;
         assert!(text_end < LYRICS_SPLIT_X - 8.0, "{text_end}");
     }
@@ -635,14 +632,14 @@ mod tests {
             let zone = trigger_zone(body);
             for r in [l.prev, l.play, l.next, l.lyrics_btn, l.volume_btn] {
                 let apart = r.right() <= zone.x || r.x >= zone.right() || r.bottom() <= zone.y;
-                assert!(apart, "{r:?} pisa la zona inferior {zone:?} (letras: {lyrics})");
+                assert!(apart, "{r:?} đè lên vùng dưới {zone:?} (lời bài hát: {lyrics})");
             }
         }
         let body = Rect::new(0.0, 0.0, 420.0, PAGE_H);
         let (v, zone) = (video_layout(body), trigger_zone(body));
         for r in [v.open_btn, v.lyrics_btn, v.prev, v.back, v.play, v.forward, v.next, v.volume_btn] {
             let apart = r.right() <= zone.x || r.x >= zone.right() || r.bottom() <= zone.y;
-            assert!(apart, "{r:?} pisa la zona inferior {zone:?} (vídeo)");
+            assert!(apart, "{r:?} đè lên vùng dưới {zone:?} (video)");
         }
     }
 

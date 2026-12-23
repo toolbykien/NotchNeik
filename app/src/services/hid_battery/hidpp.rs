@@ -1,7 +1,7 @@
-//! Logitech HID++ en el servicio (spec de dispositivos, 5.4; D138): las
-//! colecciones de fabricante 0xFF00 de Logitech (corta, uso 1; larga, uso 2),
-//! qué protocolo de batería tiene cada ranura y su lectura. Los mensajes son
-//! los de `core::devices::hidpp`.
+//! Logitech HID++ trong service (spec thiết bị, 5.4; D138): các
+//! vendor collection 0xFF00 của Logitech (ngắn, usage 1; dài, usage 2),
+//! giao thức pin của từng khe (slot) và cách đọc. Các bản tin là những bản tin
+//! trong `core::devices::hidpp`.
 
 use super::hid::{self, HidHandle, HidInfo};
 use notchneik_core::devices::hidpp::{
@@ -14,12 +14,12 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const LOGITECH: u16 = 0x046D;
-/// El índice de un dispositivo conectado directo (o del propio receptor).
+/// Chỉ số của thiết bị kết nối trực tiếp (hoặc của chính receiver).
 const DIRECT: u8 = 0xFF;
-/// Error de HID++ 1.0 "subid no válido": el dispositivo existe y es 1.0.
+/// Lỗi HID++ 1.0 "subid không hợp lệ": thiết bị tồn tại và là bản 1.0.
 const ERR_INVALID_SUBID: u8 = 0x01;
 
-/// Lo que contestó la raíz a "¿dónde está la característica?".
+/// Câu trả lời từ root cho câu hỏi "feature nằm ở đâu?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Probe {
     Found(u8),
@@ -28,7 +28,7 @@ pub enum Probe {
     NoDevice,
 }
 
-/// El protocolo de batería de una ranura.
+/// Giao thức pin của một khe (slot).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotProto {
     Unified(u8),
@@ -38,8 +38,8 @@ pub enum SlotProto {
     None,
 }
 
-/// Prueba 0x1004, luego 0x1000 y luego 0x1001; un error de HID++ 1.0 dice
-/// que es un dispositivo antiguo, y nada o "no conectado", que no hay nadie.
+/// Thử 0x1004, rồi 0x1000 và 0x1001; lỗi HID++ 1.0 cho biết
+/// đó là thiết bị cũ, còn không phản hồi hoặc "không kết nối" nghĩa là không có ai.
 pub fn choose(mut probe: impl FnMut(u16) -> Probe) -> SlotProto {
     match probe(F_UNIFIED) {
         Probe::Found(i) => return SlotProto::Unified(i),
@@ -63,7 +63,7 @@ struct Slot {
     kind: DeviceKind,
 }
 
-/// Lo aprendido de cada colección corta (por ruta) y de cada ranura.
+/// Thông tin đã ghi nhận từ mỗi collection ngắn (theo đường dẫn) và từng khe (slot).
 #[derive(Default)]
 pub struct Logitech {
     known: HashMap<Vec<u16>, HashMap<u8, Slot>>,
@@ -80,8 +80,8 @@ struct Link {
 }
 
 impl Link {
-    /// Envía `req` y espera su respuesta (`hidpp::is_reply_to`) por la corta
-    /// o por la larga.
+    /// Gửi `req` và chờ phản hồi (`hidpp::is_reply_to`) qua collection ngắn
+    /// hoặc dài.
     fn exchange(&self, req: &[u8; 7]) -> Option<Vec<u8>> {
         self.short.write_raw(req, QUERY_TIMEOUT_MS)?;
         let deadline = Instant::now() + Duration::from_millis(QUERY_TIMEOUT_MS as u64);
@@ -134,7 +134,7 @@ impl Link {
         }
     }
 
-    /// El nombre y el tipo (0x0005), si el dispositivo los da.
+    /// Tên và loại thiết bị (0x0005), nếu thiết bị có cung cấp.
     fn name_and_kind(&self, dev: u8) -> (String, DeviceKind) {
         let Probe::Found(i) = self.probe(dev, F_DEVICE_NAME) else {
             return (String::new(), DeviceKind::Other);
@@ -160,7 +160,7 @@ impl Link {
 }
 
 impl Logitech {
-    /// Una lectura por ranura con protocolo de batería, y si hubo alguna.
+    /// Một lượt đọc cho mỗi khe có giao thức pin, và cho biết có khe nào đã đọc không.
     pub fn round(&mut self, infos: &[HidInfo]) -> (Vec<DeviceReading>, bool) {
         let is = |i: &HidInfo, usage: u16| {
             let c = &i.collection;
@@ -176,8 +176,8 @@ impl Logitech {
                 long: long.and_then(|l| hid::open(l, false)),
             };
             let slots = self.known.entry(short.path.clone()).or_default();
-            // 0xFF: si contesta como HID++ 1.0 es el receptor y los
-            // dispositivos van en las ranuras 1 a 6.
+            // 0xFF: nếu phản hồi kiểu HID++ 1.0 thì là receiver và các
+            // thiết bị nằm ở khe 1 đến 6.
             let direct = slots
                 .entry(DIRECT)
                 .or_insert_with(|| Slot {
@@ -195,7 +195,7 @@ impl Logitech {
                 let slot = match slots.get(&dev) {
                     Some(s) if s.proto != SlotProto::None => s.clone(),
                     _ => {
-                        // Una ranura vacía se vuelve a mirar en cada ronda.
+                        // Khe trống sẽ được kiểm tra lại ở mỗi lượt.
                         let proto = choose(|f| link.probe(dev, f));
                         if proto == SlotProto::None {
                             slots.insert(

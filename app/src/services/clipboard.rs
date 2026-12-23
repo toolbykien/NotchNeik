@@ -1,9 +1,9 @@
-//! Texto plano del portapapeles para los campos de texto del notch (Ctrl+V,
-//! Ctrl+C, Ctrl+X). Se lee y se escribe en el hilo de UI, solo cuando el
-//! usuario lo pide (D55). Con la página Portapapeles encendida, la ventana
-//! auxiliar además escucha `WM_CLIPBOARDUPDATE` (`listen`) y el historial lee
-//! lo copiado con `read_for_history`, que respeta lo que los gestores de
-//! contraseñas marcan como privado (D142).
+//! Văn bản thuần trong clipboard cho các ô nhập liệu của notch (Ctrl+V,
+//! Ctrl+C, Ctrl+X). Được đọc và ghi trên UI thread, chỉ khi người dùng
+//! yêu cầu (D55). Khi trang Clipboard bật, cửa sổ phụ còn lắng nghe
+//! `WM_CLIPBOARDUPDATE` (`listen`) và lịch sử đọc dữ liệu sao chép qua
+//! `read_for_history`, tôn trọng cờ riêng tư do trình quản lý mật khẩu
+//! đánh dấu (D142).
 //!
 //! The clipboard is a shared, global lock: another process (a clipboard
 //! manager, Windows clipboard history, RDP) may hold it for a few
@@ -33,19 +33,19 @@ pub fn read_text(hwnd: HWND) -> Option<String> {
     unsafe { read_unicode_text() }
 }
 
-/// Lo que el historial encontró en el portapapeles (D142).
+/// Kết quả mà lịch sử tìm thấy trong clipboard (D142).
 #[derive(Debug, PartialEq, Eq)]
 pub enum HistoryRead {
     Text(String),
-    /// Un gestor de contraseñas (u otra app) pidió quedar fuera.
+    /// Trình quản lý mật khẩu (hoặc app khác) yêu cầu loại trừ.
     Private,
-    /// Sin texto (una imagen, archivos, nada) o no se pudo abrir.
+    /// Không có văn bản (ảnh, tệp, rỗng) hoặc không mở được.
     Nothing,
 }
 
-/// Empieza (o deja) a escuchar `WM_CLIPBOARDUPDATE` en `hwnd`: Windows solo
-/// avisa cuando alguien copia; ni hilo ni sondeo (D142). `true` si quedó
-/// como se pidió.
+/// Bắt đầu (hoặc ngừng) lắng nghe `WM_CLIPBOARDUPDATE` trên `hwnd`: Windows chỉ
+/// báo khi có ai đó sao chép; không cần thread hay polling (D142). Trả về `true`
+/// nếu đặt đúng như yêu cầu.
 pub fn listen(hwnd: HWND, on: bool) -> bool {
     let r = unsafe {
         if on {
@@ -60,10 +60,10 @@ pub fn listen(hwnd: HWND, on: bool) -> bool {
     r.is_ok()
 }
 
-/// El texto recién copiado para el historial, salvo que venga marcado como
-/// privado: `ExcludeClipboardContentFromMonitorProcessing`,
-/// `Clipboard Viewer Ignore` o `CanIncludeInClipboardHistory` = 0 (lo que
-/// respeta el historial de Windows, Win+V). Lo privado no se lee.
+/// Văn bản vừa sao chép cho lịch sử, trừ khi được đánh dấu là riêng tư:
+/// `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`
+/// hoặc `CanIncludeInClipboardHistory` = 0 (định dạng mà lịch sử Windows
+/// Win+V tuân thủ). Dữ liệu riêng tư sẽ không được đọc.
 pub fn read_for_history(hwnd: HWND) -> HistoryRead {
     let Some(_open) = OpenGuard::open(hwnd) else {
         return HistoryRead::Nothing;
@@ -79,13 +79,13 @@ pub fn read_for_history(hwnd: HWND) -> HistoryRead {
     }
 }
 
-/// Un formato registrado con ese nombre, si está en el portapapeles.
+/// Một định dạng đã đăng ký với tên đó, nếu đang có trong clipboard.
 unsafe fn has_format(name: PCWSTR) -> Option<u32> {
     let f = RegisterClipboardFormatW(name);
     (f != 0 && IsClipboardFormatAvailable(f).is_ok()).then_some(f)
 }
 
-/// Si lo copiado pidió quedar fuera de historiales. Con el portapapeles abierto.
+/// Kiểm tra nội dung vừa sao chép có yêu cầu loại khỏi lịch sử không. Gọi khi đang mở clipboard.
 unsafe fn is_private() -> bool {
     if has_format(w!("ExcludeClipboardContentFromMonitorProcessing")).is_some() || has_format(w!("Clipboard Viewer Ignore")).is_some() {
         return true;
@@ -93,14 +93,14 @@ unsafe fn is_private() -> bool {
     let Some(f) = has_format(w!("CanIncludeInClipboardHistory")) else {
         return false;
     };
-    // El formato está: privado salvo que se lea un DWORD distinto de 0 (si
-    // no se puede leer, mejor dejar fuera una copia que guardar una clave).
+    // Định dạng tồn tại: coi là riêng tư trừ khi đọc được một DWORD khác 0 (nếu
+    // không đọc được, thà bỏ qua một bản sao còn hơn lưu nhầm mật khẩu).
     let Ok(h) = GetClipboardData(f) else { return true };
     with_locked(h, stays_out).unwrap_or(true)
 }
 
-/// Si el valor de `CanIncludeInClipboardHistory` pide quedar fuera: un DWORD
-/// a 0, o algo que no se entiende (falla cerrado).
+/// Kiểm tra giá trị `CanIncludeInClipboardHistory` có yêu cầu loại trừ không: DWORD
+/// bằng 0, hoặc dữ liệu không hiểu được (fail-closed).
 fn stays_out(bytes: &[u8]) -> bool {
     !bytes
         .get(..4)
@@ -245,7 +245,7 @@ mod tests {
     fn only_a_nonzero_dword_lets_a_copy_in() {
         assert!(stays_out(&[0, 0, 0, 0]));
         assert!(!stays_out(&[1, 0, 0, 0]));
-        assert!(stays_out(&[1, 0]), "corto: no se entiende, falla cerrado");
+        assert!(stays_out(&[1, 0]), "ngắn: không hiểu được, mặc định từ chối");
         assert!(stays_out(&[]));
     }
 

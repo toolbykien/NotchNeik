@@ -8,8 +8,8 @@ pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
             if st.settings.minimal {
                 Geom::new(150.0, 6.0, 3.0)
             } else if matches!(m, Mode::Closed) {
-                // Un texto largo (la fecha completa, la hora en 12 h) ensancha
-                // el cerrado (D126, D128); la mascota no.
+                // Văn bản dài (ngày đầy đủ, giờ 12 h) làm notch đóng rộng ra (D126, D128);
+                // linh vật thì không.
                 Geom::new(activities::closed_width(st.closed_text_w, activities::closed_side(st)), 30.0, 14.0)
             } else {
                 Geom::new(150.0, 30.0, 14.0)
@@ -28,7 +28,7 @@ pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
     }
 }
 
-/// El contenido de un modo, abierto (una página) o cerrado.
+/// Nội dung của một chế độ, khi mở (một trang) hoặc khi đóng.
 pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
     match m {
         Mode::Open(page) => pages::draw_open(ui, st, body, *page),
@@ -49,9 +49,9 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         }
         Mode::Planner => pages::planner::draw(ui, st, body),
         _ => {
-            // El notch cerrado mide lo que su texto si no cabe en el de
-            // siempre (D126, D128): si cambió (otro día, otro formato), el
-            // frame siguiente lo sigue. El layout está en la caché.
+            // Notch đóng tự đo kích thước chữ nếu vượt quá kích thước mặc định
+            // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng), khung hình
+            // tiếp theo sẽ co giãn theo. Layout nằm trong bộ nhớ đệm.
             let w = ui.c.measure(&activities::closed_label(st), &activities::closed_style(), 10_000.0).0;
             if (w - st.closed_text_w).abs() > 0.5 {
                 st.closed_text_w = w;
@@ -62,8 +62,8 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
     }
 }
 
-/// El contenido actual del notch. Devuelve (repaint, anim, focus, live, fps de lo ambiental)
-/// tal como lo pidió el código de dibujo.
+/// Nội dung hiện tại của notch. Trả về (repaint, anim, focus, live, fps nền)
+/// đúng như mã vẽ đã yêu cầu.
 pub(super) fn draw_content(
     c: &mut Canvas,
     input: &mut Input,
@@ -84,12 +84,12 @@ pub(super) fn draw_content(
     )
 }
 
-/// Tamaño de la ventana en píxeles para un cuerpo de hasta `body_w`×`body_h`
-/// dp a `scale`, en un monitor de `mon_w` px de ancho: sitio para el rebote
-/// del muelle y para las orejas y el margen de clics.
+/// Kích thước cửa sổ theo pixel cho phần thân tối đa `body_w`×`body_h` dp ở tỉ lệ
+/// `scale`, trên màn hình rộng `mon_w` px: chừa chỗ cho độ nảy lò xo, hai vai và
+/// vùng đệm nhấp chuột.
 pub(super) fn surface_size(island: &Island, body_w: f32, body_h: f32, scale: f32, mon_w: i32) -> (i32, i32) {
     let mut w = ((body_w * OVERSHOOT + 2.0 * island.side_room()) * scale).ceil() as i32;
-    // Un margen par a ambos lados pone el centro en el centro del monitor.
+    // Lề chẵn ở hai bên giúp tâm cửa sổ trùng với tâm màn hình.
     if (mon_w - w) % 2 != 0 {
         w += 1;
     }
@@ -97,27 +97,27 @@ pub(super) fn surface_size(island: &Island, body_w: f32, body_h: f32, scale: f32
     (w, h)
 }
 
-/// El ancho mínimo del planificador: por debajo la columna derecha no cabe (D72).
+/// Chiều rộng tối thiểu của bảng kế hoạch: nhỏ hơn mức này cột phải không vừa (D72).
 const PLANNER_MIN_W: f32 = 600.0;
 
-/// El tamaño del planificador (dp) en un área de trabajo de `avail_w`×`avail_h`
-/// dp bajo el borde del notch: 760×460, o lo que quepa con las orejas, el
-/// margen de clics y el rebote del muelle; como mínimo 600×360 (D64, D72).
+/// Kích thước bảng kế hoạch (dp) trong vùng làm việc `avail_w`×`avail_h` dp dưới
+/// mép notch: 760×460, hoặc tối đa vừa khít với hai vai, vùng đệm nhấp và độ
+/// nảy lò xo; tối thiểu 600×360 (D64, D72).
 pub(super) fn planner_size(avail_w: f32, avail_h: f32) -> (f32, f32) {
     let w = pages::PLANNER_W.min(avail_w - 2.0 * (MAX_SHOULDER + HIT_MARGIN)).max(PLANNER_MIN_W);
     let h = pages::PLANNER_H.min((avail_h - HIT_MARGIN) / OVERSHOOT).max(360.0);
     (w, h)
 }
 
-/// La ventana sigue con el tamaño del planificador mientras está abierto o
-/// el contorno aún se mueve al cerrarlo (D62).
+/// Cửa sổ giữ kích thước bảng kế hoạch khi đang mở hoặc khi đường viền vẫn
+/// đang di chuyển lúc đóng lại (D62).
 pub(super) fn keep_big_surface(planner_open: bool, settled: bool) -> bool {
     planner_open || !settled
 }
 
-/// Dónde coge el ratón la ventana del notch (dp, espacio de ventana).
-/// Abierto: todo el lienzo, un margen tolerante alrededor del panel.
-/// Cerrado: la propia silueta del notch, orejas incluidas.
+/// Vùng cửa sổ notch bắt chuột (dp, tọa độ cửa sổ).
+/// Khi mở: toàn bộ canvas, tạo vùng đệm thoải mái quanh bảng.
+/// Khi đóng: đúng đường bao của notch, tính cả hai vai.
 pub(super) fn hit_mask_for(island: &Island, cx: f32, expanded: bool) -> HitMask {
     if expanded {
         return HitMask {
@@ -133,9 +133,9 @@ pub(super) fn hit_mask_for(island: &Island, cx: f32, expanded: bool) -> HitMask 
     }
 }
 
-/// Milisegundos de `TIMER_POMODORO` para despertar dentro de `next_wake`
-/// segundos: hacia arriba y 5 ms más, para llegar ya pasada la frontera.
-/// Si dos vencimientos son el mismo (20 ms de margen) o los dos faltan.
+/// Số mili-giây của `TIMER_POMODORO` để đánh thức sau `next_wake` giây: làm tròn
+/// lên và cộng thêm 5 ms để đảm bảo đã qua mốc thời gian.
+/// Hai thời điểm coi như trùng nhau (sai số 20 ms) hoặc cùng vắng mặt.
 pub(super) fn same_due(a: Option<f64>, b: Option<f64>) -> bool {
     match (a, b) {
         (None, None) => true,
@@ -148,32 +148,31 @@ pub(super) fn pomodoro_timer_ms(next_wake: Option<f64>) -> Option<u32> {
     next_wake.map(|s| ((s * 1000.0 - 1e-6).ceil().max(0.0) as u32).saturating_add(5))
 }
 
-/// Tras cambiar el día, la hora o la repetición de una tarea, un momento de
-/// aviso que ya pasó se da por avisado (D70). Siempre verdadero: el cambio
-/// ya se hizo.
+/// Sau khi đổi ngày, giờ hoặc chu kỳ lặp của một công việc, thời điểm báo
+/// thức đã qua được đánh dấu là đã báo (D70). Luôn trả về true vì thay đổi
+/// đã được thực hiện.
 pub(super) fn settle(todo: &mut notchneik_core::todo::Todo, id: u64, now: &LocalDateTime) -> bool {
     todo.settle_alert(id, now);
     true
 }
 
-/// La tecla `vk` para el campo enfocado, con Ctrl y Mayús. Ctrl+V no está:
-/// la app lee el portapapeles aparte. Las letras llegan por `WM_CHAR`.
-/// Ctrl+V solo lee el portapapeles con un campo de texto enfocado: con el
-/// planificador abierto y sin campo, no (D55, D71).
+/// Phím `vk` cho ô đang lấy tiêu điểm, kèm Ctrl và Shift. Không có Ctrl+V ở đây:
+/// ứng dụng tự đọc clipboard riêng. Ký tự chữ đi qua `WM_CHAR`.
+/// Ctrl+V chỉ đọc clipboard khi có ô chữ đang lấy tiêu điểm: khi mở bảng kế
+/// hoạch mà không chọn ô nào thì không (D55, D71).
 pub(super) fn wants_paste(vk: VIRTUAL_KEY, ctrl: bool, field_focused: bool) -> bool {
     ctrl && field_focused && vk == VIRTUAL_KEY(0x56)
 }
 
-/// Dónde va la ventana de composición del IME: el cursor `caret` (dp de la
-/// ventana) en píxeles de su área cliente.
+/// Vị trí cửa sổ gõ IME: con trỏ `caret` (dp của cửa sổ) đổi sang pixel vùng client.
 pub(super) fn ime_point(caret: Rect, scale: f32) -> (i32, i32) {
     ((caret.x * scale).round() as i32, (caret.y * scale).round() as i32)
 }
 
-/// Las tarjetas que quedan vigiladas tras un arrastre hacia fuera: solo si
-/// se soltó en un destino, y solo las que salieron de verdad. Con Escape o
-/// un fallo, ninguna, para que un USB que luego se desconecta deje su
-/// tarjeta como "Missing" (6.6) en vez de quitarla (D85).
+/// Các thẻ được theo dõi sau khi kéo ra ngoài: chỉ khi đã thả vào đích và chỉ
+/// những tệp thực sự được đưa ra. Nếu nhấn Escape hoặc lỗi thì không theo dõi
+/// thẻ nào, để một USB rút ra sau đó vẫn giữ thẻ ở trạng thái "Missing" (6.6)
+/// thay vì xóa mất (D85).
 pub(super) fn watched_after_drag(dropped: bool, parsed: &[String], items: &[(u64, &str)]) -> Vec<u64> {
     if !dropped {
         return Vec::new();
@@ -185,15 +184,15 @@ pub(super) fn watched_after_drag(dropped: bool, parsed: &[String], items: &[(u64
         .collect()
 }
 
-/// Si una tarjeta no sale al arrastrar: la que falta, o la que está en un
-/// recurso de red en respiro (D85).
+/// Một thẻ không thể kéo ra nếu bị thiếu hoặc nằm trên thư mục mạng đang
+/// tạm ngưng kiểm tra (D85).
 pub(super) fn drag_skips(info: Option<&PathInfo>, blocked: bool) -> bool {
     blocked || info == Some(&PathInfo::Missing)
 }
 
-/// Segundos hasta la siguiente comprobación de lo sacado (`RECHECK_S`,
-/// contados desde el final del arrastre), o None tras la de 60 s. Un
-/// temporizador que llega un poco antes no repite la misma (D85).
+/// Số giây tới lần kiểm tra lại tiếp theo của tệp đã kéo ra (`RECHECK_S`,
+/// tính từ lúc kết thúc kéo), hoặc None sau mốc 60 s. Một bộ đếm đến sớm
+/// hơn một chút sẽ không lặp lại cùng một lần kiểm tra (D85).
 pub(super) fn next_recheck(elapsed: f64) -> Option<f64> {
     notchneik_core::shelf::RECHECK_S
         .iter()
@@ -201,12 +200,12 @@ pub(super) fn next_recheck(elapsed: f64) -> Option<f64> {
         .map(|t| t - elapsed)
 }
 
-/// Si un arrastre que entra abre el notch y si se acepta: nada con el
-/// planificador abierto ni con un arrastre del propio Shelf; si no cabe,
-/// abre para decirlo sin aceptar (D83).
+/// Liệu thao tác kéo vào có mở notch và có được chấp nhận không: từ chối khi
+/// đang mở bảng kế hoạch hoặc đang kéo từ chính Shelf ra; nếu không đủ chỗ,
+/// mở ra để báo rồi từ chối (D83).
 pub(super) fn accepts_drop(shelf_on: bool, planner_open: bool, dragging_out: bool, v: notchneik_core::shelf::DropVerdict) -> (bool, bool) {
     use notchneik_core::shelf::DropVerdict::*;
-    // Con el Shelf apagado no hay dónde soltar (spec de ajustes, 5.4).
+    // Khi Shelf đang tắt thì không có chỗ để thả (spec cài đặt, 5.4).
     if !shelf_on || planner_open || dragging_out {
         return (false, false);
     }
@@ -217,16 +216,16 @@ pub(super) fn accepts_drop(shelf_on: bool, planner_open: bool, dragging_out: boo
     }
 }
 
-/// Ctrl y Mayús de una pulsación del ratón (los `MK_*` de `WM_LBUTTONDOWN`):
-/// el Shelf los lee sin tomar el teclado (D82).
+/// Trạng thái Ctrl và Shift từ cú nhấn chuột (cờ `MK_*` của `WM_LBUTTONDOWN`):
+/// Shelf đọc trực tiếp mà không chiếm quyền bàn phím (D82).
 pub(super) fn press_mods(wp: usize) -> (bool, bool) {
     use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
     (wp & MK_CONTROL.0 as usize != 0, wp & MK_SHIFT.0 as usize != 0)
 }
 
-/// Si soltar sobre el botón `id` cuenta como clic. La segunda pulsación de un
-/// doble clic no vuelve a hacer clic, salvo en controles pensados para
-/// pulsaciones rápidas seguidas (−10/+10, agua y calendario/editor).
+/// Liệu nhả chuột trên nút `id` có tính là một cú nhấp không. Lần nhấn thứ hai
+/// của cú nhấp đúp không kích hoạt lại, trừ các nút thiết kế để bấm liên tiếp
+/// nhanh (−10/+10, uống nước và lịch/trình chỉnh sửa).
 pub(super) fn press_clicks(double: bool, id: crate::ui::WidgetId) -> bool {
     use crate::ui::{wid, wid_n};
     if !double {
@@ -251,22 +250,23 @@ pub(super) fn press_clicks(double: bool, id: crate::ui::WidgetId) -> bool {
     (0..42u64).any(|i| wid_n("planner.cell", i) == id)
 }
 
-/// Si una pulsación suelta el teclado: con él tomado, todo lo que no sea un
-/// campo de texto (sobre otro campo, el foco pasa a ese sin soltarlo).
+/// Liệu cú nhấn chuột có giải phóng tiêu điểm bàn phím: khi đang giữ bàn phím,
+/// mọi vùng không phải ô chữ đều nhả (nhấn sang ô chữ khác thì chuyển tiêu
+/// điểm luôn mà không nhả).
 pub(super) fn press_releases_focus(text_focus: bool, pressed: Option<CursorKind>) -> bool {
     text_focus && pressed != Some(CursorKind::Text)
 }
 
-/// Qué hace un aviso cuando vence `TIMER_PEEK` (D78).
+/// Hành động cho thông báo khi hết hạn `TIMER_PEEK` (D78).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PeekExpiry {
-    /// No hay aviso que caducar (un `WM_TIMER` reenviado tras abrirse el notch).
+    /// Không có thông báo để hết hạn (một `WM_TIMER` đến trễ sau khi notch đã mở).
     Ignore,
-    /// Sigue bajo el puntero: se sostiene y se vuelve a mirar.
+    /// Vẫn nằm dưới con trỏ: giữ nguyên và kiểm tra lại sau.
     Hold,
-    /// Se sostenía y el puntero se fue: quedan `PEEK_LEAVE_S`.
+    /// Đang giữ và con trỏ vừa rời đi: còn `PEEK_LEAVE_S`.
     Grace,
-    /// Caduca y sale el siguiente.
+    /// Hết hạn và hiện thông báo tiếp theo.
     End,
 }
 
@@ -279,45 +279,45 @@ pub(super) fn peek_expiry(peek: bool, expanded: bool, cursor_on_peek: bool, held
     }
 }
 
-/// Si `p` es un movimiento del puntero y no el `WM_MOUSEMOVE` que Windows
-/// reenvía en el mismo punto (`still_at`) cuando la ventana cambia bajo él
-/// (D78).
+/// `p` có phải là di chuyển thực sự của con trỏ chứ không phải `WM_MOUSEMOVE`
+/// mà Windows gửi lại tại cùng điểm (`still_at`) khi cửa sổ đổi kích thước
+/// bên dưới (D78).
 pub(super) fn is_real_move(p: Point, still_at: Option<Point>) -> bool {
     still_at.is_none_or(|q| (q.x - p.x).abs() >= 0.5 || (q.y - p.y).abs() >= 0.5)
 }
 
-/// Si un puntero que llega a la ventana cuenta como entrar en el notch. Con
-/// el notch cerrado y sin aviso, solo sobre su forma final: lo que queda de un
-/// aviso que se encoge no cuenta (si no, el notch se abriría bajo un puntero
-/// quieto tras Drink). Volver en menos de `REOPEN_S` a un notch que se cierra
-/// sí cuenta (D78).
+/// Con trỏ đi vào cửa sổ có tính là bước vào notch không. Khi notch đóng và
+/// không có thông báo, chỉ tính trên hình dáng cuối cùng: phần dư của một
+/// thông báo đang thu nhỏ không tính (nếu không notch sẽ tự mở dưới con trỏ đứng
+/// yên sau khi bấm Drink). Quay lại trong chưa tới `REOPEN_S` lúc notch đang
+/// đóng lại thì vẫn tính (D78).
 pub(super) fn counts_as_entering(expanded: bool, peek: bool, since_left: f64, in_target: bool) -> bool {
     expanded || peek || since_left < REOPEN_S || in_target
 }
 
-/// Guarda `v` y dice si es noticia: el primer valor de una fuente no lo es
-/// (es el de arrancar); los siguientes, sí (D98). El hilo de teclas solo
-/// manda pulsaciones de Bloq Mayús y cambios de distribución dentro de una
-/// misma ventana (`LayoutWatch`).
+/// Lưu `v` và cho biết đây có phải tin mới: giá trị đầu tiên từ một nguồn
+/// không phải tin mới (chỉ là lúc khởi động); các lần sau mới tính (D98).
+/// Luồng phím chỉ gửi các lần nhấn Caps Lock và đổi kiểu gõ trong cùng một cửa
+/// sổ (`LayoutWatch`).
 pub(super) fn changed_after_first<T>(slot: &mut Option<T>, v: T) -> bool {
     slot.replace(v).is_some()
 }
 
-/// Si un cambio de brillo saca el HUD: no en los `BRIGHTNESS_QUIET_S`
-/// siguientes a un cambio de cargador o a volver de suspensión, cuando lo
-/// cambia Windows y no el usuario (D97).
+/// Thay đổi độ sáng có bật HUD không: bỏ qua trong `BRIGHTNESS_QUIET_S` giây
+/// sau khi cắm/rút sạc hoặc thức dậy từ sleep, vì lúc đó do Windows tự đổi
+/// chứ không phải người dùng (D97).
 pub(super) fn brightness_news(now: f64, charger_changed_at: Option<f64>, resumed_at: Option<f64>) -> bool {
     !quiet(now, charger_changed_at, BRIGHTNESS_QUIET_S) && !quiet(now, resumed_at, BRIGHTNESS_QUIET_S)
 }
 
-/// Si un cambio de Bluetooth es noticia: solo unos auriculares (audio) que se
-/// conectan, y no en la calma tras volver de suspensión (D96).
+/// Thay đổi Bluetooth có phải tin mới không: chỉ báo tai nghe (audio) vừa
+/// kết nối, và không báo trong khoảng lặng sau khi thức dậy từ sleep (D96).
 pub(super) fn headphones_news(connected: bool, audio: bool, quiet: bool) -> bool {
     connected && audio && !quiet
 }
 
-/// El aviso de una noticia de la red: sin nombre al perderse; al volver, la
-/// Wi-Fi (o "Ethernet", que pone el dibujo) (D95).
+/// Thông báo cho tin tức mạng: không ghi tên khi mất mạng; khi có lại thì
+/// hiện tên Wi-Fi (hoặc "Ethernet" do phần vẽ tự điền) (D95).
 pub(super) fn net_peek(news: NetNews, wifi: Option<String>) -> PeekKind {
     match news {
         NetNews::Lost => PeekKind::Network { online: false, name: None },
@@ -325,30 +325,30 @@ pub(super) fn net_peek(news: NetNews, wifi: Option<String>) -> PeekKind {
     }
 }
 
-/// Cuánto esperar al vistazo `n` (desde 0) a la pantalla completa tras
-/// esconderse: a 1, 3 y 6 s, y después nada (D93).
+/// Bao lâu thì kiểm tra lại toàn màn hình lần thứ `n` (từ 0) sau khi ẩn đi:
+/// ở các mốc 1, 3 và 6 s, rồi thôi (D93).
 pub(super) fn fullscreen_recheck_ms(n: u32) -> Option<u32> {
     [1000, 2000, 3000].get(n as usize).copied()
 }
 
-/// Si el reloj de frames sigue: con movimiento, o con frames ambientales
-/// (el ecualizador) salvo escondido por una pantalla completa (D93).
+/// Đồng hồ khung hình có chạy tiếp không: chạy khi có chuyển động, hoặc khi có
+/// khung hình nền (bộ cân bằng âm thanh) trừ lúc bị ẩn do toàn màn hình (D93).
 pub(super) fn clock_active(moving: bool, ambient: bool, fullscreen: bool) -> bool {
     moving || (ambient && !fullscreen)
 }
 
-/// Abierto o a pantalla completa: los recordatorios esperan y lo demás se
-/// pierde (D88, D93).
+/// Đang mở hoặc đang toàn màn hình: lời nhắc xếp hàng chờ còn các thông báo
+/// khác bị bỏ qua (D88, D93).
 pub(super) fn blocked_by(expanded: bool, fullscreen: bool) -> bool {
     expanded || fullscreen
 }
 
-/// Qué hacer cuando termina una fase del Pomodoro.
+/// Việc cần làm khi kết thúc một pha Pomodoro.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PomodoroAction {
-    /// Sonar y abrirse 3 s (D47).
+    /// Phát chuông và mở 3 s (D47).
     Alert,
-    /// A pantalla completa: ni suena ni se abre hasta salir (D93).
+    /// Đang toàn màn hình: không chuông, không mở cho tới khi thoát (D93).
     Defer,
 }
 
@@ -360,7 +360,7 @@ pub(super) fn pomodoro_on_phase_end(fullscreen: bool) -> PomodoroAction {
     }
 }
 
-/// Cuánto dura un aviso: 20 s un recordatorio (D52), 2,5 s uno del sistema.
+/// Thời lượng hiển thị của thông báo: 20 s với lời nhắc (D52), 2,5 s với thông báo hệ thống.
 pub(super) fn peek_secs(kind: &PeekKind) -> f64 {
     if is_reminder(kind) {
         PEEK_S
@@ -369,8 +369,7 @@ pub(super) fn peek_secs(kind: &PeekKind) -> f64 {
     }
 }
 
-/// Cómo se anota un aviso del sistema en el log: sin nombres de aparatos
-/// ni de redes.
+/// Cách ghi thông báo hệ thống vào log: không ghi tên thiết bị hay tên mạng.
 pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
     match kind {
         PeekKind::Charger { charging: true, .. } => "charger on",
@@ -385,12 +384,12 @@ pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
     }
 }
 
-/// Si el aviso es un recordatorio (agua o "Time's up"), con botones y cola.
+/// Thông báo có phải là lời nhắc (uống nước hoặc "Time's up") kèm nút bấm và hàng đợi không.
 pub(super) fn is_reminder(kind: &PeekKind) -> bool {
     matches!(kind, PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart)
 }
 
-/// La página que abre un clic en un aviso fuera de sus botones.
+/// Trang sẽ mở khi nhấp vào thông báo ở vùng ngoài các nút bấm.
 pub(super) fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     match kind {
         PeekKind::Water => Some(PageKind::Water),
@@ -399,8 +398,7 @@ pub(super) fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     }
 }
 
-/// Lo que el notch debe mostrar: abierto gana a un aviso; cerrado, el aviso
-/// si hay uno.
+/// Chế độ notch cần hiển thị: đang mở thắng thông báo; khi đóng thì hiện thông báo nếu có.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn target_mode_for(
     expanded: bool,
@@ -422,10 +420,10 @@ pub(super) fn target_mode_for(
     }
 }
 
-/// Por qué se sale del reposo (D101).
+/// Lý do thoát chế độ nghỉ (D101).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RestExit {
-    /// El ratón o el teclado: la mascota saluda.
+    /// Chuột hoặc bàn phím: linh vật vẫy chào.
     Input,
     Open,
     Music,
@@ -445,7 +443,7 @@ impl RestExit {
     }
 }
 
-/// Lo que obliga a salir del reposo, si algo lo hace (D101).
+/// Điều kiện buộc phải thoát chế độ nghỉ, nếu có (D101).
 pub(super) fn rest_exit_for(music_playing: bool, expanded: bool, fullscreen: bool, setting_off: bool) -> Option<RestExit> {
     if setting_off {
         Some(RestExit::Setting)
@@ -460,7 +458,7 @@ pub(super) fn rest_exit_for(music_playing: bool, expanded: bool, fullscreen: boo
     }
 }
 
-/// Segundos desde la última entrada de ratón o teclado (`GetLastInputInfo`).
+/// Số giây kể từ lần thao tác chuột hoặc bàn phím cuối (`GetLastInputInfo`).
 pub(super) fn idle_seconds() -> f64 {
     let mut info = LASTINPUTINFO {
         cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
@@ -473,9 +471,9 @@ pub(super) fn idle_seconds() -> f64 {
     now.wrapping_sub(info.dwTime) as f64 / 1000.0
 }
 
-/// Apunta (o quita) Raw Input de ratón y teclado en `hwnd` con
-/// `RIDEV_INPUTSINK`, para saber del primer movimiento o tecla en reposo.
-/// Devuelve si lo consiguió.
+/// Đăng ký (hoặc gỡ) Raw Input cho chuột và bàn phím trên `hwnd` với
+/// `RIDEV_INPUTSINK` để nhận biết thao tác đầu tiên khi đang nghỉ.
+/// Trả về có thành công hay không.
 pub(super) fn raw_input_sink(hwnd: HWND, on: bool) -> bool {
     let (flags, target) = if on {
         (RIDEV_INPUTSINK, hwnd)
@@ -498,9 +496,9 @@ pub(super) fn raw_input_sink(hwnd: HWND, on: bool) -> bool {
     }
 }
 
-/// El ritmo de los frames en vivo sin movimiento: 30 fps abierto (la barra
-/// de progreso), [`MASCOT_FPS`] con la mascota (un parpadeo de 150 ms; son
-/// ráfagas cortas) y el del ecualizador cerrado (D39, D101).
+/// Tốc độ khung hình nền khi đứng yên: 30 fps khi mở (thanh tiến trình),
+/// [`MASCOT_FPS`] khi hiện linh vật (chớp mắt 150 ms thành các đợt ngắn), và
+/// tốc độ bộ cân bằng âm thanh khi đóng (D39, D101).
 pub(super) fn ambient_fps(expanded: bool, resting: bool, hz: f64) -> f64 {
     if expanded {
         30.0
@@ -511,13 +509,13 @@ pub(super) fn ambient_fps(expanded: bool, resting: bool, hz: f64) -> f64 {
     }
 }
 
-/// Si hubo entrada durante el reposo que Raw Input no trajo: la última es
-/// de después de entrar (con medio segundo de margen) (D101).
+/// Có thao tác xảy ra trong lúc nghỉ mà Raw Input không bắt được không: lần
+/// thao tác cuối xảy ra sau lúc bắt đầu nghỉ (kèm biên độ nửa giây) (D101).
 pub(super) fn missed_input(idle_s: f64, rested_for: f64) -> bool {
     idle_s + 0.5 < rested_for
 }
 
-/// De qué tipo es un HUD (para fundir dos del mismo tipo en uno).
+/// Loại của HUD (để gộp hai HUD cùng loại thành một).
 pub(super) fn hud_tag(k: &HudKind) -> HudTag {
     match k {
         HudKind::Volume { .. } => HudTag::Volume,
@@ -527,7 +525,7 @@ pub(super) fn hud_tag(k: &HudKind) -> HudTag {
     }
 }
 
-/// Si un HUD está encendido en los ajustes (D105).
+/// HUD có đang được bật trong cài đặt hay không (D105).
 pub(super) fn hud_allowed(k: &HudKind, s: &Settings) -> bool {
     match k {
         HudKind::Volume { .. } => s.huds.volume,
@@ -537,8 +535,8 @@ pub(super) fn hud_allowed(k: &HudKind, s: &Settings) -> bool {
     }
 }
 
-/// Si un aviso está encendido en los ajustes: los del sistema por su
-/// interruptor; los recordatorios, por su página y su opción (D105).
+/// Thông báo có đang được bật trong cài đặt không: thông báo hệ thống theo công
+/// tắc riêng; lời nhắc theo trang và tùy chọn của nó (D105).
 pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
     match k {
         PeekKind::Charger { .. } => s.notices.charger,
@@ -551,8 +549,8 @@ pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
     }
 }
 
-/// Los ajustes que enseña la ventana: los de la app, con "Start with
-/// Windows" como está de verdad en la clave Run (`autostart`, si ya se leyó).
+/// Cài đặt hiển thị trên cửa sổ: lấy từ ứng dụng, kèm "Start with Windows"
+/// theo đúng trạng thái thật trong khóa Run (`autostart`, nếu đã đọc xong).
 pub(super) fn shown_settings(s: &Settings, autostart: Option<bool>) -> Settings {
     let mut shown = s.clone();
     if let Some(on) = autostart {
@@ -561,18 +559,18 @@ pub(super) fn shown_settings(s: &Settings, autostart: Option<bool>) -> Settings 
     shown
 }
 
-/// Lo que cambia al pasar de unos ajustes a otros (D105).
+/// Những gì thay đổi khi chuyển từ bộ cài đặt cũ sang mới (D105).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Effects {
-    /// La página actual se apagó: el notch pasa a esta.
+    /// Trang hiện tại vừa bị tắt: notch chuyển sang trang này.
     pub(super) page_moves_to: Option<PageKind>,
     pub(super) monitor_changed: bool,
     pub(super) scale_changed: bool,
-    /// Se apagó el Pomodoro: la cuenta se para.
+    /// Pomodoro vừa bị tắt: bộ đếm dừng lại.
     pub(super) pomodoro_stop: bool,
-    /// To-do o sus avisos se apagaron: los "Time's up" en cola se van.
+    /// To-do hoặc thông báo của nó bị tắt: xóa các "Time's up" đang chờ.
     pub(super) task_alerts_off: bool,
-    /// Los medios dejan de hacer falta: la sesión de música se olvida.
+    /// Không còn cần media nữa: xóa phiên nhạc hiện tại.
     pub(super) media_off: bool,
 }
 
@@ -588,7 +586,7 @@ pub(super) fn settings_effects(old: &Settings, new: &Settings, page: PageKind) -
     }
 }
 
-/// Los campos de primer nivel que cambiaron, para el log (sin valores).
+/// Các trường cấp một đã thay đổi để ghi log (không kèm giá trị).
 pub(super) fn changed_fields(old: &Settings, new: &Settings) -> Vec<String> {
     let (a, b) = (
         serde_json::to_value(old).unwrap_or_default(),
@@ -602,8 +600,8 @@ pub(super) fn changed_fields(old: &Settings, new: &Settings) -> Vec<String> {
     }
 }
 
-/// Mezcla `patch` sobre `base`: los objetos se mezclan campo a campo, lo
-/// demás se sustituye.
+/// Trộn `patch` lên `base`: object được trộn theo từng trường, các kiểu khác
+/// được thay thế trực tiếp.
 pub(super) fn merge_json(base: &mut serde_json::Value, patch: serde_json::Value) {
     match (base, patch) {
         (serde_json::Value::Object(b), serde_json::Value::Object(p)) => {
@@ -615,7 +613,7 @@ pub(super) fn merge_json(base: &mut serde_json::Value, patch: serde_json::Value)
     }
 }
 
-/// Cómo se anota un HUD en el log (`hud: …`).
+/// Cách ghi một HUD vào log (`hud: …`).
 pub(super) fn hud_log(k: &HudKind) -> String {
     match k {
         HudKind::Volume { muted: true, .. } => "volume mute".to_string(),
@@ -626,18 +624,18 @@ pub(super) fn hud_log(k: &HudKind) -> String {
     }
 }
 
-/// El modo abierto para `page`: Letras (520 dp) solo en Música, con el
-/// modo activado y una sesión de música; si no, la página a 420 dp.
-/// Si un clic derecho sobre el notch hace lo suyo (minimalista u otra
-/// pantalla): no mientras se escribe en un campo ni con el planificador
-/// abierto, donde un clic de más cerraría lo que se está haciendo.
+/// Chế độ mở cho `page`: Lời bài hát (520 dp) chỉ bật ở trang Nhạc khi bật
+/// chế độ lời và có phiên nhạc; nếu không thì mở trang ở mức 420 dp.
+/// Nhấp chuột phải lên notch có thực hiện hành động (tối giản hoặc đổi màn
+/// hình) hay không: không khi đang gõ vào ô chữ hoặc đang mở bảng kế hoạch,
+/// tránh một cú nhấp nhầm đóng mất thứ đang làm.
 pub(super) fn right_click_acts(text_focus: bool, planner_open: bool) -> bool {
     !text_focus && !planner_open
 }
 
-/// La página desde la que la rueda cambia de página: una página abierta o,
-/// con la letra desplegada, Música. Ninguna con el notch cerrado, un aviso,
-/// un HUD o el planificador.
+/// Trang làm mốc để cuộn chuột chuyển trang: trang đang mở hoặc Nhạc khi đang
+/// hiện lời bài hát. Không có khi notch đóng, đang hiện thông báo, HUD hoặc
+/// bảng kế hoạch.
 pub(super) fn wheel_page(m: &Mode) -> Option<PageKind> {
     match m {
         Mode::Open(p) => Some(*p),
@@ -646,14 +644,14 @@ pub(super) fn wheel_page(m: &Mode) -> Option<PageKind> {
     }
 }
 
-/// Si un frame con movimiento despierta la GPU soltada (O11): solo abierto,
-/// con el puntero encima (que la precalienta antes de abrir, D25) o con el
-/// planificador; lo que anuncia el sistema en el notch cerrado, no.
+/// Một khung hình có chuyển động có đánh thức GPU đang nhả hay không (O11):
+/// chỉ khi mở, đang di chuột lên trên (để làm nóng trước khi mở, D25) hoặc
+/// mở bảng kế hoạch; thông báo hệ thống trên notch đóng thì không.
 pub(super) fn gpu_wanted_for_motion(expanded: bool, hovering: bool, planner: bool) -> bool {
     expanded || hovering || planner
 }
 
-/// Huella FNV-1a de 64 bits: para saber si unos bytes ya se guardaron (O16).
+/// Mã băm FNV-1a 64-bit: dùng để kiểm tra một mảng byte đã lưu chưa (O16).
 pub(super) fn fnv64(bytes: &[u8]) -> u64 {
     bytes
         .iter()
@@ -668,28 +666,28 @@ pub(super) fn open_mode(page: PageKind, lyrics_mode: bool, has_media: bool) -> M
     }
 }
 
-/// El dispositivo GPU puede soltarse: el notch está cerrado (o en reposo) y
-/// nada anima (`parked`). Abierto, o animando, el GPU se queda; con el
-/// cristal en marcha también, porque sin GPU no hay cristal (D113).
-/// Si el Pomodoro arranca solo con la app: con su página encendida (D126).
+/// Có thể nhả thiết bị GPU: notch đang đóng (hoặc đang nghỉ) và không có gì
+/// chuyển động (`parked`). Khi mở hoặc đang hoạt ảnh thì giữ GPU; khi hiệu
+/// ứng kính đang chạy cũng vậy vì không có GPU thì không có kính (D113).
+/// Pomodoro có tự chạy khi mở ứng dụng không: khi trang của nó đang bật (D126).
 pub(super) fn launch_starts_pomodoro(s: &Settings) -> bool {
     s.pages.pomodoro && s.pomodoro.start_on_launch
 }
 
-/// El reposo largo: la mascota dormida y quieta (sin más cambios que
-/// esperar). El cristal se congela y la GPU puede soltarse (O23).
+/// Nghỉ sâu: linh vật đã ngủ yên (không còn thay đổi nào cần chờ). Kính được
+/// đóng băng và có thể nhả GPU (O23).
 pub(super) fn deep_rest(m: Option<&Mascot>, now: f64) -> bool {
     m.is_some_and(|m| m.next_change(now).is_none())
 }
 
-/// La tinta oscura (D133): el último cristal era claro y lo que se ve es
-/// cristal, vivo o el congelado (también al despertar, hasta que llega el
-/// primer cristal vivo). Si no, el ahumado con la tinta blanca.
+/// Mực tối (D133): lớp kính gần nhất là sáng và thứ đang hiển thị là kính,
+/// dạng sống hoặc đã đóng băng (cả khi mới thức dậy cho tới khi có khung kính
+/// sống đầu tiên). Nếu không thì dùng nền khói với mực trắng.
 pub(super) fn ink_is_dark(last_dark: bool, glass_ready: bool, frozen_shown: bool) -> bool {
     last_dark && (glass_ready || frozen_shown)
 }
 
-/// El cristal se congela: en el reposo largo, si el usuario lo deja (D134).
+/// Kính bị đóng băng: trong lúc nghỉ sâu, nếu người dùng giữ tùy chọn này (D134).
 pub(super) fn glass_frozen(prefs: &GlassPrefs, m: Option<&Mascot>, now: f64) -> bool {
     prefs.freeze_in_rest && deep_rest(m, now)
 }
@@ -698,9 +696,9 @@ pub(super) fn gpu_idle_due(mode: &Mode, parked: bool, glass: bool) -> bool {
     parked && !glass && matches!(mode, Mode::Closed | Mode::Rest)
 }
 
-/// Las capturas de prueba del cristal (D113): solo con `NOTCHNEIK_SIMULATE=1`
-/// y `NOTCHNEIK_GLASS_CAPTURE=1` el notch vuelve a las capturas tras la
-/// primera copia de la pantalla.
+/// Kiểm thử chụp ảnh kính (D113): chỉ khi có cả `NOTCHNEIK_SIMULATE=1` và
+/// `NOTCHNEIK_GLASS_CAPTURE=1` thì notch mới xuất hiện lại trong ảnh chụp sau
+/// lần sao chép màn hình đầu tiên.
 pub(super) fn glass_capture_test(simulate: Option<&str>, capture: Option<&str>) -> bool {
     simulate == Some("1") && capture == Some("1")
 }
