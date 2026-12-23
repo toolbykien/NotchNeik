@@ -8,6 +8,17 @@ on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag phát hành (để trống sẽ tự dùng v<version> từ Cargo.toml)"
+        required: false
+        default: ""
+        type: string
+      draft:
+        description: "Tạo bản nháp (Draft release)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,6 +36,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
+      - name: Đồng bộ Cargo.lock (workspace)
+        run: cargo update --workspace
       - name: Kiểm tra tag khớp phiên bản Cargo.toml
         if: github.event_name == 'push'
         shell: pwsh
@@ -68,9 +81,11 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $tag = "v$v"
+          $tag = if ($env:INPUT_TAG -and $env:INPUT_TAG.Trim()) { $env:INPUT_TAG.Trim() } else { "v$v" }
           $assets = @(
             "dist/notchneik-$v-x64.zip",
             "dist/notchneik-$v-arm64.zip",
@@ -82,5 +97,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag --target "${{ github.sha }}" --title "NotchNeik $v" --notes "Biên dịch tự động bởi GitHub Actions từ $tag (${{ github.sha }})." @assets
+            $createArgs = @($tag, "--target", "${{ github.sha }}", "--title", "NotchNeik $v", "--notes", "Biên dịch tự động bởi GitHub Actions từ $tag (${{ github.sha }}).")
+            if ($env:INPUT_DRAFT -eq 'true') { $createArgs += "--draft" }
+            gh release create @createArgs @assets
           }

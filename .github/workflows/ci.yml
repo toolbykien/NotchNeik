@@ -19,6 +19,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-pc-windows-msvc
           rustup default stable
+      - name: Đồng bộ Cargo.lock (workspace)
+        run: cargo update --workspace
       - name: Kiểm tra định dạng
         run: cargo fmt --check
       - name: Kiểm tra Clippy
