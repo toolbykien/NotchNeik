@@ -190,8 +190,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         }
     }
 
-    // --- mở cửa sổ video
-    if video
+    // --- mở cửa sổ / tab trình duyệt đang phát
+    if l.open_btn.w > 0.0
         && ui
             .pill(wid("music.open"), l.open_btn, "", Some(Icon::Open), PillStyle::Utility)
             .clicked

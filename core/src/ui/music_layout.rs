@@ -79,6 +79,13 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
         let vb = square_at(x0 + 367.0, btn_y, BTN);
         (vb, Rect::new(vb.x - BTN_GAP - VOLUME_W, btn_y - 7.0, VOLUME_W, 14.0))
     };
+    let (open_btn, lyrics_btn) = if lyrics_mode {
+        (square_at(x0 + 216.0, btn_y, BTN), square_at(x0 + 53.0, btn_y, BTN))
+    } else {
+        let open = square_at(x0 + 53.0, btn_y, BTN);
+        let lyrics = Rect::new(open.right() + BTN_GAP, open.y, BTN, BTN);
+        (open, lyrics)
+    };
     let times_y = y0 + BAR_Y - 10.0;
     Layout {
         art: Rect::new(x0 + 22.0, y0 + 12.0, ART, ART),
@@ -90,12 +97,12 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
         prev,
         play,
         next,
-        lyrics_btn: square_at(x0 + 53.0, btn_y, BTN),
+        lyrics_btn,
         volume_btn,
         volume_slider,
         back: Rect::new(0.0, 0.0, 0.0, 0.0),
         forward: Rect::new(0.0, 0.0, 0.0, 0.0),
-        open_btn: Rect::new(0.0, 0.0, 0.0, 0.0),
+        open_btn,
     }
 }
 
@@ -116,9 +123,6 @@ pub fn video_layout(body: Rect) -> Layout {
         next: Rect::new(forward.right() + BTN_GAP, forward.y, SKIP_W, BTN),
         back,
         forward,
-        // Chỗ của nút lời bài hát nhường cho nút mở cửa sổ, nút lời bài hát dời sang cạnh.
-        open_btn: l.lyrics_btn,
-        lyrics_btn: Rect::new(l.lyrics_btn.right() + BTN_GAP, l.lyrics_btn.y, BTN, BTN),
         ..l
     }
 }
@@ -213,7 +217,8 @@ mod tests {
         assert_eq!(l.prev.right() + BTN_GAP, l.play.x);
         assert_eq!(l.play.right() + BTN_GAP, l.next.x);
         assert_eq!(l.remaining.right(), 420.0 - 25.0);
-        assert_eq!((l.lyrics_btn.center().x, l.lyrics_btn.center().y), (53.0, 109.0));
+        assert_eq!((l.open_btn.center().x, l.open_btn.center().y), (53.0, 109.0));
+        assert_eq!((l.lyrics_btn.center().x, l.lyrics_btn.center().y), (83.0, 109.0));
         assert_eq!(l.volume_btn.center().y, 109.0);
         assert_eq!(l.title.x, 100.0);
         assert_eq!(l.title.center().y, 47.0);
@@ -257,7 +262,8 @@ mod tests {
     fn music_has_no_video_buttons() {
         for (w, lyrics) in [(420.0, false), (520.0, true)] {
             let l = layout(Rect::new(0.0, 0.0, w, 140.0), lyrics);
-            assert!([l.back, l.forward, l.open_btn].iter().all(|r| r.w == 0.0));
+            assert!([l.back, l.forward].iter().all(|r| r.w == 0.0));
+            assert_eq!(l.open_btn.w, BTN);
         }
     }
 
@@ -323,6 +329,8 @@ mod tests {
         assert_eq!(l.prev.right() + BTN_GAP, l.play.x);
         assert_eq!(l.play.right() + BTN_GAP, l.next.x);
         assert!(l.prev.x >= l.lyrics_btn.right() + BTN_GAP, "{:?} đè lên {:?}", l.prev, l.lyrics_btn);
+        assert!(l.open_btn.x >= l.next.right() + BTN_GAP, "{:?} đè lên {:?}", l.open_btn, l.next);
+        assert!(l.open_btn.right() < LYRICS_SPLIT_X);
         assert!(l.next.right() < LYRICS_SPLIT_X);
         assert!(l.remaining.right() < LYRICS_SPLIT_X);
         assert!(l.title.right() <= LYRICS_SPLIT_X);

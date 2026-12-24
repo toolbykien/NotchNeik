@@ -239,6 +239,16 @@ pub struct LanDropUi {
     pub copied_until: f64,
 }
 
+/// Trạng thái chuyển tiếp mượt cho nhãn chữ trên notch đóng (tên bài hát / ngày giờ).
+#[derive(Clone, Debug, Default)]
+pub struct ClosedTitleState {
+    pub shown: String,
+    pub prev: Option<String>,
+    pub fade_at: f64,
+    pub last_title: String,
+    pub last_playing_at: f64,
+}
+
 /// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
 #[derive(Debug, Default)]
 pub struct PageUiState {
@@ -308,6 +318,8 @@ pub struct AppState {
     pub update: notchneik_core::updater::UpdateStatus,
     /// Phiên LAN Drop đang chạy (mã QR và địa chỉ cục bộ).
     pub landrop: Option<LanDropUi>,
+    /// Trạng thái giữ tên bài và crossfade mượt trên notch đóng.
+    pub closed_title: ClosedTitleState,
 }
 
 impl AppState {
@@ -353,6 +365,7 @@ impl AppState {
             pinned: false,
             update: Default::default(),
             landrop: None,
+            closed_title: ClosedTitleState::default(),
         }
     }
 

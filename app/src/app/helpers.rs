@@ -49,8 +49,9 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         }
         Mode::Planner => pages::planner::draw(ui, st, body),
         _ => {
+            activities::update_closed_title(st);
             // Notch đóng tự đo kích thước chữ nếu vượt quá kích thước mặc định
-            // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng), khung hình
+            // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng, đổi bài), khung hình
             // tiếp theo sẽ co giãn theo. Layout nằm trong bộ nhớ đệm.
             let w = ui.c.measure(&activities::closed_label(st), &activities::closed_style(), 10_000.0).0;
             if (w - st.closed_text_w).abs() > 0.5 {

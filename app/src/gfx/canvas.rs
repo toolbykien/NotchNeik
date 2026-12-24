@@ -341,21 +341,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Vẽ viền hai bên và cạnh dưới của notch với độ dày tùy chỉnh (dp).
+    /// Vẽ viền bao trọn hai tai bo phía trên, hai cạnh bên và cạnh dưới của
+    /// notch với độ dày tùy chỉnh (dp), không khép nét ngang sát mép trên màn hình.
     pub fn notch_border(&mut self, body: Rect, radius: f32, shoulder: f32, border: Color, width: f32) {
-        // Chỉ vẽ viền hai bên và cạnh dưới để không tạo đường xám dọc mép trên màn hình.
-        let s = shoulder.max(0.0);
-        let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
-        let (x0, x1, y1) = (body.x, body.right(), body.bottom());
-        let top = s.min(body.h);
-        let segs = [
-            Seg::MoveTo(x0, top),
-            Seg::LineTo(x0, (y1 - r).max(top)),
-            Seg::ArcTo(r, r, 0.0, false, false, x0 + r, y1),
-            Seg::LineTo(x1 - r, y1),
-            Seg::ArcTo(r, r, 0.0, false, false, x1, (y1 - r).max(top)),
-            Seg::LineTo(x1, top),
-        ];
+        let mut segs = notch_segments(body, radius, shoulder);
+        if matches!(segs.last(), Some(Seg::Close)) {
+            segs.pop();
+        }
         self.path(&segs, None, Some((border, width.max(0.5))));
     }
 

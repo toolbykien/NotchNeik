@@ -203,7 +203,11 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         ctl,
         t!("Reloj y estilo cerrado", "Closed notch & clock", "Notch đóng & đồng hồ"),
     );
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);
+    let rows = p.card(
+        ui,
+        ctl,
+        &[RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain],
+    );
     switch_row(
         ui,
         ctl,
@@ -236,9 +240,27 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         )),
         &mut s.clock_date,
     );
+    switch_row(
+        ui,
+        ctl,
+        rows[2],
+        "set.closed_song_title",
+        Some((Icon::Music, palette::AURORA_CYAN)),
+        t!(
+            "Mostrar título al reproducir",
+            "Show song title while playing",
+            "Hiển thị tên bài hát khi phát nhạc"
+        ),
+        Some(t!(
+            "Reemplaza la fecha y la hora en el notch cerrado",
+            "Replaces date and clock on the closed notch",
+            "Thay cho ngày tháng và đồng hồ trên notch đóng"
+        )),
+        &mut s.closed_song_title,
+    );
     let slot = row(
         ui,
-        rows[2],
+        rows[3],
         None,
         t!("Formato de hora", "Time format", "Định dạng giờ"),
         None,
@@ -259,7 +281,7 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
     }
     let slot = row(
         ui,
-        rows[3],
+        rows[4],
         None,
         t!("Formato de fecha", "Date format", "Định dạng ngày"),
         None,

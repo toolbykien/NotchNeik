@@ -531,6 +531,9 @@ pub struct Settings {
     /// Ngày đầy đủ cạnh giờ trên notch đóng (D126).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub clock_date: bool,
+    /// Hiển thị tên bài hát đang phát trên notch đóng thay cho ngày giờ.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub closed_song_title: bool,
     /// Cách hiển thị giờ (D128).
     #[serde(deserialize_with = "lenient")]
     pub time_format: TimeFormat,
@@ -587,6 +590,7 @@ impl Default for Settings {
             video_thumb: true,
             music_border_width: MUSIC_BORDER_DEFAULT,
             clock_date: false,
+            closed_song_title: false,
             time_format: TimeFormat::System,
             date_format: DateFormat::Full,
             todo: TodoSettings::default(),
@@ -634,7 +638,7 @@ pub struct ServiceNeeds {
 
 pub fn needs(s: &Settings) -> ServiceNeeds {
     ServiceNeeds {
-        media: s.pages.music || s.equalizer,
+        media: s.pages.music || s.equalizer || s.closed_song_title,
         audio: s.huds.volume || s.pages.music,
         lyrics: s.pages.music && s.lyrics_online,
         bluetooth: s.notices.headphones || s.devices.enabled,
@@ -812,6 +816,7 @@ mod tests {
     fn defaults_match_spec() {
         let s = Settings::default();
         assert!(s.video_thumb);
+        assert!(!s.closed_song_title);
         assert_eq!(s.music_border_width, MUSIC_BORDER_DEFAULT);
         assert_eq!(
             (
@@ -1057,6 +1062,7 @@ b	c"
         s.equalizer = false;
         assert!(!needs(&s).media, "chỉ ảnh thu nhỏ không khởi chạy dịch vụ đa phương tiện");
         assert!(s.video_thumb);
+        assert!(!s.closed_song_title);
         let mut k = Settings::default();
         k.huds.caps_lock = false;
         k.huds.language = false;

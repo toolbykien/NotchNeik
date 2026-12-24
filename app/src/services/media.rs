@@ -249,6 +249,38 @@ fn identity(s: &Session) -> usize {
         .unwrap_or_else(|_| s.as_raw() as usize)
 }
 
+fn is_actively_playing(s: &Session, app_id: &str) -> bool {
+    let Ok(info) = s.GetPlaybackInfo() else {
+        return false;
+    };
+    let Ok(status) = info.PlaybackStatus() else {
+        return false;
+    };
+    if status != PlaybackStatus::Playing {
+        return false;
+    }
+    let reported = opt(info.PlaybackRate()).ok().flatten().and_then(|r| r.Value().ok());
+    let rate = nowplaying::playback_rate(reported, app_id);
+    if let Ok(tl) = s.GetTimelineProperties() {
+        if let (Ok(start), Ok(end), Ok(pos)) = (tl.StartTime(), tl.EndTime(), tl.Position()) {
+            let updated = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or(0);
+            let now_mono = crate::clock::mono();
+            let t = make_timeline(
+                start.Duration,
+                end.Duration,
+                pos.Duration,
+                updated,
+                true,
+                rate,
+                crate::clock::filetime_now(),
+                now_mono,
+            );
+            return session_actively_playing(status, rate, t.position_at(now_mono), t.duration_s);
+        }
+    }
+    session_actively_playing(status, rate, 0.0, 0.0)
+}
+
 fn playback_status(s: &Session) -> PlaybackStatus {
     s.GetPlaybackInfo()
         .and_then(|i| i.PlaybackStatus())
@@ -496,6 +528,8 @@ struct Worker {
     /// When to tell the UI that the new track has no album art (it holds the
     /// last video's layout until then).
     no_art_at: Option<Instant>,
+    /// Thời điểm kiểm tra lại sau khi video trình duyệt kết thúc để tự quay về phiên còn đang phát.
+    end_recheck_at: Option<Instant>,
     nothing_at: Option<Instant>,
     last_refresh: Option<Instant>,
     resync_at: Option<Instant>,
@@ -527,6 +561,7 @@ impl Worker {
             refresh_at: None,
             untitled: UntitledGrace::default(),
             no_art_at: None,
+            end_recheck_at: None,
             nothing: NothingGrace::default(),
             nothing_at: None,
             last_refresh: None,
@@ -571,10 +606,17 @@ impl Worker {
     }
 
     fn next_deadline(&self) -> Option<Instant> {
-        [self.refresh_at, self.resync_at, self.connect_at, self.nothing_at, self.no_art_at]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.refresh_at,
+            self.resync_at,
+            self.connect_at,
+            self.nothing_at,
+            self.no_art_at,
+            self.end_recheck_at,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn on_msg(&mut self, msg: Msg) {
@@ -631,6 +673,10 @@ impl Worker {
         if self.nothing_at.is_some_and(|t| t <= now) {
             // The grace ran out: look again; still nothing means nothing.
             self.nothing_at = None;
+            self.poke();
+        }
+        if self.end_recheck_at.is_some_and(|t| t <= now) {
+            self.end_recheck_at = None;
             self.poke();
         }
         if self.refresh_at.is_some_and(|t| t <= Instant::now()) {
@@ -793,7 +839,7 @@ impl Worker {
         let playing: Vec<bool> = self
             .sessions
             .iter()
-            .map(|t| !t.dead && playback_status(&t.session) == PlaybackStatus::Playing)
+            .map(|t| !t.dead && is_actively_playing(&t.session, &t.aumid))
             .collect();
         let prev = self.chosen.and_then(|sid| self.index_of(sid));
         pick_session(cur, prev, &playing, &alive)
@@ -809,6 +855,7 @@ impl Worker {
             self.sessions[old].unfollow();
         }
         self.chosen = sid;
+        self.end_recheck_at = None;
         self.reset_chosen_cache();
         if let Some(i) = idx {
             let tx = self.tx.clone();
@@ -851,10 +898,12 @@ impl Worker {
         let d = std::mem::take(&mut self.dirty);
         let force = std::mem::take(&mut self.force_timeline);
         // Just a new position from the followed session: read its timeline
-        // and nothing else (O36). If it fails, the full pass below decides.
+        // and nothing else (O36). If it stopped/finished while another session
+        // exists, fall through to re-pick.
         if d.timeline_only() && self.meta.is_some() {
             if let Some(i) = self.chosen.and_then(|sid| self.index_of(sid)) {
-                if self.read_and_publish(i, false, false, force).is_ok() {
+                let still_active = self.sessions.len() <= 1 || is_actively_playing(&self.sessions[i].session, &self.sessions[i].aumid);
+                if still_active && self.read_and_publish(i, false, false, force).is_ok() {
                     return;
                 }
             }
@@ -992,6 +1041,15 @@ impl Worker {
             self.logged_caps = Some((aumid.clone(), reported));
         }
         let caps = nowplaying::notch_controls(reported, timeline.has_duration());
+
+        self.end_recheck_at = if self.sessions.len() > 1 && nowplaying::is_browser(aumid) && timeline.playing && timeline.duration_s > 0.0 {
+            let rem = timeline.duration_s - timeline.position_at(now);
+            (0.0..3600.0)
+                .contains(&rem)
+                .then(|| Instant::now() + Duration::from_secs_f64((rem + 0.5).max(0.5)))
+        } else {
+            None
+        };
 
         self.publish(caps, timeline, fresh_props, explicit_props, force);
         Ok(())
@@ -1354,6 +1412,18 @@ fn shell_display_name(aumid: &str) -> Option<String> {
 
 // ------------------------------------------------------------------ pure logic
 
+/// Kiểm tra một phiên có thực sự đang phát hay không (loại trừ trình duyệt
+/// đứng yên với `rate == 0` hoặc video đã chạy hết đến cuối thời lượng).
+fn session_actively_playing(status: PlaybackStatus, rate: f64, pos_s: f64, dur_s: f64) -> bool {
+    if status != PlaybackStatus::Playing || rate <= 0.0 {
+        return false;
+    }
+    if dur_s > 0.0 && pos_s >= dur_s - 0.35 {
+        return false;
+    }
+    true
+}
+
 /// The current session, unless it isn't playing while another one is (then
 /// prefer the playing one, sticking with the previous pick when it plays).
 /// Dead sessions are never picked.
@@ -1592,6 +1662,18 @@ mod tests {
     fn skips_dead_sessions() {
         assert_eq!(pick_session(Some(0), None, &[false, false], &[false, true]), Some(1));
         assert_eq!(pick_session(Some(0), Some(0), &[false], &[false]), None);
+    }
+
+    #[test]
+    fn finished_or_stalled_session_is_not_actively_playing() {
+        assert!(session_actively_playing(PlaybackStatus::Playing, 1.0, 12.0, 60.0));
+        assert!(session_actively_playing(PlaybackStatus::Playing, 1.0, 12.0, 0.0), "live stream");
+        assert!(!session_actively_playing(PlaybackStatus::Paused, 1.0, 12.0, 60.0));
+        assert!(!session_actively_playing(PlaybackStatus::Playing, 0.0, 12.0, 60.0), "rate zero");
+        assert!(
+            !session_actively_playing(PlaybackStatus::Playing, 1.0, 59.8, 60.0),
+            "reached end of video"
+        );
     }
 
     #[test]

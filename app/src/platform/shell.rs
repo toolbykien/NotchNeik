@@ -10,13 +10,20 @@
 
 use notchneik_core::nowplaying::{pick_window, WindowInfo};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use windows::core::{w, GUID, HSTRING, PWSTR};
+use windows::core::{w, GUID, HSTRING, PWSTR, VARIANT};
 use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    COINIT_MULTITHREADED,
+};
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, TreeScope_Subtree,
+    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_SelectionItemPatternId, UIA_TabItemControlTypeId,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -164,6 +171,128 @@ pub fn show_media_window(app_id: &str, media_title: &str) {
     } else {
         crate::pwarn!("shell: Windows did not let the media window come to the front");
     }
+
+    if notchneik_core::nowplaying::is_browser(app_id) {
+        let exe_stem = windows[i].info.exe_stem.to_lowercase();
+        let mut candidates = vec![root.0 as isize];
+        for w in &windows {
+            let h = w.hwnd.0 as isize;
+            if !w.aside && w.info.exe_stem.eq_ignore_ascii_case(&exe_stem) && !candidates.contains(&h) {
+                candidates.push(h);
+            }
+        }
+        let title = media_title.trim().to_string();
+        if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) < MAX_IN_FLIGHT {
+            let spawned = std::thread::Builder::new().name("notchneik-tab".into()).spawn(move || {
+                select_browser_tab(&candidates, &title);
+                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+            });
+            if let Err(e) = spawned {
+                IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+                crate::pwarn!("shell: tab thread failed to start: {e}");
+            }
+        } else {
+            IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Kiểm tra nhãn tab trình duyệt có chứa dấu hiệu đang phát âm thanh (nhiều ngôn ngữ).
+fn has_audio_indicator(tab_lower: &str) -> bool {
+    const INDICATORS: [&str; 5] = [
+        "playing audio",
+        "audio playing",
+        "sound playing",
+        "\u{0111}ang ph\u{00e1}t \u{00e2}m thanh", // Vietnamese
+        "reproduciendo audio",
+    ];
+    INDICATORS.iter().any(|p| tab_lower.contains(p))
+}
+
+/// Chọn chỉ số tab khớp nhất với tiêu đề đang phát (ưu tiên: khớp tiêu đề + đang phát âm thanh > khớp tiêu đề > đang phát âm thanh).
+fn pick_tab_index(tab_names: &[String], media_title: &str) -> Option<usize> {
+    let title = media_title.trim().to_lowercase();
+    let mut best: Option<(u8, usize)> = None;
+    for (idx, raw) in tab_names.iter().enumerate() {
+        let name = raw.trim().to_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        let title_match = !title.is_empty() && (name.contains(&title) || (name.chars().count() >= 4 && title.contains(&name)));
+        let audio_match = has_audio_indicator(&name);
+        let score = match (title_match, audio_match) {
+            (true, true) => 3,
+            (true, false) => 2,
+            (false, true) => 1,
+            (false, false) => 0,
+        };
+        if score > 0 && best.is_none_or(|(b, _)| score > b) {
+            best = Some((score, idx));
+            if score == 3 {
+                break;
+            }
+        }
+    }
+    best.map(|(_, idx)| idx)
+}
+
+/// Dùng Windows UI Automation để chuyển tới đúng tab đang phát âm thanh trên trình duyệt.
+fn select_browser_tab(hwnds: &[isize], media_title: &str) {
+    let _com = crate::services::imaging::ComInit::new(COINIT_MULTITHREADED);
+    let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else {
+        crate::pwarn!("shell: UIAutomation unavailable");
+        return;
+    };
+    let Ok(cond) = (unsafe { uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_TabItemControlTypeId.0)) }) else {
+        return;
+    };
+    for &raw_hwnd in hwnds {
+        let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+        let Ok(root) = (unsafe { uia.ElementFromHandle(hwnd) }) else {
+            continue;
+        };
+        let Ok(found) = (unsafe { root.FindAll(TreeScope_Subtree, &cond) }) else {
+            continue;
+        };
+        let count = unsafe { found.Length() }.unwrap_or(0);
+        if count <= 0 {
+            continue;
+        }
+        let mut names = Vec::with_capacity(count as usize);
+        let mut elements = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let Ok(el) = (unsafe { found.GetElement(i) }) else {
+                continue;
+            };
+            let name = unsafe { el.CurrentName() }.map(|b| b.to_string()).unwrap_or_default();
+            names.push(name);
+            elements.push(el);
+        }
+        let Some(idx) = pick_tab_index(&names, media_title) else {
+            continue;
+        };
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(hwnd);
+        }
+        let target = &elements[idx];
+        let activated = unsafe {
+            if let Ok(sel) = target.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                sel.Select().is_ok()
+            } else if let Ok(inv) = target.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                inv.Invoke().is_ok()
+            } else {
+                false
+            }
+        };
+        if activated {
+            crate::pinfo!("shell: browser tab activated");
+            return;
+        }
+    }
 }
 
 struct DesktopWindow {
@@ -278,5 +407,23 @@ mod tests {
         assert!(!openable(r"\\srv"));
         assert!(!openable(""));
         assert!(!openable(&format!("C:\\{}", "a".repeat(40_000))));
+    }
+
+    #[test]
+    fn pick_tab_prefers_title_and_audio_indicator() {
+        let tabs = vec![
+            "GitHub - NotchNeik".to_string(),
+            "YouTube Music - My Song".to_string(),
+            "My Song - YouTube - \u{0111}ang ph\u{00e1}t \u{00e2}m thanh".to_string(),
+        ];
+        assert_eq!(pick_tab_index(&tabs, "My Song"), Some(2));
+
+        let audio_only = vec!["Docs".to_string(), "Radio Live - Playing audio".to_string()];
+        assert_eq!(pick_tab_index(&audio_only, "Different Track Name"), Some(1));
+
+        let title_only = vec!["Mail".to_string(), "Podcast Ep 5 - YouTube".to_string()];
+        assert_eq!(pick_tab_index(&title_only, "Podcast Ep 5"), Some(1));
+
+        assert_eq!(pick_tab_index(&title_only, "Missing"), None);
     }
 }

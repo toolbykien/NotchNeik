@@ -329,8 +329,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     // Thanh chỉ báo tinh tế ở mép dưới notch khi thanh tab đang ẩn.
     if k < 0.98 {
-        let handle = Rect::from_center(Point::new(cx, body.bottom() - 4.5), 28.0, 2.5);
-        ui.c.fill_rrect(handle, 1.25, Color::white(0.20 * (1.0 - k)));
+        let handle = Rect::from_center(Point::new(cx, body.bottom() - 4.5), 30.0, 2.5);
+        ui.c.fill_rrect(handle, 1.25, Color::white(0.35 * (1.0 - k)));
     }
 
     if k > 0.005 {
