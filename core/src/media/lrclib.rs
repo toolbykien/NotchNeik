@@ -18,7 +18,7 @@ pub const MIN_LINES: usize = 4;
 /// Synced lyrics stay in sync only when the record is about as long as what
 /// plays; a music video with an intro or a radio edit would otherwise light
 /// up the wrong lines.
-pub const MAX_SYNC_DRIFT_S: f64 = 20.0;
+pub const MAX_SYNC_DRIFT_S: f64 = 15.0;
 
 /// Lowest [`match_score`] that counts as the same song.
 pub const MIN_SCORE: i32 = 40;
