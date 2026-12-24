@@ -945,10 +945,10 @@ mod tests {
     fn timing_fits_close_lengths_only() {
         assert!(timing_fits(Some(201.0), 205));
         assert!(timing_fits(Some(201.0), 195));
-        assert!(timing_fits(Some(201.0), 220));
-        assert!(timing_fits(Some(201.0), 181));
-        assert!(!timing_fits(Some(201.0), 230));
-        assert!(!timing_fits(Some(201.0), 175));
+        assert!(timing_fits(Some(201.0), 216));
+        assert!(timing_fits(Some(201.0), 186));
+        assert!(!timing_fits(Some(201.0), 217));
+        assert!(!timing_fits(Some(201.0), 185));
         // Unknown on either side: nothing to compare.
         assert!(timing_fits(None, 230));
         assert!(timing_fits(Some(201.0), 0));

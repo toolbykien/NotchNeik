@@ -570,10 +570,12 @@ fn clock_label(st: &AppState) -> String {
     }
 }
 
-/// Cập nhật nhãn notch đóng với thời gian giữ tên bài khi chuyển bài và tạo hiệu ứng crossfade.
+/// Cập nhật nhãn notch đóng với thời gian giữ tên bài khi chuyển bài và chỉ
+/// chạy hiệu ứng crossfade khi liên quan đến tên bài hát (không chạy khi chỉ
+/// đổi giờ/phút trên đồng hồ).
 pub fn update_closed_title(st: &mut AppState) {
     let clock_text = clock_label(st);
-    let target = if st.settings.closed_song_title {
+    let (target, is_song) = if st.settings.closed_song_title {
         if let Some(title) = st
             .media
             .as_ref()
@@ -582,28 +584,36 @@ pub fn update_closed_title(st: &mut AppState) {
         {
             st.closed_title.last_title = title.clone();
             st.closed_title.last_playing_at = st.now;
-            title
+            (title, true)
         } else if !st.closed_title.last_title.is_empty()
             && st.now >= st.closed_title.last_playing_at
             && st.now - st.closed_title.last_playing_at < TRACK_SWITCH_GRACE_S
         {
-            st.closed_title.last_title.clone()
+            (st.closed_title.last_title.clone(), true)
         } else {
             st.closed_title.last_title.clear();
-            clock_text
+            (clock_text, false)
         }
     } else {
         st.closed_title.last_title.clear();
-        clock_text
+        (clock_text, false)
     };
+
+    let was_song = st.closed_title.showing_song;
+    st.closed_title.showing_song = is_song;
 
     if st.closed_title.shown.is_empty() {
         st.closed_title.shown = target;
         st.closed_title.prev = None;
     } else if st.closed_title.shown != target {
-        let prev = std::mem::replace(&mut st.closed_title.shown, target);
-        st.closed_title.prev = Some(prev);
-        st.closed_title.fade_at = st.now;
+        if was_song || is_song {
+            let prev = std::mem::replace(&mut st.closed_title.shown, target);
+            st.closed_title.prev = Some(prev);
+            st.closed_title.fade_at = st.now;
+        } else {
+            st.closed_title.shown = target;
+            st.closed_title.prev = None;
+        }
     } else if st.closed_title.prev.is_some() && st.now - st.closed_title.fade_at >= CLOSED_TITLE_FADE_S {
         st.closed_title.prev = None;
     }
@@ -851,5 +861,46 @@ mod tests {
             t(PeekKind::Network { online: true, name: None }),
             pair("Conectado de nuevo", "Ethernet")
         );
+    }
+
+    #[test]
+    fn clock_minute_tick_does_not_animate_closed_title() {
+        let mut st = AppState::new(Default::default(), Default::default());
+        st.settings.closed_song_title = true;
+        st.local.hour = 20;
+        st.local.minute = 58;
+        st.now = 10.0;
+        update_closed_title(&mut st);
+        assert!(st.closed_title.prev.is_none());
+        let t58 = st.closed_title.shown.clone();
+
+        // Đồng hồ nhảy phút: cập nhật trực tiếp, không chạy crossfade.
+        st.local.minute = 59;
+        st.now = 70.0;
+        update_closed_title(&mut st);
+        assert_ne!(st.closed_title.shown, t58);
+        assert!(st.closed_title.prev.is_none());
+
+        // Chuyển từ đồng hồ sang bài hát: chạy crossfade.
+        let play = |title: &str, st: &mut AppState| {
+            let json = format!(r#"{{"media":{{"title":"{title}","duration":180,"playing":true}}}}"#);
+            match crate::sim::parse(&json) {
+                Some(crate::events::AppEvent::Media(m)) => st.media = m,
+                other => panic!("{other:?}"),
+            }
+        };
+        let t59 = st.closed_title.shown.clone();
+        play("Song A", &mut st);
+        st.now = 71.0;
+        update_closed_title(&mut st);
+        assert_eq!(st.closed_title.shown, "Song A");
+        assert_eq!(st.closed_title.prev.as_deref(), Some(t59.as_str()));
+
+        // Đổi từ bài A sang bài B: chạy crossfade.
+        play("Song B", &mut st);
+        st.now = 72.0;
+        update_closed_title(&mut st);
+        assert_eq!(st.closed_title.shown, "Song B");
+        assert_eq!(st.closed_title.prev.as_deref(), Some("Song A"));
     }
 }

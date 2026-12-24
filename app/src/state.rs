@@ -247,6 +247,7 @@ pub struct ClosedTitleState {
     pub fade_at: f64,
     pub last_title: String,
     pub last_playing_at: f64,
+    pub showing_song: bool,
 }
 
 /// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
