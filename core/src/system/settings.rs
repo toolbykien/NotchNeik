@@ -53,6 +53,11 @@ fn or_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     Ok(v.as_f64().map(|n| n as f32).unwrap_or(1.0))
 }
 
+fn or_music_border<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64().map(|n| n as f32).unwrap_or(MUSIC_BORDER_DEFAULT))
+}
+
 /// Màn hình nơi notch hiển thị.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MonitorChoice {
@@ -520,6 +525,9 @@ pub struct Settings {
     /// Ảnh thu nhỏ của video đang phát trên notch đóng (D161).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub video_thumb: bool,
+    /// Độ dày viền phát sáng theo màu nhạc trên notch đang mở (dp; 0 = tắt).
+    #[serde(deserialize_with = "or_music_border")]
+    pub music_border_width: f32,
     /// Ngày đầy đủ cạnh giờ trên notch đóng (D126).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub clock_date: bool,
@@ -577,6 +585,7 @@ impl Default for Settings {
             lyrics_online: true,
             equalizer: true,
             video_thumb: true,
+            music_border_width: MUSIC_BORDER_DEFAULT,
             clock_date: false,
             time_format: TimeFormat::System,
             date_format: DateFormat::Full,
@@ -592,6 +601,9 @@ impl Default for Settings {
 
 pub const SCALE_MIN: f32 = 0.8;
 pub const SCALE_MAX: f32 = 1.6;
+pub const MUSIC_BORDER_MIN: f32 = 0.0;
+pub const MUSIC_BORDER_MAX: f32 = 5.0;
+pub const MUSIC_BORDER_DEFAULT: f32 = 1.5;
 /// Các mốc thời gian chờ trước khi hiện linh vật (spec cài đặt, 5.3).
 pub const MASCOT_AFTER_OPTIONS: [u32; 4] = [30, 60, 90, 180];
 
@@ -716,6 +728,11 @@ impl Settings {
         } else {
             1.0
         };
+        self.music_border_width = if self.music_border_width.is_finite() {
+            self.music_border_width.clamp(MUSIC_BORDER_MIN, MUSIC_BORDER_MAX)
+        } else {
+            MUSIC_BORDER_DEFAULT
+        };
         let p = &mut self.pomodoro;
         p.focus_min = p.focus_min.clamp(1, 120);
         p.short_min = p.short_min.clamp(1, 60);
@@ -795,6 +812,7 @@ mod tests {
     fn defaults_match_spec() {
         let s = Settings::default();
         assert!(s.video_thumb);
+        assert_eq!(s.music_border_width, MUSIC_BORDER_DEFAULT);
         assert_eq!(
             (
                 s.water.goal_ml,
@@ -1057,6 +1075,30 @@ b	c"
         assert!(needs(&v).audio, "trang Nhạc có điều khiển âm lượng riêng");
         v.pages.music = false;
         assert!(!needs(&v).audio, "không có HUD và không có Nhạc thì không cần dịch vụ âm lượng");
+    }
+
+    #[test]
+    fn music_border_width_is_clamped() {
+        let s = Settings {
+            music_border_width: -2.0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.music_border_width, MUSIC_BORDER_MIN);
+
+        let s = Settings {
+            music_border_width: 9.0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.music_border_width, MUSIC_BORDER_MAX);
+
+        let s = Settings {
+            music_border_width: f32::NAN,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.music_border_width, MUSIC_BORDER_DEFAULT);
     }
 
     #[test]

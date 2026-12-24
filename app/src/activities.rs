@@ -466,15 +466,16 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
             }
         }
         None => match st.media.as_ref() {
-            Some(m) => draw_closed_disc(ui, m, Point::new(body.x + 20.0, cy), st.now),
-            None => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
+            Some(m) if !m.is_video() => draw_closed_disc(ui, m, Point::new(body.x + 20.0, cy), st.now),
+            _ => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
         },
     }
-    // Giờ (hoặc ngày và giờ, D126) nằm giữa pin và bộ cân bằng âm thanh.
+    // Giờ (hoặc ngày và giờ, D126) nằm giữa ảnh thu nhỏ/đĩa/pin bên trái và bộ cân bằng âm thanh bên phải.
     let text = closed_label(st);
-    let side = closed_side(st);
-    let box_w = (body.w - 2.0 * side).max(0.0);
-    ui.c.text(&text, Rect::new(body.x + side, body.y, box_w, body.h), &closed_style());
+    let left = closed_side(st);
+    let right = CLOSED_SIDE;
+    let box_w = (body.w - left - right).max(0.0);
+    ui.c.text(&text, Rect::new(body.x + left, body.y, box_w, body.h), &closed_style());
     if let Some(m) = st.media.as_ref().filter(|_| st.settings.equalizer) {
         draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now);
     }
@@ -520,10 +521,11 @@ pub fn closed_style() -> TextStyle {
     TextStyle::headline().color(palette::TEXT).center().tabular()
 }
 
-/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với `side` ở mỗi
-/// bên: giữ kích thước mặc định hoặc mở rộng đủ để vừa vặn thoáng đãng (D126).
+/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với lề trái `side`
+/// và lề phải [`CLOSED_SIDE`]: tránh tạo khoảng trống thừa bên phải khi hiện
+/// ảnh thu nhỏ video bên trái.
 pub fn closed_width(text_w: f32, side: f32) -> f32 {
-    let w = text_w.ceil() + 2.0 * side + 16.0;
+    let w = text_w.ceil() + side + CLOSED_SIDE + 16.0;
     if w.is_finite() {
         w.max(CLOSED_W)
     } else {
@@ -572,7 +574,11 @@ mod tests {
 
     #[test]
     fn the_closed_notch_makes_room_for_the_thumbnail() {
-        assert_eq!(closed_width(38.0, CLOSED_VIDEO_SIDE), 158.0);
+        assert_eq!(closed_width(38.0, CLOSED_VIDEO_SIDE), CLOSED_W);
+        assert_eq!(
+            closed_width(180.0, CLOSED_VIDEO_SIDE),
+            180.0 + CLOSED_VIDEO_SIDE + CLOSED_SIDE + 16.0
+        );
         let mut st = AppState::new(Default::default(), Default::default());
         assert_eq!(closed_side(&st), CLOSED_SIDE);
         let play = |json: &str, st: &mut AppState| match crate::sim::parse(json) {

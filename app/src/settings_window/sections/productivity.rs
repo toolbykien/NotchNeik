@@ -16,7 +16,7 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             "Synced lyrics on the Music page",
             "Hiển thị lời bài hát đồng bộ trên trang Nhạc"
         )),
-        &mut s.lyrics_online,
+        &mut s.lyrics_mode,
     );
     p.note(
         ui,
@@ -60,6 +60,35 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             None,
             &mut s.video_thumb,
         );
+    }
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let border_sub = if s.music_border_width <= 0.05 {
+        t!("Desactivado", "Off", "Tắt").to_string()
+    } else {
+        format!("{:.1} dp", s.music_border_width)
+    };
+    let slot = row(
+        ui,
+        rows[0],
+        None,
+        t!("Grosor del borde musical", "Music border width", "Độ dày viền khi phát nhạc"),
+        Some(&border_sub),
+        SLIDER_W,
+        ctl.c(),
+    );
+    if let Some(v) = slider(
+        ui,
+        ctl,
+        wid("set.music_border"),
+        slot,
+        s.music_border_width,
+        (
+            notchneik_core::settings::MUSIC_BORDER_MIN,
+            notchneik_core::settings::MUSIC_BORDER_MAX,
+            0.5,
+        ),
+    ) {
+        s.music_border_width = (v * 10.0).round() / 10.0;
     }
 }
 

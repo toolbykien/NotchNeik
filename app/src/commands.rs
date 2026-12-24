@@ -73,6 +73,10 @@ pub enum ShelfCmd {
     WantThumbs(Vec<String>),
     /// Kéo các thẻ này ra ngoài (thao tác kéo thả OLE dạng modal, D85).
     DragOut(Vec<u64>),
+    /// Bật/tắt máy chủ LAN Drop và mã QR ngay trong Shelf.
+    ToggleLanDrop,
+    /// Sao chép địa chỉ URL LAN Drop vào bảng nhớ tạm.
+    CopyLanUrl,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +86,8 @@ pub enum Command {
     AnswerAutostart(bool),
     /// Trang Clipboard (D142).
     Clip(ClipCmd),
+    /// Ghi chú nhanh & Bookmarks.
+    Note(NoteCmd),
     /// Yêu cầu một lượt đọc mức pin mới của các thiết bị.
     RefreshDevices,
     /// Gửi tới trình phát đang hoạt động.
@@ -116,6 +122,16 @@ pub enum Command {
     /// Ghim hoặc bỏ ghim notch để giữ luôn mở.
     TogglePin,
     Quit,
+}
+
+/// Các thao tác cho Ghi chú nhanh & Bookmarks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoteCmd {
+    Add(String),
+    TogglePin(u64),
+    Remove(u64),
+    OpenUrl(String),
+    Copy(String),
 }
 
 /// Các thao tác mà trang Clipboard yêu cầu (D142).

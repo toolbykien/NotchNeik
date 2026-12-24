@@ -115,20 +115,48 @@ pub(super) fn keep_big_surface(planner_open: bool, settled: bool) -> bool {
     planner_open || !settled
 }
 
-/// Vùng cửa sổ notch bắt chuột (dp, tọa độ cửa sổ).
-/// Khi mở: toàn bộ canvas, tạo vùng đệm thoải mái quanh bảng.
-/// Khi đóng: đúng đường bao của notch, tính cả hai vai.
-pub(super) fn hit_mask_for(island: &Island, cx: f32, expanded: bool) -> HitMask {
-    if expanded {
-        return HitMask {
-            rect: Some(island.canvas_rect_at(cx)),
-            notch: None,
-        };
+/// Hành động khi nhấn/thả chuột trên khoảng trống của notch đang mở.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EmptyClickAction {
+    None,
+    ArmClose,
+    Pin,
+    CloseAndUnpin,
+}
+
+pub(super) fn empty_space_click(
+    expanded: bool,
+    planner_open: bool,
+    text_focus: bool,
+    hit_widget: bool,
+    pinned: bool,
+    dbl_click: bool,
+) -> EmptyClickAction {
+    if !expanded || planner_open || text_focus || hit_widget {
+        return EmptyClickAction::None;
     }
+    if dbl_click {
+        if pinned {
+            EmptyClickAction::CloseAndUnpin
+        } else {
+            EmptyClickAction::Pin
+        }
+    } else if pinned {
+        EmptyClickAction::None
+    } else {
+        EmptyClickAction::ArmClose
+    }
+}
+
+/// Vùng cửa sổ notch bắt chuột (dp, tọa độ cửa sổ).
+/// Luôn bám đúng đường bao của notch (kể cả hai vai); khi thanh tab nổi
+/// tách rời đang hiện thì cộng thêm vùng cầu nối xuống thanh đó để mọi
+/// khoảng trống hai bên và phía dưới xuyên chuột hoàn toàn xuống nền.
+pub(super) fn hit_mask_for(island: &Island, cx: f32, dock_hit: Option<Rect>) -> HitMask {
     let body = island.body_rect_at(cx);
     let r = island.current().r;
     HitMask {
-        rect: None,
+        rect: dock_hit,
         notch: Some((body, r, shoulder_for(r))),
     }
 }

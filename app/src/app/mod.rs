@@ -99,6 +99,9 @@ const TIMER_GLASS_FLIP: usize = 21;
 /// Kết thúc xem trước linh vật khi chọn trong Cài đặt.
 const TIMER_MASCOT_PREVIEW: usize = 22;
 const MASCOT_PREVIEW_MS: u32 = 4_000;
+/// Phân biệt click đơn và click đúp vào khoảng trống khi notch đang mở.
+const TIMER_EMPTY_CLICK: usize = 23;
+const EMPTY_CLICK_MS: u32 = 240;
 const SERVICES_DELAY_MS: u32 = 300;
 /// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -539,6 +542,12 @@ pub struct App {
     asleep_logged: bool,
     /// Xem trước tạm thời trên notch khi chọn một linh vật trong Cài đặt.
     mascot_preview: bool,
+    /// Máy chủ HTTP tạm thời cho LAN Drop trong Shelf.
+    landrop: Option<services::landrop::LanDropServer>,
+    /// Lần nhấn chuột trái hiện tại bắt đầu ở khoảng trống khi notch đang mở.
+    empty_press: bool,
+    /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch.
+    empty_click_pending: bool,
 }
 
 impl App {
@@ -660,6 +669,9 @@ impl App {
             sleep_after: SLEEP_AFTER_S,
             asleep_logged: false,
             mascot_preview: false,
+            landrop: None,
+            empty_press: false,
+            empty_click_pending: false,
         })
     }
 
@@ -815,6 +827,10 @@ impl App {
         if self.clip_listening {
             services::clipboard::listen(self.helper, false);
         }
+        if let Some(s) = self.landrop.take() {
+            s.stop();
+        }
+        self.st.landrop = None;
         self.services = None;
         if let Some(t) = self.tray.take() {
             t.remove();

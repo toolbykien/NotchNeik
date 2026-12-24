@@ -87,6 +87,7 @@ impl App {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let p = self.mouse_dip(lp);
                 self.dbl_press = msg == WM_LBUTTONDBLCLK;
+                self.empty_press = false;
                 self.input.mouse = Some(p);
                 self.input.down = true;
                 self.input.just_pressed = true;
@@ -94,20 +95,33 @@ impl App {
                 (self.input.ctrl, self.input.shift) = press_mods(wp.0);
                 let hit = self.hit_at(p);
                 self.input.pressed_id = hit.map(|h| h.id);
+                if hit.is_some() {
+                    self.cancel_empty_click();
+                }
                 unsafe { SetCapture(self.hwnd) };
                 if !self.expanded && self.peek.is_some() && self.input.pressed_id.is_some() {
                     // Nút trên thông báo (Drink): giao diện xử lý lúc nhả chuột.
                 } else if !self.expanded && !self.dbl_press {
-                    // Nhấp vào notch đang đóng sẽ mở ngay không chờ trễ; nhấp
-                    // lên thông báo sẽ mở vào trang tương ứng (Nước, To-do).
-                    // Nhấn lần hai của cú nhấp đúp thì không: nếu cần mở thì lần
-                    // đầu đã mở rồi; nếu không thì lần đầu là bấm nút của thông
-                    // báo như Drink (D78).
-                    if let Some(page) = self.peek.as_ref().and_then(peek_page) {
-                        self.set_page(page);
+                    if self.peek.is_none()
+                        && self.st.mascot.is_some()
+                        && self.st.settings.hover != notchneik_core::settings::HoverOpen::ClickOnly
+                    {
+                        if let Some(m) = self.st.mascot.as_mut() {
+                            m.pet(clock::mono());
+                        }
+                        self.arm_mascot();
+                    } else {
+                        // Nhấp vào notch đang đóng sẽ mở ngay không chờ trễ; nhấp
+                        // lên thông báo sẽ mở vào trang tương ứng (Nước, To-do).
+                        // Nhấn lần hai của cú nhấp đúp thì không: nếu cần mở thì lần
+                        // đầu đã mở rồi; nếu không thì lần đầu là bấm nút của thông
+                        // báo như Drink (D78).
+                        if let Some(page) = self.peek.as_ref().and_then(peek_page) {
+                            self.set_page(page);
+                        }
+                        self.hover.pointer_inside(clock::mono());
+                        self.expand();
                     }
-                    self.hover.pointer_inside(clock::mono());
-                    self.expand();
                 } else if press_releases_focus(self.text_focus, hit.map(|h| h.cursor)) {
                     // Ngoài ô nhập: ô chữ mất con trỏ ngay, và bàn phím chỉ trả về
                     // cửa sổ kia khi nhả chuột kết thúc cú nhấp; nếu cú nhấp đó
@@ -116,6 +130,32 @@ impl App {
                     self.input.focused = None;
                     self.input.edit = None;
                     self.blur_on_release = true;
+                } else {
+                    match empty_space_click(
+                        self.expanded,
+                        self.planner_open,
+                        self.text_focus,
+                        hit.is_some(),
+                        self.st.pinned,
+                        self.dbl_press,
+                    ) {
+                        EmptyClickAction::Pin => {
+                            self.cancel_empty_click();
+                            if !self.st.pinned {
+                                self.st.pinned = true;
+                                pinfo!("notch: pinned (double-click)");
+                            }
+                        }
+                        EmptyClickAction::CloseAndUnpin => {
+                            self.cancel_empty_click();
+                            pinfo!("notch: unpinned and closed (double-click)");
+                            self.collapse();
+                        }
+                        EmptyClickAction::ArmClose => {
+                            self.empty_press = true;
+                        }
+                        EmptyClickAction::None => {}
+                    }
                 }
                 self.request_frame();
                 Some(LRESULT(0))
@@ -124,6 +164,8 @@ impl App {
                 let p = self.mouse_dip(lp);
                 self.input.mouse = Some(p);
                 let hit = self.hit_at(p).map(|h| h.id);
+                let empty_click = self.empty_press && hit.is_none() && !self.dbl_press;
+                self.empty_press = false;
                 if let (Some(pid), Some(h)) = (self.input.pressed_id, hit) {
                     if pid == h && press_clicks(self.dbl_press, h) {
                         self.input.clicked = Some((h, MouseButton::Left));
@@ -134,6 +176,16 @@ impl App {
                 }
                 self.dbl_press = false;
                 self.release_mouse();
+                if empty_click
+                    && !self.blur_on_release
+                    && empty_space_click(self.expanded, self.planner_open, self.text_focus, false, self.st.pinned, false)
+                        == EmptyClickAction::ArmClose
+                {
+                    self.empty_click_pending = true;
+                    unsafe {
+                        SetTimer(self.hwnd, TIMER_EMPTY_CLICK, EMPTY_CLICK_MS, None);
+                    }
+                }
                 if !self.hovering_inside(p) {
                     self.input.mouse = None;
                     if self.hovering {
@@ -144,6 +196,7 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_CAPTURECHANGED_ => {
+                self.empty_press = false;
                 if lp.0 != self.hwnd.0 as isize && (self.input.down || self.input.pressed_id.is_some()) {
                     self.input.down = false;
                     self.input.pressed_id = None;
@@ -635,6 +688,12 @@ impl App {
                 }
             }
             TIMER_MASCOT_PREVIEW => self.stop_mascot_preview(),
+            TIMER_EMPTY_CLICK => {
+                self.cancel_empty_click();
+                if self.expanded && !self.st.pinned && !self.planner_open && !self.text_focus {
+                    self.collapse();
+                }
+            }
             TIMER_FULLSCREEN_RECHECK => {
                 unsafe {
                     let _ = KillTimer(self.hwnd, TIMER_FULLSCREEN_RECHECK);
@@ -760,6 +819,19 @@ impl App {
                 // Chỉ gán nếu vẫn đang chờ (một lần GPU nghỉ có thể đã xóa hết).
                 if let Some(slot) = self.st.shelf_thumbs.get_mut(&path) {
                     *slot = image;
+                }
+            }
+            AppEvent::LanDropReceived(path) => {
+                let n = self.st.store.shelf.add(&[path], clock::local_now());
+                if n > 0 {
+                    if let Some(ld) = self.st.landrop.as_mut() {
+                        ld.received += n;
+                    }
+                    pinfo!("landrop: received {n} file(s)");
+                    self.sync_landrop_files();
+                    self.refresh_shelf();
+                    self.store_changed();
+                    self.island.gulp();
                 }
             }
             AppEvent::Volume { level, muted, user } => {

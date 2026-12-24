@@ -230,6 +230,15 @@ pub fn apply_lyrics(st: &mut AppState, track_key: &str, result: LyricsResult) {
     };
 }
 
+/// Trạng thái hiển thị máy chủ LAN Drop trong Shelf.
+#[derive(Clone, Debug)]
+pub struct LanDropUi {
+    pub url: String,
+    pub qr: notchneik_core::qrcode::QrCode,
+    pub received: usize,
+    pub copied_until: f64,
+}
+
 /// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
 #[derive(Debug, Default)]
 pub struct PageUiState {
@@ -297,6 +306,8 @@ pub struct AppState {
     pub pinned: bool,
     /// Trạng thái kiểm tra / tải bản cập nhật từ GitHub.
     pub update: notchneik_core::updater::UpdateStatus,
+    /// Phiên LAN Drop đang chạy (mã QR và địa chỉ cục bộ).
+    pub landrop: Option<LanDropUi>,
 }
 
 impl AppState {
@@ -341,6 +352,7 @@ impl AppState {
             clips: Default::default(),
             pinned: false,
             update: Default::default(),
+            landrop: None,
         }
     }
 

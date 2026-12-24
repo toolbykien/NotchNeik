@@ -176,10 +176,12 @@ impl App {
         let (repaint, anim, focus, ui_live, live_fps) = match self.gfx.begin(dirty) {
             Ok(mut canvas) => {
                 hits.clear();
-                if self.expanded && !canvas.on_gpu() {
-                    // Lề nhấp chuột gần như vô hình: tạo vùng đệm rộng rãi quanh bảng
-                    // khi mở. (Renderer GPU đã xử lý phần này trong mặt nạ của nó.)
-                    canvas.fill_rect(canvas_r, Color::black(1.0 / 255.0));
+                if self.expanded && !self.planner_open && !canvas.on_gpu() {
+                    // Chỉ giữ bắt chuột cho vùng cầu nối xuống thanh tab nổi khi thanh
+                    // này đang hiện; mọi lề trống bên ngoài notch xuyên chuột hoàn toàn.
+                    if let Some(dock_r) = self.st.ui.header.dock_hit {
+                        canvas.fill_rect(dock_r, Color::black(1.0 / 255.0));
+                    }
                 }
                 // Khi kính sẵn sàng, dùng kết cấu của nó; nếu không (kiểu khác,
                 // hoặc kính chưa có bản sao hay shader), vẽ thân bằng `Look` của
@@ -190,9 +192,23 @@ impl App {
                 } else {
                     canvas.frozen_glass(canvas_px)
                 };
+                let music_glow = if self.expanded
+                    && matches!(mode, Mode::Open(PageKind::Music) | Mode::Lyrics)
+                    && self.st.media.as_ref().is_some_and(|m| m.is_playing())
+                    && self.st.settings.music_border_width > 0.05
+                {
+                    let accent = self.st.media.as_ref().and_then(|m| m.art_color).unwrap_or(palette::AURORA_CYAN);
+                    let pulse = 0.36 + 0.18 * ((self.st.now * 2.4).sin() * 0.5 + 0.5) as f32;
+                    Some((accent.with_alpha(pulse), self.st.settings.music_border_width))
+                } else {
+                    None
+                };
                 if !glassy {
-                    let border = Some(canvas.look().border);
+                    let border = if music_glow.is_some() { None } else { Some(canvas.look().border) };
                     canvas.notch(body, geom.r, shoulder, palette::ISLAND, border);
+                }
+                if let Some((color, width)) = music_glow {
+                    canvas.notch_border(body, geom.r, shoulder, color, width);
                 }
 
                 // Nội dung thu phóng quanh tâm cạnh trên, nơi notch treo xuống.
@@ -609,10 +625,77 @@ impl App {
                 }
                 n > 0
             }
+            ShelfCmd::ToggleLanDrop => {
+                self.toggle_landrop();
+                false
+            }
+            ShelfCmd::CopyLanUrl => {
+                if let Some(ld) = self.st.landrop.as_mut() {
+                    services::clipboard::set_text(self.hwnd, &ld.url);
+                    ld.copied_until = self.st.now + 1.5;
+                    self.request_frame();
+                }
+                false
+            }
         };
         if changed {
+            self.sync_landrop_files();
             self.store_changed();
         }
+    }
+
+    pub(super) fn sync_landrop_files(&self) {
+        if let Some(server) = &self.landrop {
+            server.update_files(self.shared_shelf_files());
+        }
+    }
+
+    fn shared_shelf_files(&self) -> Vec<services::landrop::SharedFile> {
+        self.st
+            .store
+            .shelf
+            .items
+            .iter()
+            .map(|i| {
+                let path = std::path::PathBuf::from(&i.path);
+                let is_dir = i.kind == notchneik_core::shelf::ItemKind::Folder || path.is_dir();
+                services::landrop::SharedFile {
+                    id: i.id,
+                    name: notchneik_core::shelf::path_name(&i.path),
+                    path,
+                    is_dir,
+                }
+            })
+            .collect()
+    }
+
+    fn toggle_landrop(&mut self) {
+        if let Some(server) = self.landrop.take() {
+            server.stop();
+            self.st.landrop = None;
+            self.request_frame();
+            return;
+        }
+        let files = self.shared_shelf_files();
+        match services::landrop::LanDropServer::start(files, self.sink.clone()) {
+            Ok(server) => {
+                let url = server.url().to_string();
+                if let Some(qr) = notchneik_core::qrcode::QrCode::encode(url.as_bytes()) {
+                    self.st.landrop = Some(state::LanDropUi {
+                        url,
+                        qr,
+                        received: 0,
+                        copied_until: 0.0,
+                    });
+                    self.landrop = Some(server);
+                } else {
+                    pwarn!("landrop: url too long for QR ({})", url.len());
+                    server.stop();
+                }
+            }
+            Err(e) => pwarn!("landrop: failed to start ({e})"),
+        }
+        self.request_frame();
     }
 
     pub(super) fn check_water(&mut self) {
@@ -864,6 +947,35 @@ impl App {
             services::clipboard::HistoryRead::Private => pdebug!("clipboard: skipped (private)"),
             services::clipboard::HistoryRead::Nothing => {}
         }
+    }
+
+    pub(super) fn note_cmd(&mut self, c: crate::commands::NoteCmd) {
+        use crate::commands::NoteCmd;
+        match c {
+            NoteCmd::Add(text) => {
+                if self.st.store.notes.add(text, self.st.wall as i64).is_some() {
+                    self.store_changed();
+                }
+            }
+            NoteCmd::TogglePin(id) => {
+                if self.st.store.notes.toggle_pin(id) {
+                    self.store_changed();
+                }
+            }
+            NoteCmd::Remove(id) => {
+                if self.st.store.notes.remove(id) {
+                    self.store_changed();
+                }
+            }
+            NoteCmd::OpenUrl(url) => {
+                shell::open_url(&url);
+            }
+            NoteCmd::Copy(text) => {
+                services::clipboard::set_text(self.hwnd, &text);
+                pinfo!("notes: copied");
+            }
+        }
+        self.request_frame();
     }
 
     pub(super) fn clip_cmd(&mut self, c: ClipCmd) {

@@ -1,9 +1,8 @@
-//! Trang Bộ nhớ tạm (spec `2026-12-21-rustyfiles-portapapeles-design.md`,
-//! 3; D142): nội dung văn bản sao chép gần đây, các mục đã ghim ở trên cùng.
-//! Nhấp vào một hàng để sao chép lại; biểu tượng ghim để cố định; ✕ để xóa;
-//! Xóa tất cả (kích hoạt trong 3 s, giống Kệ tệp) xóa các mục chưa ghim.
+//! Trang Bộ nhớ tạm & Ghi chú nhanh (spec `2026-12-21-rustyfiles-portapapeles-design.md`,
+//! 3; D142): chuyển đổi giữa lịch sử sao chép gần đây và ghi chú nhanh / bookmark.
+//! Nhấp vào hàng bộ nhớ tạm để sao chép lại; nhấp vào ghi chú để sao chép hoặc mở link.
 
-use crate::commands::{ClipCmd, Command};
+use crate::commands::{ClipCmd, Command, NoteCmd};
 use crate::gfx::TextStyle;
 use crate::icons::Icon;
 use crate::state::AppState;
@@ -12,24 +11,41 @@ use notchneik_core::cliphist::age_label;
 use notchneik_core::geom::{palette, Color, Rect};
 use notchneik_core::i18n::Text;
 
-// Văn bản giao diện.
+// Văn bản giao diện (đủ 3 ngôn ngữ).
+const TAB_CLIP: Text = Text::new("Portapapeles", "Clipboard", "Nhớ tạm");
+const TAB_NOTES: Text = Text::new("Notas", "Notes", "Ghi chú");
 const EMPTY: Text = Text::new(
     "Todavía no se ha copiado nada",
     "Nothing copied yet",
     "Chưa có nội dung nào được sao chép",
 );
+const NOTES_EMPTY: Text = Text::new(
+    "Añade una nota rápida o un enlace",
+    "Add a quick note or link",
+    "Thêm ghi chú nhanh hoặc liên kết",
+);
+const NOTE_PLACEHOLDER: Text = Text::new(
+    "Nota o enlace https://...",
+    "Note or https:// link...",
+    "Ghi chú hoặc link https://...",
+);
 const ONE: Text = Text::new("1 copiado", "1 copied", "1 mục");
 const MANY: Text = Text::new("copiados", "copied", "mục");
+const NOTES_ONE: Text = Text::new("1 nota", "1 note", "1 ghi chú");
+const NOTES_MANY: Text = Text::new("notas", "notes", "ghi chú");
 const COPIED: Text = Text::new("Copiado", "Copied", "Đã sao chép");
 const CLEAR: Text = Text::new("Borrar todo", "Clear all", "Xóa tất cả");
 const SURE: Text = Text::new("¿Seguro?", "Sure?", "Chắc chắn?");
 
 /// Hàng trên cùng và danh sách, tương đối theo phần thân (giống Kệ tệp).
-const TOP_ROW: Rect = Rect::new(40.0, 36.0, 340.0, 18.0);
+const TOP_ROW: Rect = Rect::new(40.0, 35.0, 340.0, 20.0);
 const LIST: Rect = Rect::new(40.0, 58.0, 340.0, 66.0);
+const NOTE_INPUT_ROW: Rect = Rect::new(40.0, 58.0, 340.0, 21.0);
+const NOTE_LIST: Rect = Rect::new(40.0, 82.0, 340.0, 44.0);
 const ROW_H: f32 = 22.0;
-/// Số hàng vừa trong danh sách.
+/// Số hàng vừa trong danh sách lịch sử và ghi chú.
 const VISIBLE: usize = 3;
+const NOTES_VISIBLE: usize = 2;
 const AGE_W: f32 = 40.0;
 const BTN: f32 = 18.0;
 const ICON: f32 = 11.0;
@@ -37,6 +53,7 @@ const EMPTY_ICON: f32 = 18.0;
 const TEXT_SIZE: f32 = 11.5;
 const AGE_SIZE: f32 = 9.5;
 const PILL_H: f32 = 20.0;
+const ADD_W: f32 = 24.0;
 /// Thời gian chờ xác nhận Xóa tất cả và thời gian hiển thị "Đã sao chép".
 const CLEAR_ARM_S: f64 = 3.0;
 const COPIED_S: f64 = 1.5;
@@ -44,26 +61,46 @@ const COPIED_S: f64 = 1.5;
 /// Màu xanh của trang (giống màu nút gạt trong Cài đặt).
 pub const ACCENT: Color = Color::hex(0x0A84FF);
 
+/// Chế độ con của trang: Lịch sử sao chép hoặc Ghi chú nhanh & Bookmarks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipTab {
+    #[default]
+    History,
+    Notes,
+}
+
 /// Trạng thái tạm thời của trang.
 #[derive(Debug, Default)]
 pub struct ClipUi {
-    /// Hàng đầu tiên đang hiển thị.
+    /// Chế độ đang chọn.
+    pub tab: ClipTab,
+    /// Hàng đầu tiên đang hiển thị ở lịch sử sao chép.
     pub scroll: usize,
     /// Thời điểm hết hạn xác nhận xóa khi nhấp Xóa tất cả (0: chưa kích hoạt).
     pub clear_armed_until: f64,
     /// Thời điểm hết hạn hiển thị "Đã sao chép" ở hàng trên cùng.
     pub copied_until: f64,
+    /// Nội dung nháp đang gõ ở ô thêm ghi chú.
+    pub note_draft: String,
+    /// Hàng đầu tiên đang hiển thị ở danh sách ghi chú.
+    pub note_scroll: usize,
+    /// Id ghi chú vừa sao chép và thời điểm hết hạn nháy chữ "Đã sao chép".
+    pub note_copied: Option<(u64, f64)>,
 }
 
-/// Hàng đầu tiên hiển thị sau khi cuộn chuột `wheel` (dương: cuộn lên) với
-/// `n` hàng.
-fn scrolled(scroll: usize, wheel: f32, n: usize) -> usize {
-    let max = n.saturating_sub(VISIBLE);
+/// Hàng đầu tiên hiển thị sau khi cuộn chuột `wheel` (dương: cuộn lên) với `n` hàng và số dòng `visible`.
+fn scrolled_with(scroll: usize, wheel: f32, n: usize, visible: usize) -> usize {
+    let max = n.saturating_sub(visible);
     let to = if wheel > 0.0 { scroll.saturating_sub(1) } else { scroll + 1 };
     to.min(max)
 }
 
-/// Nội dung hiển thị ở hàng trên cùng khi chỉ đếm số lượng.
+#[cfg(test)]
+fn scrolled(scroll: usize, wheel: f32, n: usize) -> usize {
+    scrolled_with(scroll, wheel, n, VISIBLE)
+}
+
+/// Nội dung hiển thị ở hàng trên cùng khi chỉ đếm số lượng bộ nhớ tạm.
 fn count_label(n: usize) -> String {
     if n == 1 {
         ONE.to_string()
@@ -72,8 +109,78 @@ fn count_label(n: usize) -> String {
     }
 }
 
+/// Nội dung hiển thị ở hàng trên cùng khi đếm ghi chú.
+fn notes_count_label(n: usize) -> String {
+    if n == 1 {
+        NOTES_ONE.to_string()
+    } else {
+        format!("{n} {NOTES_MANY}")
+    }
+}
+
+/// Vẽ thanh chuyển đổi chế độ `[ Nhớ tạm | Ghi chú ]` ở đầu hàng trên cùng.
+fn draw_mode_tabs(ui: &mut Ui, cu: &mut ClipUi, row: Rect) -> f32 {
+    let clip_label = TAB_CLIP.to_string();
+    let note_label = TAB_NOTES.to_string();
+    let clip_w = ui.pill_width(&clip_label, false, true).max(58.0);
+    let note_w = ui.pill_width(&note_label, false, true).max(54.0);
+    let seg_r = Rect::new(row.x, row.center().y - PILL_H / 2.0, clip_w + note_w + 4.0, PILL_H);
+    ui.c.fill_rrect(seg_r, PILL_H / 2.0, Color::white(0.06));
+    ui.c.stroke_rrect(seg_r.inset(0.5, 0.5), PILL_H / 2.0 - 0.5, Color::white(0.10), 1.0);
+
+    let r1 = Rect::new(seg_r.x + 2.0, seg_r.y + 2.0, clip_w, PILL_H - 4.0);
+    let r2 = Rect::new(r1.right(), seg_r.y + 2.0, note_w, PILL_H - 4.0);
+
+    let resp1 = ui.interact(wid("clip.tab.history"), r1, CursorKind::Hand);
+    let resp2 = ui.interact(wid("clip.tab.notes"), r2, CursorKind::Hand);
+
+    if cu.tab == ClipTab::History {
+        ui.c.fill_rrect(r1, r1.h / 2.0, ACCENT.with_alpha(0.32));
+        ui.c.stroke_rrect(r1.inset(0.5, 0.5), r1.h / 2.0 - 0.5, ACCENT.with_alpha(0.65), 1.0);
+    } else if resp1.hovered {
+        ui.c.fill_rrect(r1, r1.h / 2.0, Color::white(0.08));
+    }
+    if cu.tab == ClipTab::Notes {
+        ui.c.fill_rrect(r2, r2.h / 2.0, palette::AURORA_CYAN.with_alpha(0.28));
+        ui.c.stroke_rrect(r2.inset(0.5, 0.5), r2.h / 2.0 - 0.5, palette::AURORA_CYAN.with_alpha(0.65), 1.0);
+    } else if resp2.hovered {
+        ui.c.fill_rrect(r2, r2.h / 2.0, Color::white(0.08));
+    }
+
+    let c1 = if cu.tab == ClipTab::History {
+        palette::TEXT
+    } else {
+        palette::TEXT_DIM
+    };
+    let c2 = if cu.tab == ClipTab::Notes {
+        palette::TEXT
+    } else {
+        palette::TEXT_DIM
+    };
+    ui.c.text(&clip_label, r1, &TextStyle::new(10.0).color(c1).center());
+    ui.c.text(&note_label, r2, &TextStyle::new(10.0).color(c2).center());
+
+    if resp1.clicked {
+        cu.tab = ClipTab::History;
+    } else if resp2.clicked {
+        cu.tab = ClipTab::Notes;
+    }
+    seg_r.right() + 8.0
+}
+
 /// Vẽ trang trên `body` và xử lý tương tác đầu vào.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
+    let at = |r: Rect| Rect::new(body.x + r.x, body.y + r.y, r.w, r.h);
+    let row = at(TOP_ROW);
+    let after_tabs_x = draw_mode_tabs(ui, &mut st.ui.clipboard, row);
+
+    match st.ui.clipboard.tab {
+        ClipTab::History => draw_history(ui, st, body, row, after_tabs_x),
+        ClipTab::Notes => draw_notes(ui, st, body, row, after_tabs_x),
+    }
+}
+
+fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_x: f32) {
     let at = |r: Rect| Rect::new(body.x + r.x, body.y + r.y, r.w, r.h);
     let now = ui.now;
     let wall = st.wall as i64;
@@ -87,31 +194,29 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let list = at(LIST);
     if n == 0 {
         cu.scroll = 0;
-        let content = Rect::new(list.x, at(TOP_ROW).y, list.w, list.bottom() - at(TOP_ROW).y);
         let icon = Rect::new(
-            content.center().x - EMPTY_ICON / 2.0,
-            content.center().y - EMPTY_ICON,
+            list.center().x - EMPTY_ICON / 2.0,
+            list.center().y - EMPTY_ICON,
             EMPTY_ICON,
             EMPTY_ICON,
         );
         ui.c.icon(Icon::Clipboard, icon, palette::TEXT_FAINT);
-        let text = Rect::new(content.x, icon.bottom() + 4.0, content.w, 16.0);
+        let text = Rect::new(list.x, icon.bottom() + 4.0, list.w, 16.0);
         ui.c.text(&EMPTY, text, &TextStyle::new(TEXT_SIZE).color(palette::TEXT_DIM).center());
         return;
     }
 
-    // Con lăn chỉ cuộn khi không hiển thị hết; nếu vừa đủ thì chuyển trang.
     if n > VISIBLE {
         let w = ui.wheel_in(list);
         if w != 0.0 {
-            cu.scroll = scrolled(cu.scroll, w, n);
+            cu.scroll = scrolled_with(cu.scroll, w, n, VISIBLE);
         }
     }
     cu.scroll = cu.scroll.min(n.saturating_sub(VISIBLE));
     let first = cu.scroll;
 
-    for (row, clip) in st.clips.ordered().skip(first).take(VISIBLE).enumerate() {
-        let r = Rect::new(list.x, list.y + row as f32 * ROW_H, list.w, ROW_H);
+    for (row_i, clip) in st.clips.ordered().skip(first).take(VISIBLE).enumerate() {
+        let r = Rect::new(list.x, list.y + row_i as f32 * ROW_H, list.w, ROW_H);
         let id = clip.id;
         let resp = ui.interact(wid_n("clip.row", id), r, CursorKind::Hand);
         let pin_r = Rect::new(r.x, r.center().y - BTN / 2.0, BTN, BTN);
@@ -121,7 +226,6 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             ui.c.fill_rrect(r, 8.0, Color::white(0.08));
             ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, Color::white(0.10), 1.0);
         }
-        // Nút ghim: luôn hiện với mục đã ghim, hiện khi di chuột với mục khác.
         if clip.pinned || over {
             let (icon, color) = if clip.pinned {
                 (Icon::PinFill, ACCENT)
@@ -154,10 +258,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         }
     }
 
-    // Hàng trên cùng: bộ đếm (hoặc "Đã sao chép") và nút Xóa tất cả nếu còn mục chưa ghim.
     let cu = &mut st.ui.clipboard;
-    let row = at(TOP_ROW);
-    let mut left = row.right();
+    let mut right_limit = row.right();
     if st.clips.items.iter().any(|c| !c.pinned) {
         let armed = cu.clear_armed_until > 0.0;
         let label = if armed { SURE } else { CLEAR };
@@ -177,13 +279,172 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
                 cu.clear_armed_until = now + CLEAR_ARM_S;
             }
         }
-        left = r.x;
+        right_limit = r.x - 6.0;
     }
-    let label_r = Rect::new(row.x, row.y, (left - 6.0 - row.x).max(0.0), row.h);
+    let label_r = Rect::new(after_tabs_x, row.y, (right_limit - after_tabs_x).max(0.0), row.h);
     if now < cu.copied_until {
-        ui.c.text(&COPIED, label_r, &TextStyle::new(TEXT_SIZE).color(ACCENT));
+        ui.c.text(&COPIED, label_r, &TextStyle::new(10.5).color(ACCENT).right());
     } else {
-        ui.c.text(&count_label(n), label_r, &TextStyle::new(TEXT_SIZE).color(palette::TEXT_DIM));
+        ui.c.text(&count_label(n), label_r, &TextStyle::new(10.5).color(palette::TEXT_DIM).right());
+    }
+
+    st.cmds.extend(cmds);
+}
+
+fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_x: f32) {
+    let at = |r: Rect| Rect::new(body.x + r.x, body.y + r.y, r.w, r.h);
+    let now = ui.now;
+    let mut cmds = Vec::new();
+    let cu = &mut st.ui.clipboard;
+    if cu.note_copied.is_some_and(|(_, until)| now >= until) {
+        cu.note_copied = None;
+    }
+
+    // Bộ đếm ghi chú ở bên phải thanh chuyển chế độ.
+    let n = st.store.notes.items.len();
+    let info_r = Rect::new(after_tabs_x, row.y, (row.right() - after_tabs_x).max(0.0), row.h);
+    if n > 0 {
+        ui.c.text(
+            &notes_count_label(n),
+            info_r,
+            &TextStyle::new(10.5).color(palette::TEXT_DIM).right(),
+        );
+    }
+
+    // Hàng nhập ghi chú nhanh hoặc dán link.
+    let input_row = at(NOTE_INPUT_ROW);
+    let field_r = Rect::new(input_row.x, input_row.y, input_row.w - ADD_W - 5.0, input_row.h);
+    let add_r = Rect::new(field_r.right() + 5.0, input_row.y, ADD_W, input_row.h);
+    let placeholder = NOTE_PLACEHOLDER.to_string();
+    let resp = ui.text_field(
+        wid("note.input"),
+        field_r,
+        &mut cu.note_draft,
+        &placeholder,
+        notchneik_core::notes::MAX_NOTE_CHARS,
+    );
+    let can_add = !cu.note_draft.trim().is_empty();
+    let add_style = if can_add {
+        PillStyle::Primary(palette::AURORA_CYAN)
+    } else {
+        PillStyle::Utility
+    };
+    let add_clicked = ui.pill(wid("note.add"), add_r, "", Some(Icon::Plus), add_style).clicked;
+    if (resp.submitted || add_clicked) && can_add {
+        let text = std::mem::take(&mut cu.note_draft);
+        cmds.push(Command::Note(NoteCmd::Add(text)));
+        cu.note_scroll = 0;
+    }
+
+    let list = at(NOTE_LIST);
+    if n == 0 {
+        cu.note_scroll = 0;
+        let text = Rect::new(list.x, list.center().y - 8.0, list.w, 16.0);
+        ui.c.text(&NOTES_EMPTY, text, &TextStyle::new(10.5).color(palette::TEXT_FAINT).center());
+        st.cmds.extend(cmds);
+        return;
+    }
+
+    if n > NOTES_VISIBLE {
+        let w = ui.wheel_in(list);
+        if w != 0.0 {
+            cu.note_scroll = scrolled_with(cu.note_scroll, w, n, NOTES_VISIBLE);
+        }
+    }
+    cu.note_scroll = cu.note_scroll.min(n.saturating_sub(NOTES_VISIBLE));
+    let first = cu.note_scroll;
+
+    let copied_id = cu.note_copied.map(|(id, _)| id);
+    let ordered: Vec<_> = st
+        .store
+        .notes
+        .ordered()
+        .into_iter()
+        .skip(first)
+        .take(NOTES_VISIBLE)
+        .cloned()
+        .collect();
+    for (row_i, item) in ordered.iter().enumerate() {
+        let r = Rect::new(list.x, list.y + row_i as f32 * ROW_H, list.w, ROW_H);
+        let id = item.id;
+        let is_url = item.is_url();
+        let row_resp = ui.interact(wid_n("note.row", id), r, CursorKind::Hand);
+        let pin_r = Rect::new(r.x, r.center().y - BTN / 2.0, BTN, BTN);
+        let close_r = Rect::new(r.right() - BTN, r.center().y - BTN / 2.0, BTN, BTN);
+        let copy_r = Rect::new(close_r.x - BTN - 2.0, r.center().y - BTN / 2.0, BTN, BTN);
+        let over = row_resp.hovered || ui.hovered(pin_r) || ui.hovered(close_r) || (is_url && ui.hovered(copy_r));
+
+        if over {
+            ui.c.fill_rrect(r, 8.0, Color::white(0.08));
+            ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, Color::white(0.10), 1.0);
+        } else if is_url {
+            ui.c.fill_rrect(r, 8.0, palette::AURORA_CYAN.with_alpha(0.06));
+        }
+
+        // Nút ghim bên trái.
+        if item.pinned || over {
+            let (icon, color) = if item.pinned {
+                (Icon::PinFill, palette::AURORA_CYAN)
+            } else {
+                (Icon::Pin, palette::TEXT_DIM)
+            };
+            if ui.icon_button(wid_n("note.pin", id), pin_r, icon, color, ICON).clicked {
+                cmds.push(Command::Note(NoteCmd::TogglePin(id)));
+            }
+        } else if is_url {
+            ui.c.icon(
+                Icon::Open,
+                Rect::from_center(pin_r.center(), 10.0, 10.0),
+                palette::AURORA_CYAN.with_alpha(0.8),
+            );
+        }
+
+        let text_x = pin_r.right() + 4.0;
+        let right = if over {
+            if is_url {
+                copy_r.x - 4.0
+            } else {
+                close_r.x - 4.0
+            }
+        } else {
+            r.right() - 4.0
+        };
+        let text_r = Rect::new(text_x, r.y, (right - text_x).max(0.0), r.h);
+        if copied_id == Some(id) {
+            ui.c.text(&COPIED, text_r, &TextStyle::new(TEXT_SIZE).color(palette::AURORA_CYAN));
+        } else {
+            let tc = if is_url { palette::AURORA_CYAN } else { palette::TEXT };
+            let one_line = item.text.replace(['\r', '\n'], " ");
+            ui.c.text(&one_line, text_r, &TextStyle::new(TEXT_SIZE).color(tc));
+        }
+
+        let mut action_hit = false;
+        if over {
+            if is_url
+                && ui
+                    .icon_button(wid_n("note.copy", id), copy_r, Icon::Copy, palette::TEXT_DIM, 10.0)
+                    .clicked
+            {
+                cmds.push(Command::Note(NoteCmd::Copy(item.text.clone())));
+                st.ui.clipboard.note_copied = Some((id, now + COPIED_S));
+                action_hit = true;
+            }
+            if ui
+                .icon_button(wid_n("note.close", id), close_r, Icon::Close, palette::TEXT_DIM, 8.0)
+                .clicked
+            {
+                cmds.push(Command::Note(NoteCmd::Remove(id)));
+                action_hit = true;
+            }
+        }
+        if row_resp.clicked && !action_hit && !ui.hovered(pin_r) && !ui.hovered(close_r) && !(is_url && ui.hovered(copy_r)) {
+            if is_url {
+                cmds.push(Command::Note(NoteCmd::OpenUrl(item.text.clone())));
+            } else {
+                cmds.push(Command::Note(NoteCmd::Copy(item.text.clone())));
+                st.ui.clipboard.note_copied = Some((id, now + COPIED_S));
+            }
+        }
     }
 
     st.cmds.extend(cmds);

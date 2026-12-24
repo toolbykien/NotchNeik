@@ -40,6 +40,8 @@ pub struct Store {
     pub todo: crate::todo::Todo,
     /// Những gì đã đặt trong Shelf (D81).
     pub shelf: crate::shelf::Shelf,
+    /// Ghi chú nhanh và liên kết bookmark.
+    pub notes: crate::notes::Notes,
 }
 
 impl Default for Store {
@@ -50,6 +52,7 @@ impl Default for Store {
             water: Vec::new(),
             todo: crate::todo::Todo::default(),
             shelf: crate::shelf::Shelf::default(),
+            notes: crate::notes::Notes::default(),
         }
     }
 }
@@ -59,13 +62,14 @@ impl Store {
     /// thêm `water`, từ 2 lên 3 thêm `todo` (với danh sách Personal), từ 3 lên 4
     /// thêm `repeat_day` (rỗng: "Every month" lấy lại ngày của tác vụ) và từ 4
     /// lên 5 thêm `shelf` (rỗng); serde tự điền sẵn các trường này. Ngoài ra
-    /// còn sửa chữa các tác vụ và Shelf bị chỉnh tay.
+    /// còn sửa chữa các tác vụ, Shelf và ghi chú bị chỉnh tay.
     pub fn migrated(mut self) -> Self {
         if self.version < STORE_VERSION {
             self.version = STORE_VERSION;
         }
         self.todo.sanitize();
         self.shelf.sanitize();
+        self.notes.sanitize();
         self
     }
 

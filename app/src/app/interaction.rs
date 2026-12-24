@@ -38,12 +38,23 @@ impl App {
         self.request_frame();
     }
 
+    /// Hủy bộ đếm chờ đóng notch khi click đơn vào khoảng trống.
+    pub(super) fn cancel_empty_click(&mut self) {
+        if self.empty_click_pending {
+            self.empty_click_pending = false;
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_EMPTY_CLICK);
+            }
+        }
+    }
+
     pub(super) fn expand(&mut self) {
         // Khi đang bị ẩn bởi chế độ toàn màn hình thì không mở (D93): cả từ
         // khay hệ thống lẫn thao tác hover đang diễn ra.
         if self.fullscreen {
             return;
         }
+        self.cancel_empty_click();
         self.leave_rest(RestExit::Open);
         // Mở notch sẽ bỏ qua thông báo hoặc HUD đang hiển thị (tính là đã xem).
         self.dismiss_peek();
@@ -68,7 +79,9 @@ impl App {
     }
 
     pub(super) fn collapse(&mut self) {
+        self.cancel_empty_click();
         self.st.pinned = false;
+        self.st.ui.header.dock_hit = None;
         if self.expanded {
             self.expanded = false;
             if self.planner_open {
@@ -126,6 +139,7 @@ impl App {
         self.st.drop_zone = None;
         let n = self.st.store.shelf.add(&paths, clock::local_now());
         pinfo!("shelf: added {n}");
+        self.sync_landrop_files();
         self.refresh_shelf();
         self.store_changed();
         self.island.gulp();
@@ -220,6 +234,7 @@ impl App {
             pinfo!("shelf: moved away {moved}");
         }
         if fixed || moved > 0 {
+            self.sync_landrop_files();
             self.store_changed();
         }
         self.request_frame();
@@ -346,18 +361,17 @@ impl App {
         self.hits.iter().rev().find(|h| h.rect.contains(p)).copied()
     }
 
-    /// Kiểm tra `p` có nằm trên phần bắt chuột của cửa sổ không: toàn bộ canvas
-    /// khi mở (vùng đệm thoải mái), chỉ phần thân notch khi đóng.
+    /// Kiểm tra `p` có nằm trên phần bắt chuột hiện tại của notch không.
     pub(super) fn hovering_inside(&self, p: Point) -> bool {
-        if self.expanded {
-            return self.island.canvas_rect_at(self.cx).contains(p);
-        }
-        self.island.body_rect_at(self.cx).contains(p)
+        self.hit_mask().contains(p)
     }
 
     /// Vùng mà cửa sổ hiện đang bắt chuột.
     pub(super) fn hit_mask(&self) -> HitMask {
-        hit_mask_for(&self.island, self.cx, self.expanded)
+        let dock = (self.expanded && !self.planner_open)
+            .then_some(self.st.ui.header.dock_hit)
+            .flatten();
+        hit_mask_for(&self.island, self.cx, dock)
     }
 
     /// Kiểm tra `p` (nơi cửa sổ vừa bắt chuột) đã nằm ngoài notch chưa. Renderer
@@ -368,14 +382,7 @@ impl App {
         if self.input.down || !self.gfx.needs_hit_mask() || self.island.settled() {
             return false;
         }
-        let r = if self.expanded {
-            self.island.canvas_rect_at(self.cx)
-        } else {
-            self.island
-                .hover_rect_at(self.cx)
-                .inset(-shoulder_for(self.island.current().r) - 2.0, 0.0)
-        };
-        !Rect::new(r.x, r.y, r.w, r.h + 2.0).contains(p)
+        !self.hit_mask().contains(p)
     }
 
     pub(super) fn target_mode(&self) -> Mode {

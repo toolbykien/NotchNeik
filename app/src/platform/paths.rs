@@ -54,6 +54,11 @@ pub fn lyrics_cache_dir() -> PathBuf {
     cache_dir().join("lyrics")
 }
 
+/// Nơi lưu tạm các tệp nhận từ điện thoại qua tính năng LAN Drop.
+pub fn landrop_dir() -> PathBuf {
+    cache_dir().join("landrop")
+}
+
 /// Di chuyển `old` sang `new` nếu thư mục cũ tồn tại và thư mục mới chưa có; cho biết đã di chuyển chưa.
 fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<bool> {
     if new.exists() || !old.is_dir() {

@@ -28,8 +28,8 @@ pub enum MediaKind {
     Video,
 }
 
-/// Ngưỡng tỷ lệ (rộng / cao) để xem ảnh thu nhỏ là của video.
-pub const VIDEO_ART_RATIO: f32 = 1.5;
+/// Ngưỡng tỷ lệ (rộng / cao) để xem ảnh thu nhỏ là của video (chấp nhận cả 4:3 và 16:9).
+pub const VIDEO_ART_RATIO: f32 = 1.25;
 
 /// Ảnh kích thước `w`×`h` có nằm ngang như ảnh video hay không.
 pub fn is_wide_art(w: u32, h: u32) -> bool {
@@ -325,7 +325,8 @@ mod tests {
         assert_eq!(media_kind(false, Some((1280, 720))), MediaKind::Video);
         assert_eq!(media_kind(false, Some((150, 83))), MediaKind::Video, "ảnh YouTube trên Edge");
         assert_eq!(media_kind(false, Some((110, 62))), MediaKind::Video, "cả khi đã thu nhỏ");
-        assert_eq!(media_kind(false, Some((640, 480))), MediaKind::Music, "4:3 chưa đạt 1,5");
+        assert_eq!(media_kind(false, Some((640, 480))), MediaKind::Video, "4:3 YouTube");
+        assert_eq!(media_kind(false, Some((480, 360))), MediaKind::Video, "4:3 thumbnail");
         assert_eq!(media_kind(false, Some((300, 300))), MediaKind::Music);
         assert_eq!(media_kind(false, Some((720, 1280))), MediaKind::Music, "ảnh dọc");
         assert_eq!(media_kind(false, Some((100, 0))), MediaKind::Music);

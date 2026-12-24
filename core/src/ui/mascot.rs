@@ -53,6 +53,8 @@ pub const GLANCE_S: f64 = 1.2;
 pub const GLANCE_RAMP_S: f64 = 0.12;
 /// Lời chào khi người dùng quay lại.
 pub const GREET_S: f64 = 0.9;
+/// Thời lượng phản ứng vui vẻ khi người dùng vuốt/bấm vào linh vật.
+pub const PET_S: f64 = 1.15;
 /// Thời gian mắt khép lại khi đi vào giấc ngủ.
 pub const DOZE_S: f64 = 0.4;
 
@@ -358,6 +360,7 @@ pub struct Mascot {
     seed: u32,
     sleep_after: f64,
     greet_at: Option<f64>,
+    pet_at: Option<f64>,
 }
 
 impl Mascot {
@@ -367,6 +370,7 @@ impl Mascot {
             seed,
             sleep_after,
             greet_at: None,
+            pet_at: None,
         }
     }
 
@@ -460,6 +464,21 @@ impl Mascot {
                 ..Default::default()
             };
         }
+        if let Some(p) = self.pet_at {
+            let elapsed = now - p;
+            if (0.0..PET_S).contains(&elapsed) {
+                let phase = (elapsed / PET_S) as f32;
+                return Pose {
+                    open: 1.0,
+                    smile: 1.0,
+                    bounce: (phase * std::f32::consts::TAU).sin().abs(),
+                    tilt: 0.45 * (phase * 2.0 * std::f32::consts::TAU).sin(),
+                    cheeks: 1.0,
+                    asleep: 0.0,
+                    ..Default::default()
+                };
+            }
+        }
         let asleep = smoothstep(((now - self.sleep_at()) / DOZE_S) as f32);
         let mut open = 1.0;
         let mut blink_look = 0.0;
@@ -515,6 +534,9 @@ impl Mascot {
             return vec![g, g + GREET_S];
         }
         let mut v = Vec::new();
+        if let Some(p) = self.pet_at {
+            v.extend([p, p + PET_S]);
+        }
         for (b, glance) in self.blinks() {
             v.extend([b, b + BLINK_S]);
             if glance.is_some() {
@@ -541,6 +563,9 @@ impl Mascot {
         if self.greet_at.is_some() {
             return false;
         }
+        if self.pet_at.is_some_and(|p| (p..p + PET_S).contains(&now)) {
+            return true;
+        }
         let dozing = (self.sleep_at()..self.sleep_at() + DOZE_S).contains(&now);
         dozing
             || self.blinks().take_while(|(b, _)| *b <= now).any(|(b, glance)| {
@@ -558,6 +583,12 @@ impl Mascot {
     /// Người dùng đã quay lại: chào.
     pub fn greet(&mut self, now: f64) {
         self.greet_at = Some(now);
+    }
+
+    /// Người dùng vuốt ve / nhấp vào linh vật: nhảy vui vẻ và đánh thức nếu đang ngủ.
+    pub fn pet(&mut self, now: f64) {
+        self.pet_at = Some(now);
+        self.keep_awake(now, ALWAYS_SLEEP_AFTER_S);
     }
 
     /// Lời chào đã kết thúc.
@@ -690,5 +721,17 @@ mod tests {
     fn rest_wait_counts_down() {
         assert_eq!(rest_wait(30.0, 90.0), 60.0);
         assert_eq!(rest_wait(120.0, 90.0), 0.0);
+    }
+
+    #[test]
+    fn pet_triggers_happy_pose_and_finishes() {
+        let mut m = Mascot::new(0.0, 11, SLEEP_AFTER_S);
+        m.pet(70.0);
+        let mid = m.pose(70.0 + PET_S * 0.25);
+        assert_eq!((mid.smile, mid.open, mid.asleep), (1.0, 1.0, 0.0));
+        assert!((mid.cheeks - 1.0).abs() < 1e-6);
+        assert!(mid.bounce > 0.5);
+        assert!(m.animating(70.0 + 0.2));
+        assert!(!m.animating(70.0 + PET_S + 0.01));
     }
 }

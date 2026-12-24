@@ -16,6 +16,8 @@ use notchneik_core::shelf_layout::{card_rect, close_rect, max_scroll, scroll_by,
 const ONE_ITEM: Text = Text::new("1 elemento", "1 item", "1 mục");
 const ITEMS: Text = Text::new("elementos", "items", "mục");
 const SELECT: Text = Text::new("Elegir", "Select", "Chọn");
+const SELECT_ALL: Text = Text::new("Todo", "Select all", "Chọn tất cả");
+const DESELECT_ALL: Text = Text::new("Ninguno", "Deselect", "Bỏ chọn");
 const CLEAR: Text = Text::new("Quitar todo", "Remove all", "Bỏ tất cả");
 const SURE: Text = Text::new("¿Seguro?", "Sure?", "Chắc chắn?");
 const SELECTED: Text = Text::new("elegidos", "selected", "đã chọn");
@@ -29,6 +31,14 @@ const EMPTY: Text = Text::new(
     "Drop files or folders here",
     "Thả tệp hoặc thư mục vào đây",
 );
+const LAN_HINT: Text = Text::new(
+    "Escanea desde el móvil (mismo Wi-Fi)",
+    "Scan on phone (same Wi-Fi)",
+    "Quét bằng điện thoại (cùng Wi-Fi)",
+);
+const LAN_COPIED: Text = Text::new("Copiado", "Copied", "Đã sao chép");
+const LAN_STOP: Text = Text::new("Detener", "Stop", "Dừng");
+const LAN_RECEIVED: Text = Text::new("recibidos", "received", "đã nhận");
 
 /// Khoảng cách cần di chuyển con trỏ khi đang nhấn giữ thẻ để bắt đầu
 /// kéo nó ra (giống kéo một công việc trong trình lập kế hoạch, D74).
@@ -131,6 +141,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         return;
     }
 
+    // Chế độ LAN Drop bằng mã QR ngay trong Shelf.
+    if let Some(ld) = st.landrop.as_ref().cloned() {
+        draw_landrop_panel(ui, at(TOP_ROW), at(STRIP), &ld, now, &mut cmds);
+        st.cmds.extend(cmds);
+        return;
+    }
+
     let n = order.len();
     let strip = at(STRIP);
     // Đang làm trống: các thẻ trước đó trồi lên và mờ dần (D86).
@@ -155,16 +172,32 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     if n == 0 {
         st.ui.shelf.scroll = 0.0;
         st.ui.shelf.selection.exit();
-        let content = Rect::new(strip.x, at(TOP_ROW).y, strip.w, strip.bottom() - at(TOP_ROW).y);
+        let row = at(TOP_ROW);
+        let qr_w = ui.pill_width("LAN QR", false, true);
+        let qr_r = Rect::new(row.right() - qr_w, row.center().y - PILL_H / 2.0, qr_w, PILL_H);
+        if ui
+            .pill(
+                wid("shelf.lan.empty"),
+                qr_r,
+                "LAN QR",
+                None,
+                PillStyle::UtilityAccent(palette::AURORA_CYAN),
+            )
+            .clicked
+        {
+            cmds.push(Command::Shelf(ShelfCmd::ToggleLanDrop));
+        }
+        let content = Rect::new(strip.x, row.y, strip.w, strip.bottom() - row.y);
         let icon = Rect::new(
             content.center().x - EMPTY_ICON / 2.0,
-            content.center().y - EMPTY_ICON,
+            content.center().y - EMPTY_ICON + 4.0,
             EMPTY_ICON,
             EMPTY_ICON,
         );
         ui.c.icon(Icon::Tray, icon, palette::TEXT_FAINT);
         let text = Rect::new(content.x, icon.bottom() + 4.0, content.w, 16.0);
         ui.c.text(&EMPTY, text, &TextStyle::new(ROW_SIZE).color(palette::TEXT_DIM).center());
+        st.cmds.extend(cmds);
         return;
     }
 
@@ -284,7 +317,20 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             }
             st.ui.shelf.selection.exit();
         }
-        left = remove_r.x;
+        let all_selected = st.ui.shelf.selection.is_all_selected(&order);
+        let all_label = if all_selected { DESELECT_ALL } else { SELECT_ALL };
+        let all_r = pill_r(ui, remove_r.x - PILL_GAP, &all_label);
+        if ui
+            .pill(wid("shelf.select_all"), all_r, &all_label, None, PillStyle::Utility)
+            .clicked
+        {
+            if all_selected {
+                st.ui.shelf.selection.clear_selection();
+            } else {
+                st.ui.shelf.selection.select_all(&order);
+            }
+        }
+        left = all_r.x;
     } else {
         let armed = st.ui.shelf.clear_armed_until > 0.0;
         let clear_label = if armed { SURE } else { CLEAR };
@@ -308,7 +354,20 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         if ui.pill(wid("shelf.select"), select_r, &SELECT, None, PillStyle::Utility).clicked {
             st.ui.shelf.selection.on = true;
         }
-        left = select_r.x;
+        let qr_r = pill_r(ui, select_r.x - PILL_GAP, "LAN QR");
+        if ui
+            .pill(
+                wid("shelf.lan"),
+                qr_r,
+                "LAN QR",
+                None,
+                PillStyle::UtilityAccent(palette::AURORA_CYAN),
+            )
+            .clicked
+        {
+            cmds.push(Command::Shelf(ShelfCmd::ToggleLanDrop));
+        }
+        left = qr_r.x;
     }
     let label_r = Rect::new(row.x, row.y, (left - PILL_GAP - row.x).max(0.0), row.h);
     let (label, color) = match hovered {
@@ -325,6 +384,77 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     ui.c.text(&label, label_r, &TextStyle::new(ROW_SIZE).color(color));
 
     st.cmds.extend(cmds);
+}
+
+/// Hiển thị bảng LAN Drop với mã QR sắc nét trên nền trắng để điện thoại quét dễ dàng.
+fn draw_landrop_panel(ui: &mut Ui, row: Rect, strip: Rect, ld: &crate::state::LanDropUi, now: f64, cmds: &mut Vec<Command>) {
+    let stop_label = LAN_STOP.to_string();
+    let stop_w = ui.pill_width(&stop_label, false, true);
+    let stop_r = Rect::new(row.right() - stop_w, row.center().y - PILL_H / 2.0, stop_w, PILL_H);
+    if ui
+        .pill(
+            wid("shelf.lan.stop"),
+            stop_r,
+            &stop_label,
+            None,
+            PillStyle::UtilityAccent(palette::RED),
+        )
+        .clicked
+    {
+        cmds.push(Command::Shelf(ShelfCmd::ToggleLanDrop));
+    }
+    let title_r = Rect::new(row.x, row.y, (stop_r.x - PILL_GAP - row.x).max(0.0), row.h);
+    ui.c.text("LAN Drop", title_r, &TextStyle::new(ROW_SIZE).color(palette::AURORA_CYAN));
+
+    // Khung mã QR nền trắng + vùng đệm trắng 2 mô-đun xung quanh.
+    let qr_card = Rect::new(strip.x + 2.0, strip.y - 1.0, 68.0, 68.0);
+    ui.c.fill_rrect(qr_card, 6.0, Color::hex(0xFFFFFF));
+    let n = ld.qr.size();
+    let quiet = 2usize;
+    let total = (n + quiet * 2) as f32;
+    let cell = (qr_card.w - 4.0) / total;
+    let ox = qr_card.x + 2.0 + quiet as f32 * cell;
+    let oy = qr_card.y + 2.0 + quiet as f32 * cell;
+    let black = Color::hex(0x000000);
+    for y in 0..n {
+        for x in 0..n {
+            if ld.qr.get(x, y) {
+                ui.c.fill_rect(
+                    Rect::new(ox + x as f32 * cell, oy + y as f32 * cell, cell + 0.25, cell + 0.25),
+                    black,
+                );
+            }
+        }
+    }
+
+    let info_x = qr_card.right() + 14.0;
+    let info_w = (strip.right() - info_x).max(0.0);
+    let hint_r = Rect::new(info_x, qr_card.y + 4.0, info_w, 16.0);
+    ui.c.text(&LAN_HINT, hint_r, &TextStyle::new(10.5).color(palette::TEXT));
+
+    let url_r = Rect::new(info_x, hint_r.bottom() + 4.0, info_w, 22.0);
+    let url_resp = ui.interact(wid("shelf.lan.url"), url_r, CursorKind::Hand);
+    let url_bg = if url_resp.hovered { Color::white(0.14) } else { Color::white(0.08) };
+    ui.c.fill_rrect(url_r, 6.0, url_bg);
+    ui.c.stroke_rrect(url_r.inset(0.5, 0.5), 5.5, palette::AURORA_CYAN.with_alpha(0.35), 1.0);
+    let url_text = if now < ld.copied_until {
+        LAN_COPIED.to_string()
+    } else {
+        ld.url.clone()
+    };
+    ui.c.text(&url_text, url_r.inset(8.0, 0.0), &TextStyle::new(10.5).color(palette::AURORA_CYAN));
+    if url_resp.clicked {
+        cmds.push(Command::Shelf(ShelfCmd::CopyLanUrl));
+    }
+
+    if ld.received > 0 {
+        let rx_r = Rect::new(info_x, url_r.bottom() + 4.0, info_w, 14.0);
+        ui.c.text(
+            &format!("{} {}", ld.received, LAN_RECEIVED),
+            rx_r,
+            &TextStyle::new(9.5).color(palette::TEXT_DIM),
+        );
+    }
 }
 
 /// Vùng thả: màu tím nếu chứa vừa, màu cam nếu không.

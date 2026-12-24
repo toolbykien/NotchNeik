@@ -96,8 +96,26 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         }
     }
 
-    // --- văn bản
-    ui.c.text(&m.title, l.title, &TextStyle::headline().color(palette::TEXT));
+    // --- văn bản + thanh nhịp điệu nhỏ khi đang phát
+    let playing = m.is_playing();
+    let title_r = if playing {
+        let eq_color = m.art_color.unwrap_or(palette::AURORA_CYAN);
+        let bars = notchneik_core::equalizer::heights(now, true, 5);
+        let eq_w = 18.0;
+        let eq_h = 11.0;
+        let eq_x = l.title.right() - eq_w;
+        let eq_bottom = l.title.y + 14.0;
+        for (i, h) in bars.into_iter().enumerate() {
+            let bh = (h * eq_h).max(2.0);
+            let bx = eq_x + i as f32 * 3.8;
+            ui.c.fill_rrect(Rect::new(bx, eq_bottom - bh, 2.2, bh), 1.1, eq_color);
+        }
+        ui.request_live_fps(16.0);
+        Rect::new(l.title.x, l.title.y, (l.title.w - eq_w - 6.0).max(0.0), l.title.h)
+    } else {
+        l.title
+    };
+    ui.c.text(&m.title, title_r, &TextStyle::headline().color(palette::TEXT));
     let artist_line = if video {
         // Không có tiêu đề, tên ứng dụng đã nằm ở dòng đầu tiên.
         video_line(&m.artist, if m.untitled { "" } else { &m.app_name })

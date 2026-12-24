@@ -94,6 +94,25 @@ fn keep_big_surface_until_the_outline_settles() {
 }
 
 #[test]
+fn empty_space_click_handles_close_pin_and_unpin() {
+    assert_eq!(
+        empty_space_click(true, false, false, false, false, false),
+        EmptyClickAction::ArmClose
+    );
+    assert_eq!(empty_space_click(true, false, false, false, false, true), EmptyClickAction::Pin);
+    assert_eq!(
+        empty_space_click(true, false, false, false, true, true),
+        EmptyClickAction::CloseAndUnpin
+    );
+    assert_eq!(empty_space_click(true, false, false, false, true, false), EmptyClickAction::None);
+    // Không tác động khi đóng, đang mở planner, đang gõ chữ, hoặc bấm trúng widget.
+    assert_eq!(empty_space_click(false, false, false, false, false, false), EmptyClickAction::None);
+    assert_eq!(empty_space_click(true, true, false, false, false, false), EmptyClickAction::None);
+    assert_eq!(empty_space_click(true, false, true, false, false, false), EmptyClickAction::None);
+    assert_eq!(empty_space_click(true, false, false, true, false, false), EmptyClickAction::None);
+}
+
+#[test]
 fn peek_shows_while_closed() {
     let peek = PeekKind::Water;
     assert_eq!(
@@ -507,22 +526,29 @@ fn closed_mask_is_the_notch_and_open_mask_the_canvas() {
     i.snap(Geom::new(150.0, 30.0, 14.0));
     let body = i.body_rect_at(CX);
     assert_eq!(
-        hit_mask_for(&i, CX, false),
+        hit_mask_for(&i, CX, None),
         HitMask {
             rect: None,
             notch: Some((body, 14.0, 10.0))
         }
     );
+    let dock = Rect::new(CX - 90.0, body.bottom() - 10.0, 180.0, 44.0);
+    let open_with_dock = hit_mask_for(&i, CX, Some(dock));
     assert_eq!(
-        hit_mask_for(&i, CX, true),
+        open_with_dock,
         HitMask {
-            rect: Some(i.canvas_rect_at(CX)),
-            notch: None
+            rect: Some(dock),
+            notch: Some((body, 14.0, 10.0))
         }
     );
-    let m = hit_mask_for(&i, CX, false);
+    let m = hit_mask_for(&i, CX, None);
     assert!(m.contains(Point::new(CX, 15.0)) && !m.contains(Point::new(CX, 31.0)));
     assert!(!m.contains(Point::new(CX - 75.0 - 11.0, 0.5)), "past the shoulder");
+    assert!(open_with_dock.contains(Point::new(CX, body.bottom() + 12.0)), "dock bridge");
+    assert!(
+        !open_with_dock.contains(Point::new(CX - 75.0 - 11.0, 15.0)),
+        "side margin passes clicks through"
+    );
 }
 
 #[test]

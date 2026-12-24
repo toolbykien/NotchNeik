@@ -129,6 +129,8 @@ pub struct HeaderUi {
     /// 0 = dock ẩn, 1 = dock nổi hiển thị bên dưới notch.
     reveal: Spring,
     last_t: f64,
+    /// Vùng bắt chuột cho thanh dock tách rời (chỉ có khi đang hiện).
+    pub dock_hit: Option<Rect>,
 }
 
 impl Default for HeaderUi {
@@ -137,6 +139,7 @@ impl Default for HeaderUi {
             tab_w: [Spring::smooth(TAB_ICON_W); PageKind::ALL.len()],
             reveal: Spring::smooth(0.0),
             last_t: 0.0,
+            dock_hit: None,
         }
     }
 }
@@ -319,6 +322,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     h.reveal.set_target(if want_open { 1.0 } else { 0.0 });
     h.reveal.step(dt);
     let k = h.reveal.value.clamp(0.0, 1.0);
+    h.dock_hit = (k > 0.005).then(|| dock_hover_zone(body, base_layout.dock, base_layout.pin));
     if !h.reveal.is_settled_eps(0.002) || h.tab_w.iter().any(|s| !s.is_settled()) {
         ui.request_anim();
     }

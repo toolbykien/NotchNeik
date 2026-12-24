@@ -102,6 +102,8 @@ pub enum AppEvent {
         path: String,
         image: Option<Image>,
     },
+    /// Đã nhận tệp mới từ điện thoại qua LAN Drop; thêm vào Shelf.
+    LanDropReceived(String),
     /// Một kết quả đọc mức pin của thiết bị, mới hoặc đã thay đổi (đặc tả
     /// thiết bị, mục 5.1).
     Device(notchneik_core::devices::DeviceReading),

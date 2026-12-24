@@ -2,6 +2,7 @@
 
 pub mod cliphist;
 pub mod datetime;
+pub mod notes;
 pub mod pomodoro;
 pub mod recur;
 pub mod shelf;

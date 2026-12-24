@@ -561,6 +561,7 @@ impl App {
             match c {
                 Command::SaveSettings => self.save_settings(),
                 Command::Clip(c) => self.clip_cmd(c),
+                Command::Note(c) => self.note_cmd(c),
                 Command::SaveStore => self.store_changed(),
                 Command::SetAutostart(on) => {
                     // Đổi thủ công cũng được tính là đã trả lời (D148).
@@ -675,6 +676,7 @@ impl App {
                 Command::ToggleLyricsMode => {
                     self.st.settings.lyrics_mode = !self.st.settings.lyrics_mode;
                     self.save_settings();
+                    self.refresh_settings_window();
                     // Chỉ tải lời bài hát khi có thể hiển thị được (O3).
                     if self.st.settings.lyrics_mode {
                         self.request_lyrics();

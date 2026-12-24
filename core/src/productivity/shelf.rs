@@ -317,6 +317,24 @@ impl Selection {
         &self.ids
     }
 
+    /// Chọn toàn bộ các mục trong `order` và giữ chế độ chọn bật.
+    pub fn select_all(&mut self, order: &[u64]) {
+        self.on = true;
+        self.ids = order.to_vec();
+        self.anchor = order.last().copied();
+    }
+
+    /// Bỏ chọn toàn bộ nhưng vẫn giữ chế độ chọn bật.
+    pub fn clear_selection(&mut self) {
+        self.ids.clear();
+        self.anchor = None;
+    }
+
+    /// Kiểm tra mọi mục trong `order` đã được chọn hết hay chưa.
+    pub fn is_all_selected(&self, order: &[u64]) -> bool {
+        !order.is_empty() && order.iter().all(|id| self.ids.contains(id))
+    }
+
     /// Bỏ các id không còn trong Shelf.
     pub fn retain(&mut self, alive: &[u64]) {
         self.ids.retain(|i| alive.contains(i));
@@ -563,5 +581,21 @@ mod tests {
         assert_eq!(drop_label(DropVerdict::Room(1)).as_deref(), Some("Only 1 more fits"));
         assert_eq!(drop_label(DropVerdict::Full).as_deref(), Some("The shelf is full"));
         assert_eq!(fmt_size(3_355_443), "3.2 MB");
+    }
+
+    #[test]
+    fn selection_select_all_and_clear() {
+        let mut sel = Selection::default();
+        let order = [10u64, 20, 30];
+        assert!(!sel.is_all_selected(&order));
+        assert!(!sel.is_all_selected(&[]));
+        sel.select_all(&order);
+        assert!(sel.on);
+        assert!(sel.is_all_selected(&order));
+        assert_eq!(sel.ids(), &[10, 20, 30]);
+        sel.clear_selection();
+        assert!(sel.on);
+        assert!(sel.ids().is_empty());
+        assert!(!sel.is_all_selected(&order));
     }
 }

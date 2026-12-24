@@ -95,10 +95,11 @@ pub fn open(path: &str) {
     }
 }
 
-/// Mở một liên kết `https://` bằng trình duyệt mặc định, không chờ.
+/// Mở một liên kết `https://` hoặc `http://` bằng trình duyệt mặc định, không chờ.
 pub fn open_url(url: &str) {
-    if !url.starts_with("https://") || url.len() > 2048 || url.chars().any(char::is_control) {
-        crate::pwarn!("shell: open_url refused (invalid https URL)");
+    let valid_scheme = url.starts_with("https://") || url.starts_with("http://");
+    if !valid_scheme || url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        crate::pwarn!("shell: open_url refused (invalid URL)");
         return;
     }
     if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
