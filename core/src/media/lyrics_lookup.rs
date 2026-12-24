@@ -52,7 +52,7 @@ pub fn worth_lookup(title: &str, artist: &str, duration_s: Option<f64>) -> bool 
     if title.is_empty() || duration_s.is_some_and(|d| d > 0.0 && d < MIN_SONG_S) {
         return false;
     }
-    !artist.trim().is_empty() || title.contains(" - ") || title.contains(" – ")
+    !artist.trim().is_empty() || title.contains(" - ") || title.contains(" – ") || title.contains(" — ") || title.contains('|')
 }
 
 #[cfg(test)]
@@ -102,11 +102,11 @@ mod tests {
         );
         // Trình duyệt có tiêu đề video "Nghệ sĩ - Bài hát" sẽ thử cả hai cách đọc.
         let browser = lookup_plan(&q("Band - Song (Official Video)", "Channel", ""), true);
-        assert_eq!(
-            browser.iter().filter(|s| matches!(s, Step::Guess(_))).count(),
-            title_guesses(&q("Band - Song (Official Video)", "Channel", "")).len()
-        );
-        assert!(browser.ends_with(&[Step::Guess(0), Step::Guess(1)]) || browser.ends_with(&[Step::Guess(0)]));
+        let guess_count = title_guesses(&q("Band - Song (Official Video)", "Channel", "")).len();
+        assert!(guess_count >= 2);
+        let expected_guesses: Vec<Step> = (0..guess_count).map(Step::Guess).collect();
+        assert_eq!(browser.iter().filter(|s| matches!(s, Step::Guess(_))).count(), guess_count);
+        assert!(browser.ends_with(&expected_guesses));
         // Không có dấu gạch nối trong tiêu đề thì không có cách đoán thay thế, kể cả trên trình duyệt.
         assert_eq!(
             lookup_plan(&q("Song", "Channel", ""), true),

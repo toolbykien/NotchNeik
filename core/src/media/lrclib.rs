@@ -259,11 +259,11 @@ pub fn normalize_query(q: &TrackQuery) -> TrackQuery {
         }
     }
 
-    // "Artist - Title" or "Title – Artist" in the title (YouTube/browser sessions).
-    if let Some((left, right)) = split_title(&title) {
+    // "Artist - Title", "Title – Artist", or "Artist | Title" (YouTube/browser sessions).
+    if let Some((left, right, from_pipe)) = split_title(&title) {
         if artist.is_empty() || names_artist(left, &artist) {
             (artist, title) = (strip_decorations(left), right.to_string());
-        } else if is_artist(right, &artist) {
+        } else if is_artist(right, &artist) || (from_pipe && names_artist(right, &artist) && !fold(right).contains("remix")) {
             (artist, title) = (strip_decorations(right), left.to_string());
         }
     }
@@ -343,26 +343,52 @@ pub fn shares_artist(a: &str, b: &str) -> bool {
 /// finds nothing. Only for browser sessions: player titles like
 /// "Song - Live" have no artist in them.
 pub fn title_guesses(q: &TrackQuery) -> Vec<TrackQuery> {
-    let Some((left, right)) = split_title(&q.title) else {
+    let Some((left, right, _)) = split_title(&q.title) else {
         return Vec::new();
     };
-    [(left, right), (right, left)]
-        .into_iter()
-        .filter_map(|(artist, song)| {
-            let artist = strip_decorations(artist);
-            let title = clean_title(song);
-            (!artist.is_empty() && !title.is_empty()).then(|| TrackQuery {
-                title,
-                artist,
-                album: String::new(),
-                duration_s: q.duration_s,
-            })
-        })
-        .collect()
+    let mut pairs = vec![(left, right), (right, left)];
+    if !q.artist.trim().is_empty() {
+        pairs.push((q.artist.as_str(), left));
+        pairs.push((q.artist.as_str(), right));
+    }
+    let mut out: Vec<TrackQuery> = Vec::with_capacity(pairs.len());
+    for (artist, song) in pairs {
+        let artist = strip_decorations(artist);
+        let title = clean_title(song);
+        if artist.is_empty() || title.is_empty() {
+            continue;
+        }
+        if out.iter().any(|g| g.artist == artist && g.title == title) {
+            continue;
+        }
+        out.push(TrackQuery {
+            title,
+            artist,
+            album: String::new(),
+            duration_s: q.duration_s,
+        });
+    }
+    out
 }
 
-/// The title split at its first artist/song separator.
-fn split_title(title: &str) -> Option<(&str, &str)> {
+/// The title split into artist/song sides. Returns `(left, right, from_pipe)`.
+fn split_title(title: &str) -> Option<(&str, &str, bool)> {
+    if title.contains('|') {
+        let segs: Vec<&str> = title
+            .split('|')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !is_pipe_noise(s))
+            .collect();
+        return match segs.as_slice() {
+            [a, b, ..] => Some((a, b, true)),
+            [only] => split_by_separator(only).map(|(l, r)| (l, r, false)),
+            [] => None,
+        };
+    }
+    split_by_separator(title).map(|(l, r)| (l, r, false))
+}
+
+fn split_by_separator(title: &str) -> Option<(&str, &str)> {
     SEPARATORS
         .iter()
         .filter_map(|sep| title.find(sep).map(|i| (i, sep.len())))
@@ -505,6 +531,23 @@ fn is_noise(inner: &str) -> bool {
     f.contains("remaster") || f == "m v" || f.split(' ').any(|w| NOISE_WORDS.contains(&w)) || NOISE_PARTS.iter().any(|p| lower.contains(p))
 }
 
+fn is_pipe_noise(seg: &str) -> bool {
+    if is_noise(seg) {
+        return true;
+    }
+    let f = fold(seg);
+    let words: Vec<&str> = f.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.len() >= 2 {
+        if matches!(words[0], "album" | "ep" | "track" | "prod" | "ost" | "mv" | "teaser" | "trailer") {
+            return true;
+        }
+        if matches!(*words.last().unwrap(), "ost" | "mv") {
+            return true;
+        }
+    }
+    f.contains("nhạc phim") || f.contains("nhac phim")
+}
+
 fn strip_decorations(s: &str) -> String {
     let mut out = s.trim().to_string();
     // Bracketed noise anywhere: (Official Video), [Lyrics], (4K Remaster), …
@@ -525,10 +568,12 @@ fn strip_decorations(s: &str) -> String {
         }
         break;
     }
-    // "Song | Official Video".
-    if let Some(i) = out.rfind(" | ") {
-        if is_noise(&out[i + 3..]) {
+    // "Song | Album ... | Official Video".
+    while let Some(i) = out.rfind('|') {
+        if is_pipe_noise(&out[i + 1..]) && !out[..i].trim().is_empty() {
             out = out[..i].trim().to_string();
+        } else {
+            break;
         }
     }
     // Unbracketed tags at the end; never down to nothing.
@@ -801,7 +846,12 @@ mod tests {
         let g = title_guesses(&n);
         assert_eq!(
             g.iter().map(read).collect::<Vec<_>>(),
-            [pair("The Lanterns", "Paper Boats"), pair("Paper Boats", "The Lanterns")]
+            [
+                pair("The Lanterns", "Paper Boats"),
+                pair("Paper Boats", "The Lanterns"),
+                pair("Lyric Channel", "The Lanterns"),
+                pair("Lyric Channel", "Paper Boats"),
+            ]
         );
         assert!(g.iter().all(|g| g.duration_s == 180 && g.album.is_empty()));
         // A record label's upload with the song first: the second reading finds it.
@@ -810,6 +860,62 @@ mod tests {
         // Nothing to read as "A - B".
         assert!(title_guesses(&q("Paper Boats", "The Lanterns", "", 0)).is_empty());
         assert!(title_guesses(&q(" - Paper Boats", "", "", 0)).is_empty());
+    }
+
+    #[test]
+    fn normalizes_pipe_separated_titles() {
+        let n = |title: &str, channel: &str| {
+            let n = normalize_query(&q(title, channel, "", 0));
+            (n.artist, n.title)
+        };
+        let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
+
+        assert_eq!(
+            n("JACK - J97 | NGƯỜI DƯNG | Album TAM THÁI TỬ - Track No.2", "J97"),
+            pair("JACK - J97", "NGƯỜI DƯNG")
+        );
+        assert_eq!(
+            n("NGƯỜI DƯNG | JACK - J97 | Album TAM THÁI TỬ", "J97"),
+            pair("JACK - J97", "NGƯỜI DƯNG")
+        );
+        assert_eq!(
+            n(
+                "SƠN TÙNG M-TP | HÃY TRAO CHO ANH ft. Snoop Dogg | Official MV",
+                "Sơn Tùng M-TP Official"
+            ),
+            pair("SƠN TÙNG M-TP", "HÃY TRAO CHO ANH")
+        );
+        let third_party = normalize_query(&q("JACK - J97 | LƯU NIÊN | Official MV", "DZT", "", 200));
+        assert_eq!(third_party.artist, "DZT");
+        assert_eq!(third_party.title, "JACK - J97 | LƯU NIÊN");
+        assert_eq!(
+            title_guesses(&third_party)
+                .iter()
+                .map(|g| (g.artist.clone(), g.title.clone()))
+                .collect::<Vec<_>>(),
+            [
+                pair("JACK - J97", "LƯU NIÊN"),
+                pair("LƯU NIÊN", "JACK - J97"),
+                pair("DZT", "JACK - J97"),
+                pair("DZT", "LƯU NIÊN"),
+            ]
+        );
+        assert_eq!(
+            n("Paper Boats | Album Demo | Official Video", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats")
+        );
+
+        let osad = normalize_query(&q(
+            "Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà | Official M/V",
+            "OSAD Official",
+            "",
+            179,
+        ));
+        assert_eq!(osad.artist, "OSAD");
+        assert_eq!(osad.title, "Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà");
+        assert!(title_guesses(&osad)
+            .iter()
+            .any(|g| g.artist == "OSAD" && g.title == "Như Một Người Rưng"));
     }
 
     #[test]

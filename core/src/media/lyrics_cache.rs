@@ -33,9 +33,10 @@ impl CacheEntry {
     pub const VERSION: u32 = 1;
     /// Raised whenever the lookup learns to find songs it used to miss
     /// (2: subtitle tags and "Song - Artist" video titles; 3: artists
-    /// joined with "y" and the search by title alone, D119), so misses
-    /// from an older lookup are asked again instead of kept for 3 days.
-    pub const LOOKUP: u32 = 3;
+    /// joined with "y" and the search by title alone, D119; 4: pipe
+    /// separators and keeping the channel name in `title_guesses`), so
+    /// misses from an older lookup are asked again instead of kept for 3 days.
+    pub const LOOKUP: u32 = 4;
 
     pub fn new(record: Option<LrclibRecord>, now: i64) -> Self {
         Self {
