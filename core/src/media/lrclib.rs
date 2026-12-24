@@ -18,7 +18,7 @@ pub const MIN_LINES: usize = 4;
 /// Synced lyrics stay in sync only when the record is about as long as what
 /// plays; a music video with an intro or a radio edit would otherwise light
 /// up the wrong lines.
-pub const MAX_SYNC_DRIFT_S: f64 = 6.0;
+pub const MAX_SYNC_DRIFT_S: f64 = 20.0;
 
 /// Lowest [`match_score`] that counts as the same song.
 pub const MIN_SCORE: i32 = 40;
@@ -145,10 +145,15 @@ fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery) 
             if !(synced || r.has_full_plain() || r.instrumental) {
                 return None;
             }
-            Some((base + if synced { SYNCED_BONUS } else { 0 }, r))
+            let score = base + if synced { SYNCED_BONUS } else { 0 };
+            let neg_diff_ms = match (q.duration_s, r.duration) {
+                (p, Some(d)) if p > 0 && d.is_finite() && d > 0.0 => -((d - p as f64).abs() * 1000.0).round() as i64,
+                _ => i64::MIN,
+            };
+            Some(((score, neg_diff_ms), r))
         })
-        .max_by_key(|(s, _)| *s)
-        .filter(|(s, _)| *s >= MIN_SCORE)
+        .max_by_key(|(k, _)| *k)
+        .filter(|((s, _), _)| *s >= MIN_SCORE)
         .map(|(_, r)| r)
 }
 
@@ -834,12 +839,42 @@ mod tests {
     fn timing_fits_close_lengths_only() {
         assert!(timing_fits(Some(201.0), 205));
         assert!(timing_fits(Some(201.0), 195));
+        assert!(timing_fits(Some(201.0), 220));
+        assert!(timing_fits(Some(201.0), 181));
         assert!(!timing_fits(Some(201.0), 230));
-        assert!(!timing_fits(Some(201.0), 180));
+        assert!(!timing_fits(Some(201.0), 175));
         // Unknown on either side: nothing to compare.
         assert!(timing_fits(None, 230));
         assert!(timing_fits(Some(201.0), 0));
         assert!(timing_fits(Some(0.0), 230));
+    }
+
+    #[test]
+    fn best_match_breaks_ties_by_closest_duration() {
+        let lrc = "[00:01.00] one\n[00:02.00] two\n[00:03.00] three\n[00:04.00] four";
+        let q = TrackQuery {
+            title: "My Song".into(),
+            artist: "Artist".into(),
+            album: String::new(),
+            duration_s: 200,
+        };
+        let far = LrclibRecord {
+            id: 1,
+            track_name: "My Song".into(),
+            artist_name: "Artist".into(),
+            duration: Some(184.0), // 16s away
+            synced_lyrics: Some(lrc.into()),
+            ..Default::default()
+        };
+        let closer = LrclibRecord {
+            id: 2,
+            track_name: "My Song".into(),
+            artist_name: "Artist".into(),
+            duration: Some(190.0), // 10s away
+            synced_lyrics: Some(lrc.into()),
+            ..Default::default()
+        };
+        assert_eq!(best_match(&[far, closer], &q).map(|r| r.id), Some(2));
     }
 
     #[test]
