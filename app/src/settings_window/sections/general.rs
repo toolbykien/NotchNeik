@@ -238,7 +238,7 @@ pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
     }
 }
 
-pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel) {
+pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchneik_core::updater::UpdateStatus) {
     let c = ctl.c();
     let dark = c.card.luminance() < 0.5;
 
@@ -278,6 +278,87 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel) {
         &TextStyle::new(12.0).color(c.text2),
     );
 
+    // GitHub Updates Card
+    let upd_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    use crate::settings_window::SettingsAction;
+    use notchneik_core::updater::UpdateStatus;
+    let (sub, btn_label, action): (String, Option<&'static str>, Option<SettingsAction>) = match update {
+        UpdateStatus::Idle => (
+            notchneik_core::tf!(
+                "Versión actual: v{}",
+                "Current version: v{}",
+                "Phiên bản hiện tại: v{}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            Some(t!("Comprobar", "Check", "Kiểm tra")),
+            Some(SettingsAction::CheckUpdate),
+        ),
+        UpdateStatus::Checking => (
+            t!(
+                "Buscando nuevas versiones en GitHub…",
+                "Checking GitHub for updates…",
+                "Đang kiểm tra bản mới trên GitHub…"
+            )
+            .to_string(),
+            None,
+            None,
+        ),
+        UpdateStatus::UpToDate => (
+            t!(
+                "Ya tienes la última versión",
+                "You're up to date",
+                "Bạn đang dùng phiên bản mới nhất"
+            )
+            .to_string(),
+            Some(t!("Comprobar", "Check", "Kiểm tra")),
+            Some(SettingsAction::CheckUpdate),
+        ),
+        UpdateStatus::Available(info) => (
+            notchneik_core::tf!(
+                "Nueva versión disponible: v{}",
+                "New version available: v{}",
+                "Đã có phiên bản mới: v{}",
+                info.version
+            ),
+            Some(t!("Actualizar", "Update", "Cập nhật")),
+            Some(SettingsAction::InstallUpdate(info.clone())),
+        ),
+        UpdateStatus::Downloading { version } => (
+            notchneik_core::tf!("Descargando v{}…", "Downloading v{}…", "Đang tải xuống v{}…", version),
+            None,
+            None,
+        ),
+        UpdateStatus::ReadyToInstall { version } => (
+            notchneik_core::tf!(
+                "Instalando v{} y reiniciando…",
+                "Installing v{} and restarting…",
+                "Đang cài đặt v{} và khởi động lại…",
+                version
+            ),
+            None,
+            None,
+        ),
+        UpdateStatus::Error(msg) => (
+            notchneik_core::tf!("Error: {}", "Error: {}", "Lỗi: {}", msg),
+            Some(t!("Reintentar", "Retry", "Thử lại")),
+            Some(SettingsAction::CheckUpdate),
+        ),
+    };
+    let upd_slot = row(
+        ui,
+        upd_rows[0],
+        Some((Icon::Reset, c.selected)),
+        t!("Actualizaciones de GitHub", "GitHub updates", "Cập nhật từ GitHub"),
+        Some(&sub),
+        104.0,
+        c,
+    );
+    if let (Some(lbl), Some(act)) = (btn_label, action) {
+        if link_button(ui, ctl, wid("set.about.update"), upd_slot, lbl) {
+            ctl.action = Some(act);
+        }
+    }
+
     // Compact 2×2 Info & Actions Grid
     let draw_bento_tile = |ui: &mut Ui, r: Rect, icon: Icon, col: Color, title: &str, value: &str, has_btn: bool| {
         let b = Rect::new(r.x + 14.0, r.center().y - 14.0, 28.0, 28.0);
@@ -305,8 +386,17 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel) {
         palette::AURORA_CYAN,
         t!("Versión", "Version", "Phiên bản"),
         env!("CARGO_PKG_VERSION"),
-        false,
+        true,
     );
+    if link_button(
+        ui,
+        ctl,
+        wid("set.about.releases"),
+        Rect::new(tl.right() - 80.0, tl.y, 68.0, tl.h),
+        "GitHub",
+    ) {
+        crate::shell::open(notchneik_core::updater::RELEASES_URL);
+    }
     draw_bento_tile(
         ui,
         tr,

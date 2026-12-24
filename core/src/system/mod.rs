@@ -9,3 +9,4 @@ pub mod settings;
 pub mod shell_app;
 pub mod store;
 pub mod sysnews;
+pub mod updater;

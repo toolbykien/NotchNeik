@@ -135,6 +135,7 @@ pub fn draw(
     settings: &Settings,
     displays: &[Display],
     devices: &[notchneik_core::devices::Device],
+    update: &notchneik_core::updater::UpdateStatus,
 ) -> (Option<Settings>, f32) {
     let mut s = settings.clone();
     let mut p = Panel {
@@ -155,7 +156,7 @@ pub fn draw(
         Section::Pomodoro => productivity::pomodoro(ui, ctl, &mut p, &mut s),
         Section::Water => productivity::water(ui, ctl, &mut p, &mut s),
         Section::Todo => productivity::todo(ui, ctl, &mut p, &mut s),
-        Section::About => general::about(ui, ctl, &mut p),
+        Section::About => general::about(ui, ctl, &mut p, update),
     }
     let content_h = p.y - (area.y - scroll) - BENTO_GAP + 24.0;
     ((s != *settings).then_some(s), content_h)

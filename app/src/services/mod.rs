@@ -18,6 +18,7 @@ pub mod network;
 pub mod power;
 pub mod shelf_worker;
 pub mod sound;
+pub mod updater;
 
 use crate::commands::MediaCmd;
 use crate::events::EventSink;

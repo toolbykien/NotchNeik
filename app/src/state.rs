@@ -295,6 +295,8 @@ pub struct AppState {
     pub clips: notchneik_core::cliphist::ClipHistory,
     /// Giữ notch luôn mở kể cả khi chuột rời đi, cho tới khi bấm ghim lại.
     pub pinned: bool,
+    /// Trạng thái kiểm tra / tải bản cập nhật từ GitHub.
+    pub update: notchneik_core::updater::UpdateStatus,
 }
 
 impl AppState {
@@ -338,6 +340,7 @@ impl AppState {
             shelf_thumbs: std::collections::HashMap::new(),
             clips: Default::default(),
             pinned: false,
+            update: Default::default(),
         }
     }
 

@@ -85,6 +85,8 @@ pub enum AppEvent {
         track_key: String,
         result: LyricsResult,
     },
+    /// Trạng thái kiểm tra / tải bản cập nhật từ GitHub.
+    Update(notchneik_core::updater::UpdateStatus),
     /// Âm lượng chính (0..=1) và trạng thái tắt tiếng. `user` là false ở báo cáo
     /// đầu tiên của một thiết bị (khi khởi động hoặc khi đổi thiết bị mặc định):
     /// lần đó không hiện HUD (D92).

@@ -56,6 +56,7 @@ pub struct Ctl {
     size: (f32, f32),
     colors: Option<&'static SettingsColors>,
     pub preview: Option<notchneik_core::settings::Settings>,
+    pub action: Option<super::SettingsAction>,
 }
 
 impl Ctl {
@@ -69,6 +70,7 @@ impl Ctl {
         self.focus_rect = None;
         self.popup = None;
         self.preview = None;
+        self.action = None;
     }
 
     pub fn c(&self) -> &'static SettingsColors {

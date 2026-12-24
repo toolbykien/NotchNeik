@@ -699,6 +699,15 @@ impl App {
 
     pub(super) fn on_event(&mut self, ev: AppEvent) {
         match ev {
+            AppEvent::Update(status) => {
+                let restart = matches!(status, notchneik_core::updater::UpdateStatus::ReadyToInstall { .. });
+                self.st.update = status;
+                self.refresh_settings_window();
+                if restart {
+                    pinfo!("update: quitting to apply downloaded release");
+                    self.quit(0);
+                }
+            }
             AppEvent::Power(p) => {
                 self.st.power = p;
                 if let Some(charging) = self.charger.update(p.has_battery, p.ac_online) {

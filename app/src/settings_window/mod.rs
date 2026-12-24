@@ -166,6 +166,13 @@ pub fn windows_dark(simulate: bool) -> bool {
     ok.is_ok() && value == 0
 }
 
+/// Hành động một lần do cửa sổ Cài đặt yêu cầu ứng dụng thực thi.
+#[derive(Clone, Debug)]
+pub enum SettingsAction {
+    CheckUpdate,
+    InstallUpdate(notchneik_core::updater::ReleaseInfo),
+}
+
 pub struct SettingsWindow {
     pub hwnd: HWND,
     gfx: Gfx,
@@ -194,6 +201,10 @@ pub struct SettingsWindow {
     /// Đang dùng bàn phím: khi tiêu điểm ở danh sách mục, mục được
     /// chọn sẽ có viền sáng. Một cú nhấp chuột sẽ bỏ viền này.
     keyboard: bool,
+    /// Trạng thái cập nhật từ GitHub hiện tại.
+    update: notchneik_core::updater::UpdateStatus,
+    /// Hành động vừa được nhấn trong lần vẽ gần nhất.
+    action: Option<SettingsAction>,
 }
 
 impl SettingsWindow {
@@ -240,6 +251,8 @@ impl SettingsWindow {
             devices: Vec::new(),
             focus_moved: false,
             keyboard: false,
+            update: Default::default(),
+            action: None,
         };
         win.apply_title_bar();
         unsafe {
@@ -545,6 +558,14 @@ impl SettingsWindow {
         self.preview.take()
     }
 
+    pub fn set_update_status(&mut self, status: notchneik_core::updater::UpdateStatus) {
+        self.update = status;
+    }
+
+    pub fn take_action(&mut self) -> Option<SettingsAction> {
+        self.action.take()
+    }
+
     /// Vẽ cửa sổ (trong `WM_PAINT`) với các cài đặt hiện tại; trả về
     /// các cài đặt mới nếu người dùng có thay đổi gì.
     /// Danh sách thiết bị cho mục Thiết bị; gọi trước `paint`.
@@ -613,6 +634,7 @@ impl SettingsWindow {
                     settings,
                     &self.displays,
                     &self.devices,
+                    &self.update,
                 );
                 ui.c.unclip();
                 if content_h > view_h + 1.0 && view_h > 8.0 {
@@ -626,6 +648,7 @@ impl SettingsWindow {
                 self.ctl.finish(&mut ui);
                 // Thanh trượt hiệu ứng kính đang kéo: ứng dụng hiển thị ngay (D133).
                 self.preview = self.ctl.preview.take();
+                self.action = self.ctl.action.take();
                 // Nếu tiêu điểm bàn phím rơi ra ngoài vùng nhìn thấy, bảng sẽ cuộn lên hoặc xuống tới đó.
                 let before = self.scroll;
                 if std::mem::take(&mut self.focus_moved) {

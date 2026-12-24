@@ -151,6 +151,29 @@ impl Client {
         let _ = resp.Close();
         out
     }
+
+    /// GET `url` và trả về `(status, bytes)` cho các tệp nhị phân (ví dụ tệp zip cập nhật).
+    pub fn get_bytes(&self, url: &str, timeout: Duration, max_bytes: u64) -> Result<(u16, Vec<u8>), FetchError> {
+        let deadline = Instant::now() + timeout;
+        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+        let op = self.http.GetAsync(&uri).map_err(classify)?;
+        let resp = wait(&op, deadline)?;
+        let out = (|| {
+            let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;
+            let status = status.0.clamp(0, u16::MAX as i32) as u16;
+            let bytes = match resp.Content() {
+                Ok(content) => {
+                    let b = read_body_bytes(&content, deadline, max_bytes);
+                    let _ = content.Close();
+                    b?
+                }
+                Err(_) => Vec::new(),
+            };
+            Ok((status, bytes))
+        })();
+        let _ = resp.Close();
+        out
+    }
 }
 
 impl Drop for Client {
@@ -180,19 +203,23 @@ fn read_response(resp: &HttpResponseMessage, deadline: Instant) -> Result<Respon
 }
 
 fn read_body(content: &IHttpContent, deadline: Instant) -> Result<String, FetchError> {
+    let bytes = read_body_bytes(content, deadline, MAX_BODY_BYTES)?;
+    Ok(decode_body(&bytes))
+}
+
+fn read_body_bytes(content: &IHttpContent, deadline: Instant, max_bytes: u64) -> Result<Vec<u8>, FetchError> {
     if let Ok(len) = content.Headers().and_then(|h| h.ContentLength()).and_then(|r| r.Value()) {
-        if len > MAX_BODY_BYTES {
+        if len > max_bytes {
             return Err(FetchError::Other(format!("response too large ({len} bytes)")));
         }
     }
     let op = content.ReadAsBufferAsync().map_err(classify)?;
     let buf = wait(&op, deadline)?;
     let len = buf.Length().unwrap_or(0);
-    if u64::from(len) > MAX_BODY_BYTES {
+    if u64::from(len) > max_bytes {
         return Err(FetchError::Other(format!("response too large ({len} bytes)")));
     }
-    let bytes = buffer_bytes(&buf)?;
-    Ok(decode_body(&bytes))
+    buffer_bytes(&buf)
 }
 
 fn buffer_bytes(buf: &IBuffer) -> Result<Vec<u8>, FetchError> {

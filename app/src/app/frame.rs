@@ -925,12 +925,42 @@ impl App {
         if msg == WM_PAINT {
             let settings = shown_settings(&self.st.settings, self.st.autostart);
             win.set_devices(self.st.devices.all());
+            win.set_update_status(self.st.update.clone());
             let new = win.paint(&settings, clock::mono());
             // Thanh trượt kính đang được kéo: notch hiển thị thử mà chưa lưu; khi
             // thả ra, `apply_settings` sẽ áp dụng chính thức (D133).
             let preview = win.take_preview().and_then(|s| s.glass_prefs(s.style).copied());
+            let action = win.take_action();
             if let Some(new) = new {
                 self.apply_settings(new);
+            }
+            if let Some(action) = action {
+                use crate::settings_window::SettingsAction;
+                use notchneik_core::updater::UpdateStatus;
+                match action {
+                    SettingsAction::CheckUpdate => {
+                        if !matches!(
+                            self.st.update,
+                            UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToInstall { .. }
+                        ) {
+                            self.st.update = UpdateStatus::Checking;
+                            services::updater::check_for_updates(self.sink.clone());
+                            self.refresh_settings_window();
+                        }
+                    }
+                    SettingsAction::InstallUpdate(info) => {
+                        if !matches!(
+                            self.st.update,
+                            UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToInstall { .. }
+                        ) {
+                            self.st.update = UpdateStatus::Downloading {
+                                version: info.version.clone(),
+                            };
+                            services::updater::download_and_install(self.sink.clone(), info);
+                            self.refresh_settings_window();
+                        }
+                    }
+                }
             }
             if preview != self.glass_preview {
                 self.glass_preview = preview;
