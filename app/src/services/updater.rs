@@ -57,7 +57,7 @@ fn fetch_latest() -> Result<Option<ReleaseInfo>, String> {
 /// Tải bản phát hành mới, giải nén và chạy script PowerShell thay thế exe sau khi thoát.
 pub fn download_and_install(sink: EventSink, info: ReleaseInfo) {
     let Some(asset_url) = info.asset_url.clone() else {
-        crate::shell::open(&info.html_url);
+        crate::shell::open_url(&info.html_url);
         sink.send(AppEvent::Update(UpdateStatus::Available(info)));
         return;
     };

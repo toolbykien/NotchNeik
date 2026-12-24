@@ -95,6 +95,38 @@ pub fn open(path: &str) {
     }
 }
 
+/// Mở một liên kết `https://` bằng trình duyệt mặc định, không chờ.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://") || url.len() > 2048 || url.chars().any(char::is_control) {
+        crate::pwarn!("shell: open_url refused (invalid https URL)");
+        return;
+    }
+    if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        crate::pwarn!("shell: open_url refused ({MAX_IN_FLIGHT} calls still running)");
+        return;
+    }
+    let target = url.to_string();
+    let spawned = std::thread::Builder::new().name("notchneik-shell".into()).spawn(move || {
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let r = ShellExecuteW(None, w!("open"), &HSTRING::from(target.as_str()), None, None, SW_SHOWNORMAL);
+            if (r.0 as isize) <= 32 {
+                crate::pwarn!("shell: open_url failed ({})", r.0 as isize);
+            }
+            if com {
+                CoUninitialize();
+            }
+        }
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    });
+    if let Err(e) = spawned {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        crate::pwarn!("shell: open_url thread failed to start: {e}");
+    }
+}
+
 /// `System.AppUserModel.ID`: ứng dụng sở hữu cửa sổ.
 const PKEY_APP_ID: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),

@@ -395,7 +395,7 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchnei
         Rect::new(tl.right() - 80.0, tl.y, 68.0, tl.h),
         "GitHub",
     ) {
-        crate::shell::open(notchneik_core::updater::RELEASES_URL);
+        crate::shell::open_url(notchneik_core::updater::RELEASES_URL);
     }
     draw_bento_tile(
         ui,
