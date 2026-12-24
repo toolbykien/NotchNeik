@@ -14,10 +14,12 @@ use std::fmt;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use windows::core::{h, RuntimeType, HSTRING};
-use windows::Foundation::{AsyncOperationWithProgressCompletedHandler, AsyncStatus, IAsyncOperationWithProgress, Uri};
+use windows::Foundation::{
+    AsyncOperationProgressHandler, AsyncOperationWithProgressCompletedHandler, AsyncStatus, IAsyncOperationWithProgress, Uri,
+};
 use windows::Storage::Streams::{DataReader, IBuffer};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
-use windows::Web::Http::{HttpClient, HttpResponseMessage, IHttpContent};
+use windows::Web::Http::{HttpClient, HttpProgress, HttpResponseMessage, IHttpContent};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -153,10 +155,31 @@ impl Client {
     }
 
     /// GET `url` và trả về `(status, bytes)` cho các tệp nhị phân (ví dụ tệp zip cập nhật).
+    #[allow(dead_code)]
     pub fn get_bytes(&self, url: &str, timeout: Duration, max_bytes: u64) -> Result<(u16, Vec<u8>), FetchError> {
+        self.get_bytes_with_progress(url, timeout, max_bytes, |_, _| {})
+    }
+
+    /// GET `url` và trả về `(status, bytes)`, đồng thời gọi `on_progress(downloaded, total)`.
+    pub fn get_bytes_with_progress<F>(
+        &self,
+        url: &str,
+        timeout: Duration,
+        max_bytes: u64,
+        on_progress: F,
+    ) -> Result<(u16, Vec<u8>), FetchError>
+    where
+        F: Fn(u64, Option<u64>) + Send + 'static,
+    {
         let deadline = Instant::now() + timeout;
         let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
         let op = self.http.GetAsync(&uri).map_err(classify)?;
+        let handler = AsyncOperationProgressHandler::new(move |_, progress: &HttpProgress| {
+            let total = progress.TotalBytesToReceive.as_ref().and_then(|r| r.Value().ok());
+            on_progress(progress.BytesReceived, total);
+            Ok(())
+        });
+        let _ = op.SetProgress(&handler);
         let resp = wait(&op, deadline)?;
         let out = (|| {
             let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;

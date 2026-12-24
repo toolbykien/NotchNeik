@@ -279,83 +279,155 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchnei
     );
 
     // GitHub Updates Card
-    let upd_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     use crate::settings_window::SettingsAction;
-    use notchneik_core::updater::UpdateStatus;
-    let (sub, btn_label, action): (String, Option<&'static str>, Option<SettingsAction>) = match update {
-        UpdateStatus::Idle => (
-            notchneik_core::tf!(
-                "Versión actual: v{}",
-                "Current version: v{}",
-                "Phiên bản hiện tại: v{}",
-                env!("CARGO_PKG_VERSION")
+    use notchneik_core::updater::{format_bytes, UpdateStatus};
+    if let UpdateStatus::Downloading {
+        version,
+        downloaded,
+        total,
+    } = update
+    {
+        let card = p.free_card(ui, ctl, 82.0);
+        let badge = Rect::new(card.x + 14.0, card.y + 14.0, 28.0, 28.0);
+        ui.c.fill_rrect(badge, 8.0, c.selected.with_alpha(0.15));
+        ui.c.stroke_rrect(badge.inset(0.5, 0.5), 7.5, c.selected.with_alpha(0.28), 1.0);
+        ui.c.icon(Icon::Reset, Rect::from_center(badge.center(), 14.0, 14.0), c.selected);
+
+        let frac = update.download_fraction();
+        let pct_w = if frac.is_some() { 52.0 } else { 0.0 };
+        let tx = card.x + 52.0;
+        let tw = (card.w - 66.0 - pct_w).max(60.0);
+        ui.c.text(
+            t!("Actualizaciones de GitHub", "GitHub updates", "Cập nhật từ GitHub"),
+            Rect::new(tx, card.y + 11.0, tw, 18.0),
+            &TextStyle::new(12.5).weight(Weight::Semibold).color(c.text),
+        );
+        let sub = match total {
+            Some(tot) if *tot > 0 => notchneik_core::tf!(
+                "Descargando v{}… {} / {}",
+                "Downloading v{}… {} / {}",
+                "Đang tải xuống v{}… {} / {}",
+                version,
+                format_bytes(*downloaded),
+                format_bytes(*tot)
             ),
-            Some(t!("Comprobar", "Check", "Kiểm tra")),
-            Some(SettingsAction::CheckUpdate),
-        ),
-        UpdateStatus::Checking => (
-            t!(
-                "Buscando nuevas versiones en GitHub…",
-                "Checking GitHub for updates…",
-                "Đang kiểm tra bản mới trên GitHub…"
-            )
-            .to_string(),
-            None,
-            None,
-        ),
-        UpdateStatus::UpToDate => (
-            t!(
-                "Ya tienes la última versión",
-                "You're up to date",
-                "Bạn đang dùng phiên bản mới nhất"
-            )
-            .to_string(),
-            Some(t!("Comprobar", "Check", "Kiểm tra")),
-            Some(SettingsAction::CheckUpdate),
-        ),
-        UpdateStatus::Available(info) => (
-            notchneik_core::tf!(
-                "Nueva versión disponible: v{}",
-                "New version available: v{}",
-                "Đã có phiên bản mới: v{}",
-                info.version
+            _ => notchneik_core::tf!(
+                "Descargando v{}… {}",
+                "Downloading v{}… {}",
+                "Đang tải xuống v{}… {}",
+                version,
+                format_bytes(*downloaded)
             ),
-            Some(t!("Actualizar", "Update", "Cập nhật")),
-            Some(SettingsAction::InstallUpdate(info.clone())),
-        ),
-        UpdateStatus::Downloading { version } => (
-            notchneik_core::tf!("Descargando v{}…", "Downloading v{}…", "Đang tải xuống v{}…", version),
-            None,
-            None,
-        ),
-        UpdateStatus::ReadyToInstall { version } => (
-            notchneik_core::tf!(
-                "Instalando v{} y reiniciando…",
-                "Installing v{} and restarting…",
-                "Đang cài đặt v{} và khởi động lại…",
-                version
+        };
+        ui.c.text(&sub, Rect::new(tx, card.y + 30.0, tw, 16.0), &TextStyle::new(11.0).color(c.text2));
+        if let Some(f) = frac {
+            let pct = format!("{}%", (f * 100.0).round() as u32);
+            ui.c.text(
+                &pct,
+                Rect::new(card.right() - 62.0, card.y + 19.0, 48.0, 18.0),
+                &TextStyle::new(12.5).weight(Weight::Semibold).color(c.selected).right().tabular(),
+            );
+        }
+
+        let bar = Rect::new(card.x + 14.0, card.bottom() - 20.0, (card.w - 28.0).max(40.0), 6.0);
+        ui.c.fill_rrect(bar, 3.0, c.text2.with_alpha(0.16));
+        if let Some(f) = frac {
+            let fw = (bar.w * f).max(6.0);
+            ui.c.fill_rrect_gradient(Rect::new(bar.x, bar.y, fw, bar.h), 3.0, palette::AURORA_CYAN, c.selected, true);
+        } else {
+            let seg_w = (bar.w * 0.28).max(32.0);
+            let travel = bar.w + seg_w;
+            let pos = ((ui.now * 0.85).fract() as f32) * travel - seg_w;
+            ui.c.clip(bar);
+            ui.c.fill_rrect_gradient(
+                Rect::new(bar.x + pos, bar.y, seg_w, bar.h),
+                3.0,
+                palette::AURORA_CYAN,
+                c.selected,
+                true,
+            );
+            ui.c.unclip();
+            ui.request_anim();
+        }
+    } else {
+        let upd_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+        let (icon_col, sub, btn_label, action): (Color, String, Option<&'static str>, Option<SettingsAction>) = match update {
+            UpdateStatus::Idle => (
+                c.selected,
+                notchneik_core::tf!(
+                    "Versión actual: v{}",
+                    "Current version: v{}",
+                    "Phiên bản hiện tại: v{}",
+                    env!("CARGO_PKG_VERSION")
+                ),
+                Some(t!("Comprobar", "Check", "Kiểm tra")),
+                Some(SettingsAction::CheckUpdate),
             ),
-            None,
-            None,
-        ),
-        UpdateStatus::Error(msg) => (
-            notchneik_core::tf!("Error: {}", "Error: {}", "Lỗi: {}", msg),
-            Some(t!("Reintentar", "Retry", "Thử lại")),
-            Some(SettingsAction::CheckUpdate),
-        ),
-    };
-    let upd_slot = row(
-        ui,
-        upd_rows[0],
-        Some((Icon::Reset, c.selected)),
-        t!("Actualizaciones de GitHub", "GitHub updates", "Cập nhật từ GitHub"),
-        Some(&sub),
-        104.0,
-        c,
-    );
-    if let (Some(lbl), Some(act)) = (btn_label, action) {
-        if link_button(ui, ctl, wid("set.about.update"), upd_slot, lbl) {
-            ctl.action = Some(act);
+            UpdateStatus::Checking => (
+                c.selected,
+                t!(
+                    "Buscando nuevas versiones en GitHub…",
+                    "Checking GitHub for updates…",
+                    "Đang kiểm tra bản mới trên GitHub…"
+                )
+                .to_string(),
+                None,
+                None,
+            ),
+            UpdateStatus::UpToDate => (
+                c.selected,
+                t!(
+                    "Ya tienes la última versión",
+                    "You're up to date",
+                    "Bạn đang dùng phiên bản mới nhất"
+                )
+                .to_string(),
+                Some(t!("Comprobar", "Check", "Kiểm tra")),
+                Some(SettingsAction::CheckUpdate),
+            ),
+            UpdateStatus::Available(info) => (
+                palette::GREEN,
+                notchneik_core::tf!(
+                    "Nueva versión disponible: v{}",
+                    "New version available: v{}",
+                    "Đã có phiên bản mới: v{}",
+                    info.version
+                ),
+                Some(t!("Actualizar", "Update", "Cập nhật")),
+                Some(SettingsAction::InstallUpdate(info.clone())),
+            ),
+            UpdateStatus::Downloading { .. } => unreachable!(),
+            UpdateStatus::ReadyToInstall { version } => (
+                palette::GREEN,
+                notchneik_core::tf!(
+                    "Instalando v{} y reiniciando…",
+                    "Installing v{} and restarting…",
+                    "Đang cài đặt v{} và khởi động lại…",
+                    version
+                ),
+                None,
+                None,
+            ),
+            UpdateStatus::Error(msg) => (
+                palette::RED,
+                notchneik_core::tf!("Error: {}", "Error: {}", "Lỗi: {}", msg),
+                Some(t!("Reintentar", "Retry", "Thử lại")),
+                Some(SettingsAction::CheckUpdate),
+            ),
+        };
+        let upd_slot = row(
+            ui,
+            upd_rows[0],
+            Some((Icon::Reset, icon_col)),
+            t!("Actualizaciones de GitHub", "GitHub updates", "Cập nhật từ GitHub"),
+            Some(&sub),
+            104.0,
+            c,
+        );
+        if let (Some(lbl), Some(act)) = (btn_label, action) {
+            if link_button(ui, ctl, wid("set.about.update"), upd_slot, lbl) {
+                ctl.action = Some(act);
+            }
         }
     }
 

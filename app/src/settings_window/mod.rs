@@ -601,7 +601,7 @@ impl SettingsWindow {
                 let mut ui = Ui::new(&mut canvas, &mut self.input, &mut self.hits, now);
                 self.ctl.begin(c, now, size);
                 let mut section = self.section;
-                let nav_rects = draw_window(&mut ui, c, size, &mut section);
+                let nav_rects = draw_window(&mut ui, c, size, &mut section, self.update.has_update());
                 if self.keyboard && self.ctl.focus.is_none() {
                     let i = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
                     if let Some(r) = nav_rects.get(i) {
@@ -775,7 +775,7 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
 }
 
 /// Vẽ nền không gian, thanh bên trái được phân nhóm và thanh tiêu đề cố định của bảng bên phải.
-fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut Section) -> Vec<Rect> {
+fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut Section, has_update: bool) -> Vec<Rect> {
     let dark = c.window.luminance() < 0.5;
 
     // 1. Nền cửa sổ phẳng, trung tính, dịu mắt.
@@ -850,6 +850,11 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
                 Rect::new(r.x + 28.0, r.y, (r.w - 34.0).max(20.0), r.h),
                 &TextStyle::new(12.0).weight(weight).color(txt_col),
             );
+            if has_update && s == Section::About {
+                let dot_c = Point::new(r.right() - 12.0, r.center().y);
+                ui.c.fill_circle_glow(dot_c, 6.0, notchneik_core::geom::palette::GREEN.with_alpha(0.24));
+                ui.c.fill_circle(dot_c, 3.2, notchneik_core::geom::palette::GREEN);
+            }
             if resp.clicked {
                 *section = s;
             }

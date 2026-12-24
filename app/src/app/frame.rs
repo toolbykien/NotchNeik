@@ -1056,7 +1056,7 @@ impl App {
                             UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToInstall { .. }
                         ) {
                             self.st.update = UpdateStatus::Checking;
-                            services::updater::check_for_updates(self.sink.clone());
+                            services::updater::check_for_updates(self.sink.clone(), false);
                             self.refresh_settings_window();
                         }
                     }
@@ -1067,6 +1067,8 @@ impl App {
                         ) {
                             self.st.update = UpdateStatus::Downloading {
                                 version: info.version.clone(),
+                                downloaded: 0,
+                                total: info.asset_size,
                             };
                             services::updater::download_and_install(self.sink.clone(), info);
                             self.refresh_settings_window();

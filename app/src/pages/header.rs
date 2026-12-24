@@ -418,6 +418,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             Rect::from_center(gear.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
             gear_col.mul_alpha(k),
         );
+        if st.update.has_update() {
+            let dot_c = Point::new(gear.center().x + 6.0, gear.center().y - 5.5);
+            ui.c.fill_circle(dot_c, 4.0, palette::ISLAND.with_alpha(0.94 * k));
+            ui.c.fill_circle(dot_c, 2.8, palette::GREEN.mul_alpha(k));
+        }
         if gear_resp.clicked {
             st.cmd(Command::OpenSettings);
         }

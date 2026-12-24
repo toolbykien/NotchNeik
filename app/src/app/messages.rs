@@ -571,6 +571,12 @@ impl App {
                     self.services = Some(services::Services::start(&self.sink, &needs(&self.st.settings)));
                 }
             }
+            TIMER_UPDATE_CHECK => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_UPDATE_CHECK);
+                }
+                self.maybe_auto_check_update();
+            }
             TIMER_MINUTE => {
                 self.schedule_minute_timer();
                 // Lưới an toàn cho chế độ nghỉ: đề phòng có thao tác mà Raw Input
@@ -605,6 +611,7 @@ impl App {
                 self.pomodoro_tick();
                 self.check_tasks();
                 self.check_water();
+                self.maybe_auto_check_update();
             }
             TIMER_POMODORO => {
                 unsafe {
@@ -751,7 +758,10 @@ impl App {
             _ => {}
         }
         // Việc lưu dữ liệu không làm đổi gì trên màn hình: không cần vẽ khung hình (O32).
-        if !matches!(id, TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES) {
+        if !matches!(
+            id,
+            TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_UPDATE_CHECK
+        ) {
             self.request_frame();
         }
     }
@@ -762,6 +772,7 @@ impl App {
                 let restart = matches!(status, notchneik_core::updater::UpdateStatus::ReadyToInstall { .. });
                 self.st.update = status;
                 self.refresh_settings_window();
+                self.request_frame();
                 if restart {
                     pinfo!("update: quitting to apply downloaded release");
                     self.quit(0);

@@ -7,7 +7,8 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const USER_AGENT: &str = concat!(
     "NotchNeik/",
@@ -16,6 +17,24 @@ const USER_AGENT: &str = concat!(
 );
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(80);
+
+fn last_check_path() -> PathBuf {
+    crate::paths::cache_dir().join("update_check.txt")
+}
+
+/// Đọc thời điểm Unix giây của lần kiểm tra cập nhật thành công gần nhất.
+pub fn read_last_check() -> Option<i64> {
+    fs::read_to_string(last_check_path()).ok()?.trim().parse::<i64>().ok()
+}
+
+fn write_last_check(unix_s: i64) {
+    let path = last_check_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, unix_s.to_string());
+}
 
 fn current_arch() -> &'static str {
     #[cfg(target_arch = "aarch64")]
@@ -29,16 +48,32 @@ fn current_arch() -> &'static str {
 }
 
 /// Kiểm tra phiên bản mới nhất trên GitHub Releases trên luồng nền.
-pub fn check_for_updates(sink: EventSink) {
+/// Nếu `silent` là `true` (tự động kiểm tra ngầm), chỉ thông báo UI khi có bản mới.
+pub fn check_for_updates(sink: EventSink, silent: bool) {
     let _ = std::thread::Builder::new().name("notchneik-update-check".into()).spawn(move || {
         crate::services::background_thread();
         let _com = http::MtaGuard::new();
         let status = match fetch_latest() {
-            Ok(Some(info)) if is_newer(env!("CARGO_PKG_VERSION"), &info.version) => UpdateStatus::Available(info),
-            Ok(_) => UpdateStatus::UpToDate,
-            Err(err) => UpdateStatus::Error(err),
+            Ok(Some(info)) if is_newer(env!("CARGO_PKG_VERSION"), &info.version) => {
+                write_last_check(crate::clock::unix_now());
+                Some(UpdateStatus::Available(info))
+            }
+            Ok(_) => {
+                write_last_check(crate::clock::unix_now());
+                (!silent).then_some(UpdateStatus::UpToDate)
+            }
+            Err(err) => {
+                if silent {
+                    crate::pdebug!("update: silent check failed ({err})");
+                    None
+                } else {
+                    Some(UpdateStatus::Error(err))
+                }
+            }
         };
-        sink.send(AppEvent::Update(status));
+        if let Some(status) = status {
+            sink.send(AppEvent::Update(status));
+        }
     });
 }
 
@@ -62,9 +97,10 @@ pub fn download_and_install(sink: EventSink, info: ReleaseInfo) {
         return;
     };
     let version = info.version.clone();
+    let expected_size = info.asset_size;
     let _ = std::thread::Builder::new().name("notchneik-update-install".into()).spawn(move || {
         let _com = http::MtaGuard::new();
-        match install_from_url(&asset_url, &version) {
+        match install_from_url(&asset_url, &version, expected_size, &sink) {
             Ok(()) => sink.send(AppEvent::Update(UpdateStatus::ReadyToInstall { version })),
             Err(err) => {
                 crate::pwarn!("update: install failed ({err})");
@@ -89,10 +125,34 @@ fn find_exe(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-fn install_from_url(url: &str, version: &str) -> Result<(), String> {
+fn install_from_url(url: &str, version: &str, expected_size: Option<u64>, sink: &EventSink) -> Result<(), String> {
     let client = http::Client::new(USER_AGENT).map_err(|e| e.to_string())?;
+    let progress_sink = sink.clone();
+    let progress_ver = version.to_string();
+    let throttle = Arc::new(Mutex::new((Instant::now() - PROGRESS_INTERVAL, 0u64)));
     let (status, bytes) = client
-        .get_bytes(url, Duration::from_secs(120), MAX_ASSET_BYTES)
+        .get_bytes_with_progress(url, Duration::from_secs(180), MAX_ASSET_BYTES, move |downloaded, total| {
+            let resolved_total = total.or(expected_size);
+            let done = resolved_total.is_some_and(|t| t > 0 && downloaded >= t);
+            let should_send = {
+                let mut g = throttle.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                if done || (downloaded > g.1 && now.duration_since(g.0) >= PROGRESS_INTERVAL) {
+                    g.0 = now;
+                    g.1 = downloaded;
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_send {
+                progress_sink.send(AppEvent::Update(UpdateStatus::Downloading {
+                    version: progress_ver.clone(),
+                    downloaded,
+                    total: resolved_total,
+                }));
+            }
+        })
         .map_err(|e| e.to_string())?;
     if status != 200 {
         return Err(format!("HTTP {status}"));
@@ -100,6 +160,12 @@ fn install_from_url(url: &str, version: &str) -> Result<(), String> {
     if bytes.is_empty() {
         return Err("empty archive".to_string());
     }
+    let final_size = bytes.len() as u64;
+    sink.send(AppEvent::Update(UpdateStatus::Downloading {
+        version: version.to_string(),
+        downloaded: final_size,
+        total: Some(final_size),
+    }));
 
     let update_dir = crate::paths::cache_dir().join("update");
     let stage_dir = update_dir.join("stage");

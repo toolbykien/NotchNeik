@@ -102,6 +102,10 @@ const MASCOT_PREVIEW_MS: u32 = 4_000;
 /// Phân biệt click đơn và click đúp vào khoảng trống khi notch đang mở.
 const TIMER_EMPTY_CLICK: usize = 23;
 const EMPTY_CLICK_MS: u32 = 240;
+/// Tự động kiểm tra bản cập nhật mới sau khi khởi động (và lặp lại mỗi ngày 1 lần).
+const TIMER_UPDATE_CHECK: usize = 24;
+const UPDATE_CHECK_DELAY_MS: u32 = 10_000;
+const AUTO_CHECK_RETRY_S: i64 = 3600;
 const SERVICES_DELAY_MS: u32 = 300;
 /// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -454,6 +458,8 @@ pub struct App {
     /// Thời điểm `TIMER_POMODORO` đã đặt sẽ kích hoạt (đồng hồ tường), để tránh
     /// đặt lại ở mỗi khung hình (O32).
     pomodoro_due: Option<f64>,
+    /// Thời điểm Unix gần nhất đã thử tự động kiểm tra cập nhật (tránh gọi lại liên tục khi mất mạng).
+    last_auto_update_attempt: Option<i64>,
     /// Cú nhấn hiện tại bắt đầu như nhấp đúp (lần nhấp của nó sẽ bị bỏ qua).
     dbl_press: bool,
     /// Cú nhấn ngoài ô nhập đã xóa con trỏ: chỉ trả bàn phím về cửa sổ khác khi
@@ -623,6 +629,7 @@ impl App {
             clip_listening: false,
             big_store_logged: false,
             pomodoro_due: None,
+            last_auto_update_attempt: None,
             dbl_press: false,
             blur_on_release: false,
             peek_held: false,
@@ -702,6 +709,7 @@ impl App {
         // việc tạo chúng (COM, WinRT, các luồng) không tranh chấp với nó.
         unsafe {
             SetTimer(self.hwnd, TIMER_SERVICES, SERVICES_DELAY_MS, None);
+            SetTimer(self.hwnd, TIMER_UPDATE_CHECK, UPDATE_CHECK_DELAY_MS, None);
         }
         self.hover.set_open_delay(self.st.settings.hover.open_delay_s());
         self.try_add_tray();
@@ -901,6 +909,29 @@ impl App {
     /// (bấm đếm liên tiếp, công tắc kích hoạt hoạt ảnh): không bao giờ ghi bên
     /// trong khung hình (O10, A18). Khi thoát hoặc đăng xuất thì lưu ngay lập
     /// tức bằng `save_settings_now`.
+    /// Tự động kiểm tra bản cập nhật mới mỗi ngày 1 lần ở chế độ im lặng.
+    pub(super) fn maybe_auto_check_update(&mut self) {
+        use notchneik_core::updater::{auto_check_due, UpdateStatus};
+        if matches!(
+            self.st.update,
+            UpdateStatus::Checking | UpdateStatus::Available(_) | UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToInstall { .. }
+        ) {
+            return;
+        }
+        let now = clock::unix_now();
+        if self
+            .last_auto_update_attempt
+            .is_some_and(|last| now >= last && now - last < AUTO_CHECK_RETRY_S)
+        {
+            return;
+        }
+        if !auto_check_due(services::updater::read_last_check(), now) {
+            return;
+        }
+        self.last_auto_update_attempt = Some(now);
+        services::updater::check_for_updates(self.sink.clone(), true);
+    }
+
     pub(super) fn save_settings(&mut self) {
         unsafe {
             SetTimer(self.hwnd, TIMER_SAVE_SETTINGS, 500, None);
