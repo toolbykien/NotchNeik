@@ -36,7 +36,10 @@ pub enum UpdateStatus {
     ReadyToInstall {
         version: String,
     },
-    Error(String),
+    Error {
+        message: String,
+        retry: Option<ReleaseInfo>,
+    },
 }
 
 impl UpdateStatus {
@@ -144,6 +147,32 @@ pub fn parse_release_json(body: &str, arch: &str) -> Result<ReleaseInfo, String>
     })
 }
 
+/// Dự phòng khi GitHub API bị giới hạn tốc độ (`HTTP 403`): phân tích URL đích
+/// sau khi chuyển hướng từ `/releases/latest` (dạng `.../releases/tag/vX.Y.Z`).
+pub fn parse_latest_redirect_url(final_url: &str, arch: &str) -> Result<ReleaseInfo, String> {
+    let (_, after) = final_url
+        .split_once("/releases/tag/")
+        .ok_or_else(|| "missing /releases/tag/ in redirect URL".to_string())?;
+    let tag = after.split(['/', '?', '#']).next().unwrap_or("").trim();
+    if tag.is_empty() {
+        return Err("empty tag in redirect URL".to_string());
+    }
+    let version = tag.trim_start_matches(['v', 'V']);
+    if parse_version(version).is_none() {
+        return Err(format!("invalid version: {tag}"));
+    }
+    let asset_name = format!("notchneik-{version}-{arch}.zip");
+    let asset_url = format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}/{asset_name}");
+    Ok(ReleaseInfo {
+        version: version.to_string(),
+        tag: tag.to_string(),
+        html_url: format!("https://github.com/{GITHUB_REPO}/releases/tag/{tag}"),
+        asset_url: Some(asset_url),
+        asset_name: Some(asset_name),
+        asset_size: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +224,24 @@ mod tests {
         assert!(parse_release_json("not json", "x64").is_err());
         assert!(parse_release_json(r#"{"tag_name":""}"#, "x64").is_err());
         assert!(parse_release_json(r#"{"tag_name":"latest"}"#, "x64").is_err());
+    }
+
+    #[test]
+    fn parse_latest_redirect_url_extracts_tag_and_asset() {
+        let info = parse_latest_redirect_url("https://github.com/toolbykien/NotchNeik/releases/tag/v2.0.1?ref=x#top", "x64").unwrap();
+        assert_eq!(info.version, "2.0.1");
+        assert_eq!(info.tag, "v2.0.1");
+        assert_eq!(info.html_url, "https://github.com/toolbykien/NotchNeik/releases/tag/v2.0.1");
+        assert_eq!(info.asset_name.as_deref(), Some("notchneik-2.0.1-x64.zip"));
+        assert_eq!(
+            info.asset_url.as_deref(),
+            Some("https://github.com/toolbykien/NotchNeik/releases/download/v2.0.1/notchneik-2.0.1-x64.zip")
+        );
+        assert_eq!(info.asset_size, None);
+
+        assert!(parse_latest_redirect_url("https://github.com/toolbykien/NotchNeik/releases", "x64").is_err());
+        assert!(parse_latest_redirect_url("https://github.com/toolbykien/NotchNeik/releases/tag/notaver", "x64").is_err());
+        assert!(parse_latest_redirect_url("https://github.com/toolbykien/NotchNeik/releases/tag/", "x64").is_err());
     }
 
     #[test]

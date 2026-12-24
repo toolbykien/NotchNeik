@@ -293,7 +293,7 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchnei
         ui.c.stroke_rrect(badge.inset(0.5, 0.5), 7.5, c.selected.with_alpha(0.28), 1.0);
         ui.c.icon(Icon::Reset, Rect::from_center(badge.center(), 14.0, 14.0), c.selected);
 
-        let frac = update.download_fraction();
+        let frac = if *downloaded == 0 { None } else { update.download_fraction() };
         let pct_w = if frac.is_some() { 52.0 } else { 0.0 };
         let tx = card.x + 52.0;
         let tw = (card.w - 66.0 - pct_w).max(60.0);
@@ -302,22 +302,31 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchnei
             Rect::new(tx, card.y + 11.0, tw, 18.0),
             &TextStyle::new(12.5).weight(Weight::Semibold).color(c.text),
         );
-        let sub = match total {
-            Some(tot) if *tot > 0 => notchneik_core::tf!(
-                "Descargando v{}… {} / {}",
-                "Downloading v{}… {} / {}",
-                "Đang tải xuống v{}… {} / {}",
-                version,
-                format_bytes(*downloaded),
-                format_bytes(*tot)
-            ),
-            _ => notchneik_core::tf!(
-                "Descargando v{}… {}",
-                "Downloading v{}… {}",
-                "Đang tải xuống v{}… {}",
-                version,
-                format_bytes(*downloaded)
-            ),
+        let sub = if *downloaded == 0 {
+            notchneik_core::tf!(
+                "Conectando para descargar v{}…",
+                "Connecting to download v{}…",
+                "Đang kết nối tải v{}…",
+                version
+            )
+        } else {
+            match total {
+                Some(tot) if *tot > 0 => notchneik_core::tf!(
+                    "Descargando v{}… {} / {}",
+                    "Downloading v{}… {} / {}",
+                    "Đang tải xuống v{}… {} / {}",
+                    version,
+                    format_bytes(*downloaded),
+                    format_bytes(*tot)
+                ),
+                _ => notchneik_core::tf!(
+                    "Descargando v{}… {}",
+                    "Downloading v{}… {}",
+                    "Đang tải xuống v{}… {}",
+                    version,
+                    format_bytes(*downloaded)
+                ),
+            }
         };
         ui.c.text(&sub, Rect::new(tx, card.y + 30.0, tw, 16.0), &TextStyle::new(11.0).color(c.text2));
         if let Some(f) = frac {
@@ -408,11 +417,14 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchnei
                 None,
                 None,
             ),
-            UpdateStatus::Error(msg) => (
+            UpdateStatus::Error { message, retry } => (
                 palette::RED,
-                notchneik_core::tf!("Error: {}", "Error: {}", "Lỗi: {}", msg),
+                notchneik_core::tf!("Error: {}", "Error: {}", "Lỗi: {}", message),
                 Some(t!("Reintentar", "Retry", "Thử lại")),
-                Some(SettingsAction::CheckUpdate),
+                Some(match retry {
+                    Some(info) => SettingsAction::InstallUpdate(info.clone()),
+                    None => SettingsAction::CheckUpdate,
+                }),
             ),
         };
         let upd_slot = row(

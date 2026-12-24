@@ -13,13 +13,11 @@
 use std::fmt;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
-use windows::core::{h, RuntimeType, HSTRING};
-use windows::Foundation::{
-    AsyncOperationProgressHandler, AsyncOperationWithProgressCompletedHandler, AsyncStatus, IAsyncOperationWithProgress, Uri,
-};
-use windows::Storage::Streams::{DataReader, IBuffer};
+use windows::core::{h, Interface, RuntimeType, HSTRING};
+use windows::Foundation::{AsyncOperationWithProgressCompletedHandler, AsyncStatus, IAsyncOperationWithProgress, Uri};
+use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
-use windows::Web::Http::{HttpClient, HttpProgress, HttpResponseMessage, IHttpContent};
+use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpResponseMessage, IHttpContent};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -160,7 +158,8 @@ impl Client {
         self.get_bytes_with_progress(url, timeout, max_bytes, |_, _| {})
     }
 
-    /// GET `url` và trả về `(status, bytes)`, đồng thời gọi `on_progress(downloaded, total)`.
+    /// GET `url` và trả về `(status, bytes)` theo luồng (streaming), đồng thời
+    /// gọi `on_progress(downloaded, total)` ngay khi có từng khối dữ liệu.
     pub fn get_bytes_with_progress<F>(
         &self,
         url: &str,
@@ -171,28 +170,63 @@ impl Client {
     where
         F: Fn(u64, Option<u64>) + Send + 'static,
     {
+        const CHUNK_BYTES: u32 = 65_536;
+        const HEADER_TIMEOUT: Duration = Duration::from_secs(20);
+        const STALL_TIMEOUT: Duration = Duration::from_secs(25);
+
         let deadline = Instant::now() + timeout;
+        let header_deadline = (Instant::now() + HEADER_TIMEOUT).min(deadline);
         let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
-        let op = self.http.GetAsync(&uri).map_err(classify)?;
-        let handler = AsyncOperationProgressHandler::new(move |_, progress: &HttpProgress| {
-            let total = progress.TotalBytesToReceive.as_ref().and_then(|r| r.Value().ok());
-            on_progress(progress.BytesReceived, total);
-            Ok(())
-        });
-        let _ = op.SetProgress(&handler);
-        let resp = wait(&op, deadline)?;
+        let op = self
+            .http
+            .GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead)
+            .map_err(classify)?;
+        let resp = wait(&op, header_deadline)?;
         let out = (|| {
             let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;
             let status = status.0.clamp(0, u16::MAX as i32) as u16;
-            let bytes = match resp.Content() {
-                Ok(content) => {
-                    let b = read_body_bytes(&content, deadline, max_bytes);
-                    let _ = content.Close();
-                    b?
-                }
-                Err(_) => Vec::new(),
+            let Ok(content) = resp.Content() else {
+                on_progress(0, None);
+                return Ok((status, Vec::new()));
             };
-            Ok((status, bytes))
+            let res = (|| {
+                let total = content.Headers().and_then(|h| h.ContentLength()).and_then(|r| r.Value()).ok();
+                if let Some(len) = total {
+                    if len > max_bytes {
+                        return Err(FetchError::Other(format!("response too large ({len} bytes)")));
+                    }
+                }
+                on_progress(0, total);
+                let stream_op = content.ReadAsInputStreamAsync().map_err(classify)?;
+                let stream = wait(&stream_op, (Instant::now() + STALL_TIMEOUT).min(deadline))?;
+                let stream_res = (|| {
+                    let buf = Buffer::Create(CHUNK_BYTES).map_err(classify)?;
+                    let ibuf: IBuffer = buf.cast().map_err(classify)?;
+                    let mut out = Vec::with_capacity(total.map_or(0, |t| t.min(max_bytes) as usize));
+                    loop {
+                        let chunk_deadline = (Instant::now() + STALL_TIMEOUT).min(deadline);
+                        let read_op = stream
+                            .ReadAsync(&ibuf, CHUNK_BYTES, InputStreamOptions::Partial)
+                            .map_err(classify)?;
+                        let chunk = wait(&read_op, chunk_deadline)?;
+                        let len = chunk.Length().unwrap_or(0);
+                        if len == 0 {
+                            break;
+                        }
+                        if out.len() as u64 + u64::from(len) > max_bytes {
+                            return Err(FetchError::Other(format!("response too large (>{max_bytes} bytes)")));
+                        }
+                        let piece = buffer_bytes(&chunk)?;
+                        out.extend_from_slice(&piece);
+                        on_progress(out.len() as u64, total);
+                    }
+                    Ok((status, out))
+                })();
+                let _ = stream.Close();
+                stream_res
+            })();
+            let _ = content.Close();
+            res
         })();
         let _ = resp.Close();
         out
