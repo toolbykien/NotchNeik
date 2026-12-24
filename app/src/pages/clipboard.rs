@@ -34,8 +34,15 @@ const MANY: Text = Text::new("copiados", "copied", "mục");
 const NOTES_ONE: Text = Text::new("1 nota", "1 note", "1 ghi chú");
 const NOTES_MANY: Text = Text::new("notas", "notes", "ghi chú");
 const COPIED: Text = Text::new("Copiado", "Copied", "Đã sao chép");
+const IMG_LABEL: Text = Text::new("Imagen", "Image", "Ảnh");
 const CLEAR: Text = Text::new("Borrar todo", "Clear all", "Xóa tất cả");
 const SURE: Text = Text::new("¿Seguro?", "Sure?", "Chắc chắn?");
+
+/// Khoảng cách kéo chuột (dp) để kích hoạt kéo-thả OLE ra ứng dụng khác.
+const DRAG_START: f32 = 5.0;
+/// Kích thước thumbnail ảnh nhỏ trên mỗi hàng lịch sử.
+const THUMB_W: f32 = 28.0;
+const THUMB_H: f32 = 18.0;
 
 /// Hàng trên cùng và danh sách, tương đối theo phần thân (giống Kệ tệp).
 const TOP_ROW: Rect = Rect::new(40.0, 35.0, 340.0, 20.0);
@@ -239,20 +246,44 @@ fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tab
         let text_x = pin_r.right() + 4.0;
         let right = if over { close_r.x - 4.0 } else { r.right() };
         let age_r = Rect::new(right - AGE_W, r.y, AGE_W, r.h);
-        let text_r = Rect::new(text_x, r.y, (age_r.x - 6.0 - text_x).max(0.0), r.h);
-        ui.c.text(&clip.line, text_r, &TextStyle::new(TEXT_SIZE).color(palette::TEXT));
+        if let Some(meta) = clip.image {
+            let thumb_r = Rect::new(text_x, r.center().y - THUMB_H / 2.0, THUMB_W, THUMB_H);
+            match st.clip_images.get(&id) {
+                Some(img) => ui.c.image(&img.thumb, thumb_r, 4.0),
+                None => {
+                    ui.c.fill_rrect(thumb_r, 4.0, palette::SURFACE);
+                    ui.c.icon(Icon::Monitor, Rect::from_center(thumb_r.center(), 10.0, 10.0), palette::TEXT_FAINT);
+                }
+            }
+            ui.c.stroke_rrect(thumb_r.inset(0.5, 0.5), 3.5, Color::white(0.18), 1.0);
+            let label_x = thumb_r.right() + 6.0;
+            let text_r = Rect::new(label_x, r.y, (age_r.x - 6.0 - label_x).max(0.0), r.h);
+            let label = format!("{} · {}×{}", IMG_LABEL, meta.width, meta.height);
+            ui.c.text(&label, text_r, &TextStyle::new(TEXT_SIZE).color(palette::TEXT));
+        } else {
+            let text_r = Rect::new(text_x, r.y, (age_r.x - 6.0 - text_x).max(0.0), r.h);
+            ui.c.text(&clip.line, text_r, &TextStyle::new(TEXT_SIZE).color(palette::TEXT));
+        }
         ui.c.text(
             &age_label(wall, clip.at),
             age_r,
             &TextStyle::new(AGE_SIZE).color(palette::TEXT_FAINT).right(),
         );
+        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r);
+        if !on_btn {
+            if let Some((dx, dy)) = resp.drag {
+                if dx * dx + dy * dy >= DRAG_START * DRAG_START {
+                    cmds.push(Command::Clip(ClipCmd::DragOut(id)));
+                }
+            }
+        }
         if over
             && ui
                 .icon_button(wid_n("clip.close", id), close_r, Icon::Close, palette::TEXT_DIM, 8.0)
                 .clicked
         {
             cmds.push(Command::Clip(ClipCmd::Remove(id)));
-        } else if resp.clicked && !ui.hovered(pin_r) && !ui.hovered(close_r) {
+        } else if resp.clicked && !on_btn {
             cmds.push(Command::Clip(ClipCmd::Copy(id)));
             st.ui.clipboard.copied_until = now + COPIED_S;
         }
@@ -437,7 +468,15 @@ fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_
                 action_hit = true;
             }
         }
-        if row_resp.clicked && !action_hit && !ui.hovered(pin_r) && !ui.hovered(close_r) && !(is_url && ui.hovered(copy_r)) {
+        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r) || (is_url && ui.hovered(copy_r));
+        if !on_btn {
+            if let Some((dx, dy)) = row_resp.drag {
+                if dx * dx + dy * dy >= DRAG_START * DRAG_START {
+                    cmds.push(Command::Note(NoteCmd::DragOut(item.text.clone())));
+                }
+            }
+        }
+        if row_resp.clicked && !action_hit && !on_btn {
             if is_url {
                 cmds.push(Command::Note(NoteCmd::OpenUrl(item.text.clone())));
             } else {

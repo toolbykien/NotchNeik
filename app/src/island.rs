@@ -21,6 +21,10 @@ pub const HIT_MARGIN: f32 = 12.0;
 /// Khoảng trống dành dưới notch cho thanh tab nổi tách rời và nhãn chú giải
 /// khi di chuột (7 khe hở + 28 dock + 5 khe hở + 20 tooltip + 4 lề).
 pub const DETACHED_DOCK_ROOM: f32 = 64.0;
+/// Khoảng hở từ mép trên màn hình xuống đỉnh viên thuốc ở chế độ nổi (dp).
+pub const FLOATING_TOP_GAP: f32 = 8.0;
+/// Khoảng hở khi ở chế độ tối giản (vạch mảnh nổi) trong kiểu viên thuốc nổi (dp).
+pub const FLOATING_MINIMAL_TOP_GAP: f32 = 4.0;
 
 /// Tinh chỉnh các lò xo (độ cứng, độ giảm chấn). Khi mở rộng, mở ngang trước
 /// rồi mới hạ xuống: chiều cao đi sau chiều rộng một chút. Khi thu nhỏ thì
@@ -58,10 +62,12 @@ pub struct Island {
     w: Spring,
     h: Spring,
     r: Spring,
+    top: Spring,
     content: Spring,
     /// Khi đặt giá trị, nội dung hiện ra khi `now` vượt qua thời điểm này.
     fade_in_at: Option<f64>,
     target: Geom,
+    floating: bool,
 }
 
 impl Island {
@@ -70,9 +76,45 @@ impl Island {
             w: Spring::new(g.w, GROW_W.0, GROW_W.1),
             h: Spring::new(g.h, GROW_H.0, GROW_H.1),
             r: Spring::new(g.r, RADIUS.0, RADIUS.1),
+            top: Spring::new(0.0, RADIUS.0, RADIUS.1),
             content: Spring::new(1.0, CONTENT.0, CONTENT.1),
             fade_in_at: None,
             target: g,
+            floating: false,
+        }
+    }
+
+    pub fn set_floating(&mut self, floating: bool, top_gap: f32) {
+        self.floating = floating;
+        self.top.set_target(top_gap.max(0.0));
+    }
+
+    pub fn snap_floating(&mut self, floating: bool, top_gap: f32) {
+        self.floating = floating;
+        self.top.snap(top_gap.max(0.0));
+    }
+
+    pub fn is_floating(&self) -> bool {
+        self.floating
+    }
+
+    pub fn top_gap(&self) -> f32 {
+        self.top.value.max(0.0)
+    }
+
+    pub fn top_room(&self) -> f32 {
+        if self.floating || self.top.value > 0.1 {
+            FLOATING_TOP_GAP
+        } else {
+            0.0
+        }
+    }
+
+    pub fn shoulder(&self) -> f32 {
+        if self.floating || self.top.value > 0.5 {
+            0.0
+        } else {
+            shoulder_for(self.current().r)
         }
     }
 
@@ -137,6 +179,7 @@ impl Island {
         self.w.step(dt);
         self.h.step(dt);
         self.r.step(dt);
+        self.top.step(dt);
         if let Some(t) = self.fade_in_at {
             if now >= t {
                 self.content.set_target(1.0);
@@ -153,7 +196,12 @@ impl Island {
     }
 
     pub fn settled(&self) -> bool {
-        self.fade_in_at.is_none() && self.w.is_settled() && self.h.is_settled() && self.r.is_settled() && self.content.is_settled_eps(0.002)
+        self.fade_in_at.is_none()
+            && self.w.is_settled()
+            && self.h.is_settled()
+            && self.r.is_settled()
+            && self.top.is_settled()
+            && self.content.is_settled_eps(0.002)
     }
 
     pub fn current(&self) -> Geom {
@@ -168,17 +216,19 @@ impl Island {
         self.content.value.clamp(0.0, 1.0)
     }
 
-    /// Phần thân của notch, treo từ cạnh trên, căn giữa tại `cx` (dp).
+    /// Phần thân của notch, treo từ cạnh trên (hoặc tách xuống `top_gap` ở chế độ nổi),
+    /// căn giữa tại `cx` (dp).
     pub fn body_rect_at(&self, cx: f32) -> Rect {
         let g = self.current();
-        Rect::new(cx - g.w / 2.0, 0.0, g.w, g.h)
+        Rect::new(cx - g.w / 2.0, self.top.value.max(0.0), g.w, g.h)
     }
 
     /// Notch kèm theo tai lõm và vùng lề nhận nhấp chuột, căn giữa tại `cx` (dp).
     pub fn canvas_rect_at(&self, cx: f32) -> Rect {
         let g = self.current();
         let side = self.side_room();
-        Rect::new(cx - g.w / 2.0 - side, 0.0, g.w + 2.0 * side, g.h + self.bottom_room())
+        let y = self.top.value.max(0.0);
+        Rect::new(cx - g.w / 2.0 - side, 0.0, g.w + 2.0 * side, y + g.h + self.bottom_room())
     }
 
     /// Khoảng trống cửa sổ chừa ở mỗi bên phần thân: tai lõm và lề.
@@ -282,5 +332,32 @@ mod tests {
         assert_eq!(shoulder_for(32.0), 22.0);
         assert_eq!(shoulder_for(19.0), 13.0);
         assert_eq!(shoulder_for(3.0), 2.0);
+    }
+
+    #[test]
+    fn floating_pill_detaches_and_drops_shoulders() {
+        let mut i = Island::new(CLOSED);
+        assert_eq!(i.top_room(), 0.0);
+        assert_eq!(i.shoulder(), shoulder_for(CLOSED.r));
+
+        i.snap_floating(true, FLOATING_TOP_GAP);
+        assert!(i.is_floating());
+        assert_eq!(i.top_gap(), FLOATING_TOP_GAP);
+        assert_eq!(i.top_room(), FLOATING_TOP_GAP);
+        assert_eq!(i.shoulder(), 0.0);
+        assert_eq!(i.body_rect_at(300.0).y, FLOATING_TOP_GAP);
+        assert_eq!(i.canvas_rect_at(300.0).h, FLOATING_TOP_GAP + CLOSED.h + DETACHED_DOCK_ROOM);
+
+        i.set_floating(false, 0.0);
+        assert!(!i.settled());
+        let t = run(&mut i, 60.0, 1.5, |island| {
+            if island.top_gap() > 0.5 {
+                assert_eq!(island.shoulder(), 0.0, "no concave ears while still detached");
+            }
+        });
+        assert!(i.settled(), "not settled after {t}s");
+        assert_eq!(i.body_rect_at(300.0).y, 0.0);
+        assert_eq!(i.top_room(), 0.0);
+        assert_eq!(i.shoulder(), shoulder_for(CLOSED.r));
     }
 }

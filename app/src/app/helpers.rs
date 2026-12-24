@@ -2,23 +2,44 @@
 
 use super::*;
 
+pub(super) fn top_gap_for(m: &Mode, st: &AppState) -> f32 {
+    if st.settings.shape != notchneik_core::settings::NotchShape::Floating {
+        return 0.0;
+    }
+    if st.settings.minimal && matches!(m, Mode::Rest | Mode::Closed) {
+        crate::island::FLOATING_MINIMAL_TOP_GAP
+    } else {
+        crate::island::FLOATING_TOP_GAP
+    }
+}
+
 pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
+    let floating = st.settings.shape == notchneik_core::settings::NotchShape::Floating;
     let g = match m {
         Mode::Rest | Mode::Closed => {
             if st.settings.minimal {
                 Geom::new(150.0, 6.0, 3.0)
             } else if matches!(m, Mode::Closed) {
-                // Văn bản dài (ngày đầy đủ, giờ 12 h) làm notch đóng rộng ra (D126, D128);
-                // linh vật thì không.
-                Geom::new(activities::closed_width(st.closed_text_w, activities::closed_side(st)), 30.0, 14.0)
+                // Văn bản dài (ngày đầy đủ, giờ 12 h, tên bài hát, lời bài hát)
+                // làm notch đóng rộng ra (D126, D128); linh vật thì không.
+                let max_w = if st.closed_title.showing_lyric {
+                    activities::CLOSED_LYRIC_MAX_W
+                } else {
+                    activities::CLOSED_MAX_W
+                };
+                Geom::new(
+                    activities::closed_width_max(st.closed_text_w, activities::closed_side(st), max_w),
+                    30.0,
+                    if floating { 15.0 } else { 14.0 },
+                )
             } else {
-                Geom::new(150.0, 30.0, 14.0)
+                Geom::new(150.0, 30.0, if floating { 15.0 } else { 14.0 })
             }
         }
         Mode::Open(_) => Geom::new(pages::PAGE_W, pages::PAGE_H, 32.0),
         Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
-        Mode::Peek(_) => Geom::new(310.0, 60.0, 19.0),
-        Mode::Hud(_) => Geom::new(220.0, 36.0, 16.0),
+        Mode::Peek(_) => Geom::new(310.0, 60.0, if floating { 26.0 } else { 19.0 }),
+        Mode::Hud(_) => Geom::new(220.0, 36.0, if floating { 18.0 } else { 16.0 }),
         Mode::Planner => Geom::new(st.planner_size.0, st.planner_size.1, 32.0),
     };
     if lifted && matches!(m, Mode::Rest | Mode::Closed) && !st.settings.minimal && st.settings.lift_on_hover {
@@ -51,9 +72,10 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         _ => {
             activities::update_closed_title(st);
             // Notch đóng tự đo kích thước chữ nếu vượt quá kích thước mặc định
-            // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng, đổi bài), khung hình
+            // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng, đổi bài/lời), khung hình
             // tiếp theo sẽ co giãn theo. Layout nằm trong bộ nhớ đệm.
-            let w = ui.c.measure(&activities::closed_label(st), &activities::closed_style(), 10_000.0).0;
+            let style = activities::closed_style_for(st.closed_title.showing_lyric);
+            let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0;
             if (w - st.closed_text_w).abs() > 0.5 {
                 st.closed_text_w = w;
                 ui.request_repaint();
@@ -94,7 +116,7 @@ pub(super) fn surface_size(island: &Island, body_w: f32, body_h: f32, scale: f32
     if (mon_w - w) % 2 != 0 {
         w += 1;
     }
-    let h = ((body_h * OVERSHOOT + island.bottom_room()) * scale).ceil() as i32;
+    let h = ((body_h * OVERSHOOT + island.top_room() + island.bottom_room()) * scale).ceil() as i32;
     (w, h)
 }
 
@@ -158,7 +180,7 @@ pub(super) fn hit_mask_for(island: &Island, cx: f32, dock_hit: Option<Rect>) -> 
     let r = island.current().r;
     HitMask {
         rect: dock_hit,
-        notch: Some((body, r, shoulder_for(r))),
+        notch: Some((body, r, island.shoulder())),
     }
 }
 

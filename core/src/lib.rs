@@ -6,7 +6,9 @@
 //! - [`productivity`]: tác vụ, lịch, Pomodoro, uống nước, kệ và bảng nhớ tạm.
 //! - [`system`]: cài đặt, lưu trữ, i18n, cảnh báo và tiện ích bổ sung.
 //! - [`devices`]: pin của các thiết bị không dây.
+//! - [`capture`]: chụp màn hình, chú thích, trạng thái trình chỉnh sửa và phím tắt toàn cục.
 
+pub mod capture;
 pub mod devices;
 pub mod media;
 pub mod productivity;

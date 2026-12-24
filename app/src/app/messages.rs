@@ -577,6 +577,12 @@ impl App {
                 }
                 self.maybe_auto_check_update();
             }
+            TIMER_CAPTURE_DELAY => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_CAPTURE_DELAY);
+                }
+                self.finish_begin_capture();
+            }
             TIMER_MINUTE => {
                 self.schedule_minute_timer();
                 // Lưới an toàn cho chế độ nghỉ: đề phòng có thao tác mà Raw Input
@@ -760,7 +766,7 @@ impl App {
         // Việc lưu dữ liệu không làm đổi gì trên màn hình: không cần vẽ khung hình (O32).
         if !matches!(
             id,
-            TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_UPDATE_CHECK
+            TIMER_SAVE | TIMER_SAVE_SETTINGS | TIMER_WAKE | TIMER_SERVICES | TIMER_UPDATE_CHECK | TIMER_CAPTURE_DELAY
         ) {
             self.request_frame();
         }
@@ -776,6 +782,32 @@ impl App {
                 if restart {
                     pinfo!("update: quitting to apply downloaded release");
                     self.quit(0);
+                }
+            }
+            AppEvent::StartCapture { hide_notch } => self.begin_capture(hide_notch),
+            AppEvent::RecordHotkey(combo) => {
+                if let Some(win) = self.settings_win.as_mut() {
+                    win.record_hotkey(combo);
+                }
+            }
+            AppEvent::OcrDone { request_id, result } => {
+                if let Some(win) = self.capture_win.as_mut() {
+                    win.set_ocr_result(request_id, result);
+                }
+            }
+            AppEvent::OcrDownload(progress) => {
+                let done = progress.done;
+                let has_err = progress.error.is_some();
+                self.st.ocr_download = Some(progress.clone());
+                if let Some(win) = self.capture_win.as_mut() {
+                    win.set_ocr_download(if done { None } else { Some(progress.clone()) });
+                }
+                self.refresh_settings_window();
+                if done {
+                    self.st.ocr_download = None;
+                    self.refresh_settings_window();
+                } else if has_err {
+                    // Giữ thông báo lỗi để người dùng đọc trong Cài đặt.
                 }
             }
             AppEvent::Power(p) => {
@@ -879,6 +911,9 @@ impl App {
                 }
             }
             AppEvent::Fullscreen(on) => {
+                if on && self.capture_win.is_some() {
+                    return;
+                }
                 if on != self.fullscreen {
                     self.set_fullscreen(on);
                 }
@@ -950,9 +985,8 @@ impl App {
     /// Yêu cầu lời bài hát cho bài hiện tại. Nếu không có dịch vụ lời bài hát
     /// (chưa khởi chạy) thì báo "không có lời" thay vì kẹt ở trạng thái đang tải.
     pub(super) fn request_lyrics(&mut self) {
-        // Không có trang Nhạc thì không cần tải lời (D105). Và chỉ tải khi ở chế
-        // độ Lời bài hát nơi chúng thực sự hiển thị: bật chế độ này sẽ tải ngay (O3, D121).
-        if !self.st.settings.pages.music || !self.st.settings.lyrics_mode {
+        // Không có trang Nhạc (và không bật lời trên notch đóng) thì không cần tải lời (D105, O3, D121).
+        if !((self.st.settings.pages.music && self.st.settings.lyrics_mode) || self.st.settings.closed_lyrics) {
             return;
         }
         let Some(m) = self.st.media.as_ref().filter(|m| !m.title.trim().is_empty()) else {

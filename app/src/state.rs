@@ -239,7 +239,14 @@ pub struct LanDropUi {
     pub copied_until: f64,
 }
 
-/// Trạng thái chuyển tiếp mượt cho nhãn chữ trên notch đóng (tên bài hát / ngày giờ).
+/// Dữ liệu ảnh bộ nhớ tạm lưu trong bộ nhớ (PNG gốc để khôi phục/lưu đĩa và thumbnail vẽ UI).
+#[derive(Clone, Debug)]
+pub struct ClipImageData {
+    pub png: Vec<u8>,
+    pub thumb: Image,
+}
+
+/// Trạng thái chuyển tiếp mượt cho nhãn chữ trên notch đóng (lời bài hát / tên bài hát / ngày giờ).
 #[derive(Clone, Debug, Default)]
 pub struct ClosedTitleState {
     pub shown: String,
@@ -248,6 +255,7 @@ pub struct ClosedTitleState {
     pub last_title: String,
     pub last_playing_at: f64,
     pub showing_song: bool,
+    pub showing_lyric: bool,
 }
 
 /// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
@@ -313,6 +321,10 @@ pub struct AppState {
     /// Lịch sử clipboard (D142): nằm trong bộ nhớ; chỉ lưu vào `clipboard.json`
     /// khi bật `keep_clipboard`.
     pub clips: notchneik_core::cliphist::ClipHistory,
+    /// Dữ liệu ảnh PNG + thumbnail của các mục ảnh trong `clips`.
+    pub clip_images: std::collections::HashMap<u64, ClipImageData>,
+    /// Tạm ẩn ảnh bìa ở `draw_closed` / `music::draw` khi đang chạy hiệu ứng bay chuyển tiếp.
+    pub hide_music_art: bool,
     /// Giữ notch luôn mở kể cả khi chuột rời đi, cho tới khi bấm ghim lại.
     pub pinned: bool,
     /// Trạng thái kiểm tra / tải bản cập nhật từ GitHub.
@@ -321,6 +333,8 @@ pub struct AppState {
     pub landrop: Option<LanDropUi>,
     /// Trạng thái giữ tên bài và crossfade mượt trên notch đóng.
     pub closed_title: ClosedTitleState,
+    /// Tiến trình tải gói mô hình OCR đang chạy (dùng chung cho Cài đặt và CaptureWindow).
+    pub ocr_download: Option<crate::services::ocr::OcrDownloadProgress>,
 }
 
 impl AppState {
@@ -363,10 +377,13 @@ impl AppState {
             devices_round_s: None,
             shelf_thumbs: std::collections::HashMap::new(),
             clips: Default::default(),
+            clip_images: std::collections::HashMap::new(),
+            hide_music_art: false,
             pinned: false,
             update: Default::default(),
             landrop: None,
             closed_title: ClosedTitleState::default(),
+            ocr_download: None,
         }
     }
 

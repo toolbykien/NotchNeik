@@ -22,6 +22,12 @@ impl App {
         if old.follow_rusty_skin != new.follow_rusty_skin {
             self.refresh_skin();
         }
+        if (old.capture.hotkey_capture != new.capture.hotkey_capture) || (old.capture.hotkey_with_notch != new.capture.hotkey_with_notch) {
+            services::hotkey::reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
+        }
+        if (old.capture.hotkey_capture != new.capture.hotkey_capture) || (old.capture.hotkey_with_notch != new.capture.hotkey_with_notch) {
+            services::hotkey::reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
+        }
         let e = settings_effects(&old, &new, self.st.page);
         if old.devices.enabled && !new.devices.enabled {
             self.st.forget_devices();
@@ -69,9 +75,12 @@ impl App {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => pwarn!("clipboard: removing the saved history failed ({e})"),
                 }
+                let _ = std::fs::remove_dir_all(paths::clip_images_dir());
             }
         }
-        if new.lyrics_mode && (!old.lyrics_mode || !old.lyrics_online) {
+        let want_lyrics = new.lyrics_mode || new.closed_lyrics;
+        let had_lyrics = old.lyrics_mode || old.closed_lyrics;
+        if want_lyrics && (!had_lyrics || !old.lyrics_online) {
             self.request_lyrics();
         }
         if old.hide_fullscreen != new.hide_fullscreen {
@@ -92,11 +101,19 @@ impl App {
         if old.hide_in_capture != new.hide_in_capture {
             window::hide_in_capture(self.hwnd, new.hide_in_capture);
         }
-        if (old.style != new.style || old.hide_in_capture != new.hide_in_capture) && !self.glass_wanted() {
-            // Thoát khỏi chế độ kính thì dừng ngay: không chụp màn hình nữa và
-            // notch xuất hiện lại trong ảnh chụp màn hình. Khi bật lại sẽ chạy ở
-            // khung hình tiếp theo (D113).
-            self.glass.stop(self.hwnd, &mut self.gfx);
+        if old.shape != new.shape {
+            self.mask = None;
+            self.prev_canvas_px = None;
+        }
+        if old.style != new.style || old.hide_in_capture != new.hide_in_capture {
+            self.mask = None;
+            self.prev_canvas_px = None;
+            if !self.glass_wanted() || !self.glass.can_run() {
+                // Thoát khỏi chế độ kính thì dừng ngay: không chụp màn hình nữa và
+                // notch xuất hiện lại trong ảnh chụp màn hình. Khi bật lại (hoặc sau
+                // một lỗi cũ) sẽ khởi tạo lại ở khung hình tiếp theo (D113).
+                self.glass.stop(self.hwnd, &mut self.gfx);
+            }
         }
         if e.monitor_changed {
             self.refresh_monitor();
@@ -419,8 +436,15 @@ impl App {
     /// Vùng nơi notch sẽ bắt chuột sau khi di chuyển xong: phần thân ở chế độ
     /// đích kèm hai vai (D78).
     pub(super) fn target_hover_rect(&self) -> Rect {
-        let g = self.geom_for(&self.target_mode());
-        Rect::new(self.cx - g.w / 2.0, 0.0, g.w, g.h + 2.0).inset(-shoulder_for(g.r) - 2.0, 0.0)
+        let mode = self.target_mode();
+        let g = self.geom_for(&mode);
+        let top = top_gap_for(&mode, &self.st);
+        let s = if self.st.settings.shape == notchneik_core::settings::NotchShape::Floating {
+            0.0
+        } else {
+            shoulder_for(g.r)
+        };
+        Rect::new(self.cx - g.w / 2.0, (top - 2.0).max(0.0), g.w, g.h + 4.0).inset(-s - 2.0, 0.0)
     }
 
     /// Yêu cầu gửi `WM_MOUSELEAVE` khi con trỏ rời khỏi cửa sổ.
@@ -451,9 +475,11 @@ impl App {
     /// Con trỏ có đang nằm trên phần thân của chế độ đích hay không, chứ không
     /// phải phần viền đang chuyển động dở (D78).
     pub(super) fn cursor_on_target(&self) -> bool {
-        let g = self.geom_for(&self.target_mode());
+        let mode = self.target_mode();
+        let g = self.geom_for(&mode);
+        let top = top_gap_for(&mode, &self.st);
         self.cursor_dip()
-            .is_some_and(|p| Rect::new(self.cx - g.w / 2.0, 0.0, g.w, g.h).contains(p))
+            .is_some_and(|p| Rect::new(self.cx - g.w / 2.0, top, g.w, g.h).contains(p))
     }
 
     pub(super) fn dismiss_peek(&mut self) {

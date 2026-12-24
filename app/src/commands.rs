@@ -132,6 +132,7 @@ pub enum NoteCmd {
     Remove(u64),
     OpenUrl(String),
     Copy(String),
+    DragOut(String),
 }
 
 /// Các thao tác mà trang Clipboard yêu cầu (D142).
@@ -144,4 +145,6 @@ pub enum ClipCmd {
     Remove(u64),
     /// Xóa các mục chưa được ghim.
     Clear,
+    /// Kéo mục (văn bản hoặc ảnh) ra ngoài ứng dụng khác qua OLE.
+    DragOut(u64),
 }

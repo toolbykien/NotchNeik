@@ -251,27 +251,27 @@ pub struct Tuning {
 /// Kính mờ: nền phía sau rất mờ và tối, giống menu Start của Windows 11;
 /// không có kính lúp, không tán sắc và đường viền tinh tế.
 pub const FROST: Tuning = Tuning {
-    frost: (10.0, 16.0),
+    frost: (12.0, 18.0),
     lens: 0.0,
     rim_sharp: 0.0,
     dispersion: 0.0,
-    saturation: 1.12,
-    tint: (0.46, 0.88),
-    rim: 0.32,
-    glow: 0.03,
+    saturation: 1.25,
+    tint: (0.36, 0.86),
+    rim: 0.48,
+    glow: 0.06,
     contrast: TEXT_CONTRAST,
 };
 
 /// Kính lỏng: mờ nhẹ, có thấu kính ở viền, cạnh sáng rõ và màu sắc rực hơn một chút.
 pub const LIQUID: Tuning = Tuning {
-    frost: (2.0, 6.5),
+    frost: (1.8, 5.5),
     lens: 1.0,
     rim_sharp: 1.0,
-    dispersion: 0.025,
-    saturation: 1.6,
+    dispersion: 0.032,
+    saturation: 1.65,
     tint: (0.20, 0.85),
-    rim: 0.9,
-    glow: 0.14,
+    rim: 0.95,
+    glow: 0.16,
     // Vừa đủ biên độ trên mức 4.5:1: sáng hơn và rực màu hơn, đúng như bản phác thảo.
     contrast: 4.55,
 };

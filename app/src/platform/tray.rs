@@ -56,6 +56,8 @@ impl Tray {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuCmd {
+    /// Chụp ảnh màn hình ngay.
+    Capture,
     /// Mở cửa sổ cài đặt (D106).
     Settings,
     /// Khởi động cùng Windows: đặt sang giá trị này.
@@ -87,6 +89,11 @@ fn item(label: &str, cmd: MenuCmd, checked: bool) -> MenuItem {
 pub fn menu_items(s: &Settings, autostart: Option<bool>) -> Vec<MenuItem> {
     let on = autostart.unwrap_or(s.autostart);
     vec![
+        item(
+            notchneik_core::t!("Capturar pantalla", "Take screenshot", "Chụp màn hình"),
+            MenuCmd::Capture,
+            false,
+        ),
         item(
             notchneik_core::t!("Configuración\u{2026}", "Settings\u{2026}", "Cài đặt\u{2026}"),
             MenuCmd::Settings,
@@ -161,15 +168,16 @@ mod tests {
     #[test]
     fn menu_starts_with_settings() {
         let items = menu_items(&Settings::default(), None);
-        assert_eq!(items[0], item("Configuración\u{2026}", MenuCmd::Settings, false));
-        assert_eq!(items[1], MenuItem::Separator);
-        assert_eq!(items.len(), 7);
+        assert_eq!(items[0], item("Capturar pantalla", MenuCmd::Capture, false));
+        assert_eq!(items[1], item("Configuración\u{2026}", MenuCmd::Settings, false));
+        assert_eq!(items[2], MenuItem::Separator);
+        assert_eq!(items.len(), 8);
     }
 
     #[test]
     fn menu_has_autostart_mascot_minimal_then_exit() {
         let s = Settings::default();
-        let items = &menu_items(&s, None)[2..];
+        let items = &menu_items(&s, None)[3..];
         assert_eq!(items.len(), 5);
         assert_eq!(
             items[0],
@@ -192,7 +200,17 @@ mod tests {
                 MenuItem::Separator => None,
             })
             .collect();
-        assert_eq!(labels, ["Settings\u{2026}", "Start with Windows", "Mascot", "Minimal", "Quit"]);
+        assert_eq!(
+            labels,
+            [
+                "Take screenshot",
+                "Settings\u{2026}",
+                "Start with Windows",
+                "Mascot",
+                "Minimal",
+                "Quit"
+            ]
+        );
     }
 
     #[test]
@@ -207,7 +225,14 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["Cài đặt\u{2026}", "Khởi động cùng Windows", "Linh vật", "Tối giản", "Thoát"]
+            [
+                "Chụp màn hình",
+                "Cài đặt\u{2026}",
+                "Khởi động cùng Windows",
+                "Linh vật",
+                "Tối giản",
+                "Thoát"
+            ]
         );
     }
 
@@ -215,6 +240,6 @@ mod tests {
     fn the_run_key_wins_over_the_settings() {
         let s = Settings::default();
         let items = menu_items(&s, Some(false));
-        assert_eq!(items[2], item("Iniciar con Windows", MenuCmd::Autostart(true), false));
+        assert_eq!(items[3], item("Iniciar con Windows", MenuCmd::Autostart(true), false));
     }
 }

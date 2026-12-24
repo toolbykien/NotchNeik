@@ -31,9 +31,9 @@ pub const CLASSIC: Look = Look {
 /// lờ mờ thấy nền phía sau mà không làm mờ nó. Đường viền dùng bảng từ vựng
 /// của kiểu cổ điển (trắng ở một độ mờ đục nhất định).
 pub const SMOKE: Look = Look {
-    ground: Color::rgba(0.04, 0.06, 0.11, 0.76),
+    ground: Color::rgba(0.07, 0.09, 0.14, 0.62),
     ink: Color::white(1.0),
-    border: Color::white(0.24),
+    border: Color::white(0.28),
     light: false,
 };
 

@@ -450,32 +450,56 @@ fn draw_closed_disc(ui: &mut Ui, m: &crate::state::MediaSession, c: Point, now: 
     }
 }
 
+/// Khung ảnh bìa/thumbnail trên notch đóng và bán kính bo góc (dùng cho hiệu ứng bay chuyển tiếp).
+pub fn closed_art_rect(st: &AppState, body: Rect) -> Option<(Rect, f32)> {
+    let cy = body.center().y;
+    if let Some(m) = closed_video(st) {
+        if m.art.is_some() {
+            return Some((
+                Rect::new(body.x + 10.0, cy - CLOSED_THUMB.1 / 2.0, CLOSED_THUMB.0, CLOSED_THUMB.1),
+                5.0,
+            ));
+        }
+        return None;
+    }
+    let m = st.media.as_ref().filter(|m| !m.is_video())?;
+    if has_track_art(m) {
+        Some((Rect::from_center(Point::new(body.x + 20.0, cy), DISC_R * 2.0, DISC_R * 2.0), DISC_R))
+    } else {
+        None
+    }
+}
+
 /// Notch khi đóng (mục 5.6): vòng pin ở x=20 (hoặc đĩa xoay khi có nhạc /
-/// ảnh thu nhỏ với video), giờ căn giữa và bộ cân bằng âm thanh bên phải.
+/// ảnh thu nhỏ với video), giờ/tên bài/lời bài hát căn giữa và bộ cân bằng âm thanh bên phải.
 pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
     if body.h < 16.0 {
         return;
     }
     let cy = body.center().y;
-    match closed_video(st) {
-        Some(m) => {
-            let r = Rect::new(body.x + 10.0, cy - CLOSED_THUMB.1 / 2.0, CLOSED_THUMB.0, CLOSED_THUMB.1);
-            match &m.art {
-                Some(img) => ui.c.image(img, r, 5.0),
-                None => ui.c.fill_rrect(r, 5.0, palette::SURFACE),
+    if !st.hide_music_art {
+        match closed_video(st) {
+            Some(m) => {
+                let r = Rect::new(body.x + 10.0, cy - CLOSED_THUMB.1 / 2.0, CLOSED_THUMB.0, CLOSED_THUMB.1);
+                match &m.art {
+                    Some(img) => ui.c.image(img, r, 5.0),
+                    None => ui.c.fill_rrect(r, 5.0, palette::SURFACE),
+                }
             }
+            None => match st.media.as_ref() {
+                Some(m) if !m.is_video() => draw_closed_disc(ui, m, Point::new(body.x + 20.0, cy), st.now),
+                _ => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
+            },
         }
-        None => match st.media.as_ref() {
-            Some(m) if !m.is_video() => draw_closed_disc(ui, m, Point::new(body.x + 20.0, cy), st.now),
-            _ => draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy)),
-        },
+    } else if st.media.is_none() {
+        draw_battery_ring(ui, &st.power, Point::new(body.x + 20.0, cy));
     }
-    // Giờ (hoặc ngày và giờ, D126) / tên bài hát nằm giữa phần trái và bộ cân bằng âm thanh bên phải.
+    // Giờ (hoặc ngày và giờ, D126) / tên bài hát / lời bài hát nằm giữa phần trái và bộ cân bằng âm thanh bên phải.
     let left = closed_side(st);
     let right = CLOSED_SIDE;
     let box_w = (body.w - left - right).max(0.0);
     let text_box = Rect::new(body.x + left, body.y, box_w, body.h);
-    let style = closed_style();
+    let style = closed_style_for(st.closed_title.showing_lyric);
     let elapsed = st.now - st.closed_title.fade_at;
     if let Some(prev) = st
         .closed_title
@@ -507,7 +531,12 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
         let text = closed_label(st);
         ui.c.text(&text, text_box, &style);
     }
-    if st.settings.closed_song_title && !st.closed_title.last_title.is_empty() && st.media.as_ref().is_none_or(|m| !m.is_playing()) {
+    if st.settings.closed_lyrics
+        && st.media.as_ref().is_some_and(|m| m.is_playing())
+        && st.lyrics.status == crate::state::LyricsStatus::Found
+    {
+        ui.request_live_fps(12.0);
+    } else if st.settings.closed_song_title && !st.closed_title.last_title.is_empty() && st.media.as_ref().is_none_or(|m| !m.is_playing()) {
         ui.request_live_fps(2.0);
     }
     if let Some(m) = st.media.as_ref().filter(|_| st.settings.equalizer) {
@@ -523,6 +552,8 @@ const CLOSED_THUMB: (f32, f32) = (35.5, 20.0);
 /// Chiều rộng mặc định và tối đa của notch khi đóng.
 pub const CLOSED_W: f32 = 150.0;
 pub const CLOSED_MAX_W: f32 = 340.0;
+/// Chiều rộng tối đa khi hiển thị dòng lời bài hát trên notch đóng.
+pub const CLOSED_LYRIC_MAX_W: f32 = 460.0;
 /// Thời gian giữ tên bài cũ khi đổi bài để không nháy về ngày giờ.
 const TRACK_SWITCH_GRACE_S: f64 = 1.6;
 /// Thời lượng và biên độ trượt dọc khi crossfade tên bài trên notch đóng.
@@ -570,12 +601,41 @@ fn clock_label(st: &AppState) -> String {
     }
 }
 
-/// Cập nhật nhãn notch đóng với thời gian giữ tên bài khi chuyển bài và chỉ
-/// chạy hiệu ứng crossfade khi liên quan đến tên bài hát (không chạy khi chỉ
-/// đổi giờ/phút trên đồng hồ).
+/// Dòng lời bài hát đang hát theo thời gian thực khi bật `closed_lyrics`.
+pub fn current_closed_lyric(st: &AppState) -> Option<String> {
+    if !st.settings.closed_lyrics {
+        return None;
+    }
+    let m = st.media.as_ref().filter(|m| m.is_playing())?;
+    if st.lyrics.status != crate::state::LyricsStatus::Found || st.lyrics.track_key != m.track_key {
+        return None;
+    }
+    let lyrics = st.lyrics.lyrics.as_ref().filter(|l| l.synced && !l.is_empty())?;
+    let pos = crate::pages::lyrics::sync_time_with_offset(m.timeline.position_at(st.now), st.settings.lyrics_sync_offset);
+    let idx = lyrics.line_index_at(pos)?;
+    let line = lyrics.lines.get(idx)?.text.trim();
+    (!line.is_empty()).then(|| line.to_string())
+}
+
+/// Cập nhật nhãn notch đóng với lời bài hát trực tiếp (nếu bật và có lời đồng
+/// bộ), thời gian giữ tên bài khi chuyển bài, và chỉ chạy hiệu ứng crossfade
+/// khi liên quan đến lời/tên bài hát (không chạy khi chỉ đổi giờ/phút).
 pub fn update_closed_title(st: &mut AppState) {
     let clock_text = clock_label(st);
-    let (target, is_song) = if st.settings.closed_song_title {
+    let (target, is_dynamic, is_lyric) = if let Some(line) = current_closed_lyric(st) {
+        if st.settings.closed_song_title {
+            if let Some(title) = st
+                .media
+                .as_ref()
+                .filter(|m| !m.title.trim().is_empty())
+                .map(|m| m.title.trim().to_string())
+            {
+                st.closed_title.last_title = title;
+                st.closed_title.last_playing_at = st.now;
+            }
+        }
+        (line, true, true)
+    } else if st.settings.closed_song_title {
         if let Some(title) = st
             .media
             .as_ref()
@@ -584,29 +644,30 @@ pub fn update_closed_title(st: &mut AppState) {
         {
             st.closed_title.last_title = title.clone();
             st.closed_title.last_playing_at = st.now;
-            (title, true)
+            (title, true, false)
         } else if !st.closed_title.last_title.is_empty()
             && st.now >= st.closed_title.last_playing_at
             && st.now - st.closed_title.last_playing_at < TRACK_SWITCH_GRACE_S
         {
-            (st.closed_title.last_title.clone(), true)
+            (st.closed_title.last_title.clone(), true, false)
         } else {
             st.closed_title.last_title.clear();
-            (clock_text, false)
+            (clock_text, false, false)
         }
     } else {
         st.closed_title.last_title.clear();
-        (clock_text, false)
+        (clock_text, false, false)
     };
 
-    let was_song = st.closed_title.showing_song;
-    st.closed_title.showing_song = is_song;
+    let was_dynamic = st.closed_title.showing_song;
+    st.closed_title.showing_song = is_dynamic;
+    st.closed_title.showing_lyric = is_lyric;
 
     if st.closed_title.shown.is_empty() {
         st.closed_title.shown = target;
         st.closed_title.prev = None;
     } else if st.closed_title.shown != target {
-        if was_song || is_song {
+        if was_dynamic || is_dynamic {
             let prev = std::mem::replace(&mut st.closed_title.shown, target);
             st.closed_title.prev = Some(prev);
             st.closed_title.fade_at = st.now;
@@ -619,11 +680,14 @@ pub fn update_closed_title(st: &mut AppState) {
     }
 }
 
-/// Văn bản của notch khi đóng: tên bài hát đang phát nếu bật `closed_song_title`,
-/// nếu không thì hiển thị giờ hoặc cả ngày và giờ (`clock_date`, D126).
+/// Văn bản của notch khi đóng: lời bài hát đang hát (nếu bật `closed_lyrics`),
+/// tên bài hát đang phát (nếu bật `closed_song_title`), hoặc ngày giờ (`clock_date`, D126).
 pub fn closed_label(st: &AppState) -> String {
     if !st.closed_title.shown.is_empty() {
         return st.closed_title.shown.clone();
+    }
+    if let Some(line) = current_closed_lyric(st) {
+        return line;
     }
     if st.settings.closed_song_title {
         if let Some(m) = st.media.as_ref().filter(|m| m.is_playing() && !m.title.trim().is_empty()) {
@@ -637,16 +701,31 @@ pub fn closed_style() -> TextStyle {
     TextStyle::headline().color(palette::TEXT).center().tabular()
 }
 
-/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với lề trái `side`
-/// và lề phải [`CLOSED_SIDE`]: tránh tạo khoảng trống thừa bên phải khi hiện
-/// ảnh thu nhỏ video bên trái.
-pub fn closed_width(text_w: f32, side: f32) -> f32 {
+pub fn closed_style_for(lyric: bool) -> TextStyle {
+    if lyric {
+        TextStyle::new(13.0).weight(Weight::Medium).color(palette::TEXT).center()
+    } else {
+        closed_style()
+    }
+}
+
+/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với lề trái `side`,
+/// lề phải [`CLOSED_SIDE`] và giới hạn tối đa `max_w`.
+pub fn closed_width_max(text_w: f32, side: f32, max_w: f32) -> f32 {
     let w = text_w.ceil() + side + CLOSED_SIDE + 16.0;
     if w.is_finite() {
-        w.clamp(CLOSED_W, CLOSED_MAX_W)
+        w.clamp(CLOSED_W, max_w)
     } else {
         CLOSED_W
     }
+}
+
+/// Chiều rộng của notch khi đóng cho văn bản rộng `text_w` dp với lề trái `side`
+/// và lề phải [`CLOSED_SIDE`]: tránh tạo khoảng trống thừa bên phải khi hiện
+/// ảnh thu nhỏ video bên trái.
+#[cfg(test)]
+pub fn closed_width(text_w: f32, side: f32) -> f32 {
+    closed_width_max(text_w, side, CLOSED_MAX_W)
 }
 
 /// Thanh và hộp giá trị của HUD âm lượng hoặc độ sáng, tùy theo độ rộng của
@@ -902,5 +981,46 @@ mod tests {
         update_closed_title(&mut st);
         assert_eq!(st.closed_title.shown, "Song B");
         assert_eq!(st.closed_title.prev.as_deref(), Some("Song A"));
+    }
+
+    #[test]
+    fn closed_lyrics_updates_with_playback_and_widens_pill() {
+        let mut st = AppState::new(Default::default(), Default::default());
+        st.settings.closed_lyrics = true;
+        let mut media = match crate::sim::parse(r#"{"media":{"title":"Song","duration":180}}"#) {
+            Some(crate::events::AppEvent::Media(Some(m))) => m,
+            other => panic!("{other:?}"),
+        };
+        media.timeline.playing = true;
+        media.timeline.position_s = 10.0;
+        media.timeline.sampled_at = 0.0;
+        let key = media.track_key.clone();
+        st.media = Some(media);
+        st.lyrics = crate::state::LyricsState {
+            track_key: key,
+            status: crate::state::LyricsStatus::Found,
+            lyrics: Some(notchneik_core::lrc::parse_lrc("[00:05.00]First line\n[00:12.00]Second line")),
+            source: "LRCLIB".into(),
+        };
+
+        st.now = 1.0; // pos 11.0 - lag 0.65 = 10.35 -> First line
+        update_closed_title(&mut st);
+        assert_eq!(st.closed_title.shown, "First line");
+        assert!(st.closed_title.showing_lyric);
+
+        st.now = 3.5; // pos 13.5 - lag 0.65 = 12.85 -> Second line
+        update_closed_title(&mut st);
+        assert_eq!(st.closed_title.shown, "Second line");
+        assert_eq!(st.closed_title.prev.as_deref(), Some("First line"));
+        assert!(st.closed_title.showing_lyric);
+
+        assert_eq!(closed_width_max(500.0, CLOSED_SIDE, CLOSED_LYRIC_MAX_W), CLOSED_LYRIC_MAX_W);
+        assert!(CLOSED_LYRIC_MAX_W > CLOSED_MAX_W);
+
+        // Khi tạm dừng, quay về giờ (không còn chế độ lyric).
+        st.media.as_mut().unwrap().timeline.playing = false;
+        st.now = 4.0;
+        update_closed_title(&mut st);
+        assert!(!st.closed_title.showing_lyric);
     }
 }

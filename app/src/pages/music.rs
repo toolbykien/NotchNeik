@@ -51,6 +51,17 @@ impl Default for MusicUi {
     }
 }
 
+/// Khung ảnh bìa và bán kính bo góc của trang Nhạc/Video tại `body` (dùng cho hiệu ứng bay chuyển tiếp).
+pub fn open_art_rect(st: &AppState, body: Rect, lyrics_mode: bool) -> Option<(Rect, f32)> {
+    let m = st.media.as_ref()?;
+    m.art.as_ref()?;
+    let video = !lyrics_mode && m.is_video();
+    let l = if video { video_layout(body) } else { layout(body, lyrics_mode) };
+    let scale = if m.is_playing() { 1.0 } else { ART_PAUSED_SCALE };
+    let r = Rect::from_center(l.art.center(), l.art.w * scale, l.art.h * scale);
+    Some((r, ART_RADIUS))
+}
+
 /// Vẽ trang trên `body` và xử lý đầu vào. `lyrics_mode`: cột bên trái của
 /// chế độ Lời bài hát.
 pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
@@ -81,18 +92,20 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         ui.request_anim();
     }
     let art_r = Rect::from_center(l.art.center(), l.art.w * mu.art_scale.value, l.art.h * mu.art_scale.value);
-    match &m.art {
-        Some(img) => {
-            if m.is_playing() {
-                ui.c.fill_circle_glow(art_r.center(), art_r.w.max(art_r.h) * 0.72, img.accent_color().with_alpha(0.28));
+    if !st.hide_music_art {
+        match &m.art {
+            Some(img) => {
+                if m.is_playing() {
+                    ui.c.fill_circle_glow(art_r.center(), art_r.w.max(art_r.h) * 0.72, img.accent_color().with_alpha(0.28));
+                }
+                ui.c.image(img, art_r, ART_RADIUS);
+                ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.16), 1.0);
             }
-            ui.c.image(img, art_r, ART_RADIUS);
-            ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.16), 1.0);
-        }
-        None => {
-            ui.c.fill_rrect(art_r, ART_RADIUS, palette::SURFACE);
-            ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.12), 1.0);
-            ui.c.icon(Icon::Music, Rect::from_center(art_r.center(), 26.0, 26.0), palette::TEXT_DIM);
+            None => {
+                ui.c.fill_rrect(art_r, ART_RADIUS, palette::SURFACE);
+                ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.12), 1.0);
+                ui.c.icon(Icon::Music, Rect::from_center(art_r.center(), 26.0, 26.0), palette::TEXT_DIM);
+            }
         }
     }
 

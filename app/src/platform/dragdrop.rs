@@ -15,20 +15,23 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{implement, Interface, Result, HRESULT, HSTRING};
 use windows::Win32::Foundation::{
-    BOOL, DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, POINTL, S_OK,
+    GlobalFree, BOOL, DATA_S_SAMEFORMATETC, DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
+    DV_E_FORMATETC, E_NOTIMPL, HWND, OLE_E_ADVISENOTSUPPORTED, POINT, POINTL, S_OK,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoTaskMemFree, IDataObject, CLSCTX_INPROC_SERVER, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL,
+    CoCreateInstance, CoTaskMemFree, IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, CLSCTX_INPROC_SERVER,
+    DATADIR_GET, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{
     DoDragDrop, IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP,
-    DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, MK_ALT,
+    CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, MK_ALT,
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, CLSID_DragDropHelper, DragQueryFileW, IDragSourceHelper, IDragSourceHelper2, IDropTargetHelper, IShellItemArray,
-    SHCreateShellItemArrayFromIDLists, SHParseDisplayName, DSH_ALLOWDROPDESCRIPTIONTEXT, HDROP,
+    SHCreateShellItemArrayFromIDLists, SHCreateStdEnumFmtEtc, SHParseDisplayName, DSH_ALLOWDROPDESCRIPTIONTEXT, HDROP,
 };
 
 /// Số đường dẫn tối đa đọc từ một lần kéo (hàng nghìn đường dẫn đằng nào cũng không vừa).
@@ -332,5 +335,179 @@ pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
             dropped: hr == DRAGDROP_S_DROP,
             parsed,
         })
+    }
+}
+
+struct DraggingOutGuard {
+    prev: bool,
+}
+
+impl DraggingOutGuard {
+    fn enter() -> Self {
+        Self {
+            prev: DRAGGING_OUT.swap(true, Ordering::Relaxed),
+        }
+    }
+}
+
+impl Drop for DraggingOutGuard {
+    fn drop(&mut self) {
+        DRAGGING_OUT.store(self.prev, Ordering::Relaxed);
+    }
+}
+
+fn unicode_text_format() -> FORMATETC {
+    FORMATETC {
+        cfFormat: CF_UNICODETEXT.0,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    }
+}
+
+fn matches_unicode_text(fmt: *const FORMATETC) -> bool {
+    if fmt.is_null() {
+        return false;
+    }
+    let f = unsafe { &*fmt };
+    f.cfFormat == CF_UNICODETEXT.0 && f.dwAspect == DVASPECT_CONTENT.0 && f.lindex == -1 && (f.tymed & TYMED_HGLOBAL.0 as u32) != 0
+}
+
+#[implement(IDataObject)]
+struct TextDataObject {
+    wide: Vec<u16>,
+}
+
+impl TextDataObject {
+    fn new(text: &str) -> Self {
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        wide.push(0);
+        Self { wide }
+    }
+}
+
+impl IDataObject_Impl for TextDataObject_Impl {
+    fn GetData(&self, pformatetcin: *const FORMATETC) -> Result<STGMEDIUM> {
+        if !matches_unicode_text(pformatetcin) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        let bytes = self.wide.len() * std::mem::size_of::<u16>();
+        unsafe {
+            let mem = GlobalAlloc(GMEM_MOVEABLE, bytes)?;
+            let dst = GlobalLock(mem) as *mut u16;
+            if dst.is_null() {
+                let err = windows::core::Error::from_win32();
+                let _ = GlobalFree(mem);
+                return Err(err);
+            }
+            std::ptr::copy_nonoverlapping(self.wide.as_ptr(), dst, self.wide.len());
+            let _ = GlobalUnlock(mem);
+            Ok(STGMEDIUM {
+                tymed: TYMED_HGLOBAL.0 as u32,
+                u: STGMEDIUM_0 { hGlobal: mem },
+                pUnkForRelease: std::mem::ManuallyDrop::new(None),
+            })
+        }
+    }
+
+    fn GetDataHere(&self, _pformatetc: *const FORMATETC, _pmedium: *mut STGMEDIUM) -> Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+
+    fn QueryGetData(&self, pformatetc: *const FORMATETC) -> HRESULT {
+        if matches_unicode_text(pformatetc) {
+            S_OK
+        } else {
+            DV_E_FORMATETC
+        }
+    }
+
+    fn GetCanonicalFormatEtc(&self, _pformatectin: *const FORMATETC, pformatetcout: *mut FORMATETC) -> HRESULT {
+        if !pformatetcout.is_null() {
+            unsafe { (*pformatetcout).ptd = std::ptr::null_mut() };
+        }
+        DATA_S_SAMEFORMATETC
+    }
+
+    fn SetData(&self, _pformatetc: *const FORMATETC, _pmedium: *const STGMEDIUM, _frelease: BOOL) -> Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+
+    fn EnumFormatEtc(&self, dwdirection: u32) -> Result<IEnumFORMATETC> {
+        if dwdirection == DATADIR_GET.0 as u32 {
+            unsafe { SHCreateStdEnumFmtEtc(&[unicode_text_format()]) }
+        } else {
+            Err(E_NOTIMPL.into())
+        }
+    }
+
+    fn DAdvise(&self, _pformatetc: *const FORMATETC, _advf: u32, _padvsink: Option<&IAdviseSink>) -> Result<u32> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn DUnadvise(&self, _dwconnection: u32) -> Result<()> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+
+    fn EnumDAdvise(&self) -> Result<IEnumSTATDATA> {
+        Err(OLE_E_ADVISENOTSUPPORTED.into())
+    }
+}
+
+/// Kéo một đoạn văn bản thuần (`CF_UNICODETEXT`) ra ngoài sang trình duyệt
+/// hoặc trình soạn thảo bằng thao tác kéo OLE dạng modal.
+pub fn drag_out_text(text: &str) -> Result<bool> {
+    if text.is_empty() {
+        return Ok(false);
+    }
+    let data: IDataObject = TextDataObject::new(text).into();
+    let source: IDropSource = DropSource.into();
+    let mut effect = DROPEFFECT_NONE;
+    let _guard = DraggingOutGuard::enter();
+    let hr = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect) };
+    hr.ok()?;
+    Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Memory::GlobalSize;
+
+    #[test]
+    fn text_data_object_serves_unicode_text() {
+        let sample = "Xin chào NotchNeik!";
+        let data: IDataObject = TextDataObject::new(sample).into();
+        let fmt = unicode_text_format();
+        unsafe {
+            assert_eq!(data.QueryGetData(&fmt), S_OK);
+            let bad = FORMATETC {
+                cfFormat: CF_HDROP.0,
+                ..fmt
+            };
+            assert_eq!(data.QueryGetData(&bad), DV_E_FORMATETC);
+
+            let mut medium = data.GetData(&fmt).unwrap();
+            assert_eq!(medium.tymed, TYMED_HGLOBAL.0 as u32);
+            let hglobal = medium.u.hGlobal;
+            let size = GlobalSize(hglobal);
+            let ptr = GlobalLock(hglobal) as *const u16;
+            assert!(!ptr.is_null());
+            let units = std::slice::from_raw_parts(ptr, size / 2);
+            let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+            let text = String::from_utf16_lossy(&units[..end]);
+            let _ = GlobalUnlock(hglobal);
+            ReleaseStgMedium(&mut medium);
+            assert_eq!(text, sample);
+
+            let enum_fmt = data.EnumFormatEtc(DATADIR_GET.0 as u32).unwrap();
+            let mut got = [FORMATETC::default(); 1];
+            let mut fetched = 0u32;
+            let hr = enum_fmt.Next(&mut got, Some(&mut fetched));
+            assert!(hr.is_ok());
+            assert_eq!(fetched, 1);
+            assert_eq!(got[0].cfFormat, CF_UNICODETEXT.0);
+        }
     }
 }

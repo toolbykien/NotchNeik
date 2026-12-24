@@ -12,3 +12,5 @@ name = "notchneik_core"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+ab_glyph = "0.2"

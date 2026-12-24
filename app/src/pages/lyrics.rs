@@ -36,7 +36,7 @@ const LINE_SPACING: f32 = 1.2;
 /// Số pixel cuộn mỗi nấc con lăn chuột ở chế độ lời thường.
 const WHEEL_STEP: f32 = 36.0;
 /// Bù độ trễ (GSMTC thường đi trước âm thanh nghe được khoảng ~500 ms).
-const SYNC_LAG_S: f64 = 0.65;
+pub const SYNC_LAG_S: f64 = 0.65;
 /// Chiều rộng vùng mờ dần ở đầu và cuối cột (dp).
 const EDGE_FADE: f32 = 14.0;
 
@@ -53,8 +53,17 @@ pub struct LyricsUi {
     heights_key: u64,
 }
 
-fn sync_time(t: f64) -> f64 {
-    (t - SYNC_LAG_S).max(0.0)
+pub fn effective_sync_lag(offset: i32) -> f64 {
+    SYNC_LAG_S + offset as f64 * notchneik_core::settings::LYRICS_SYNC_STEP_S
+}
+
+pub fn sync_time_with_offset(t: f64, offset: i32) -> f64 {
+    (t - effective_sync_lag(offset)).max(0.0)
+}
+
+#[cfg(test)]
+pub fn sync_time(t: f64) -> f64 {
+    sync_time_with_offset(t, 0)
 }
 
 fn smoothstep(t: f32) -> f32 {
@@ -137,7 +146,10 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     ui.c.clip(area);
     if synced {
         let pos = m.timeline.position_at(now);
-        let t = sync_time(lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate));
+        let t = sync_time_with_offset(
+            lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate),
+            st.settings.lyrics_sync_offset,
+        );
         let current = lyrics.line_index_at(t);
         let progress = current.map_or(0.0, |i| lyrics.line_progress(i, t));
         let prev_snap = ui.c.set_text_snap(false);
@@ -194,6 +206,17 @@ mod tests {
         assert_eq!(sync_time(0.0), 0.0);
         assert_eq!(sync_time(SYNC_LAG_S * 0.5), 0.0);
         assert!((sync_time(1.0) - (1.0 - SYNC_LAG_S)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sync_time_with_offset_shifts_lag_in_tenths() {
+        assert!((effective_sync_lag(0) - SYNC_LAG_S).abs() < 1e-9);
+        assert!((effective_sync_lag(5) - (SYNC_LAG_S + 0.5)).abs() < 1e-9);
+        assert!((effective_sync_lag(-20) - (SYNC_LAG_S - 2.0)).abs() < 1e-9);
+        assert!((effective_sync_lag(20) - (SYNC_LAG_S + 2.0)).abs() < 1e-9);
+        assert!((sync_time_with_offset(5.0, 5) - (5.0 - (SYNC_LAG_S + 0.5))).abs() < 1e-9);
+        assert!((sync_time_with_offset(5.0, -5) - (5.0 - (SYNC_LAG_S - 0.5))).abs() < 1e-9);
+        assert_eq!(sync_time_with_offset(0.1, 20), 0.0);
     }
 
     #[test]

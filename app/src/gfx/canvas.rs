@@ -333,8 +333,16 @@ impl<'a> Canvas<'a> {
 
     /// The island silhouette: flat top flush with the screen edge, concave
     /// "shoulders" flaring into the top edge and rounded bottom corners.
-    /// `body` is the main rectangle; shoulders extend `shoulder` DIPs outside it.
+    /// When `shoulder <= 0.0`, draws a detached 4-corner rounded floating pill.
     pub fn notch(&mut self, body: Rect, radius: f32, shoulder: f32, fill: Color, border: Option<Color>) {
+        if shoulder <= 0.0 {
+            let r = radius.min(body.h / 2.0).min(body.w / 2.0).max(0.0);
+            self.fill_rrect(body, r, fill);
+            if let Some(b) = border {
+                self.stroke_rrect(body, r, b, 1.0);
+            }
+            return;
+        }
         self.path(&notch_segments(body, radius, shoulder), Some(fill), None);
         if let Some(b) = border {
             self.notch_border(body, radius, shoulder, b, 1.0);
@@ -343,7 +351,13 @@ impl<'a> Canvas<'a> {
 
     /// Vẽ viền bao trọn hai tai bo phía trên, hai cạnh bên và cạnh dưới của
     /// notch với độ dày tùy chỉnh (dp), không khép nét ngang sát mép trên màn hình.
+    /// Khi `shoulder <= 0.0`, vẽ viền kín cả 4 cạnh bo tròn của viên thuốc nổi.
     pub fn notch_border(&mut self, body: Rect, radius: f32, shoulder: f32, border: Color, width: f32) {
+        if shoulder <= 0.0 {
+            let r = radius.min(body.h / 2.0).min(body.w / 2.0).max(0.0);
+            self.stroke_rrect(body, r, border, width.max(0.5));
+            return;
+        }
         let mut segs = notch_segments(body, radius, shoulder);
         if matches!(segs.last(), Some(Seg::Close)) {
             segs.pop();
@@ -516,6 +530,69 @@ impl<'a> Canvas<'a> {
         }
         metrics.truncate(count as usize);
         metrics.iter().map(|m| m.length).collect()
+    }
+
+    /// Hit-test a multi-line wrapped string at `(px, py)` relative to the layout top-left,
+    /// returning a Unicode scalar (`char`) index.
+    #[allow(dead_code)]
+    pub fn hit_test_text(&mut self, s: &str, st: &TextStyle, max_w: f32, px: f32, py: f32) -> usize {
+        self.g.hit_test_text(s, st, max_w, px, py)
+    }
+
+    /// Caret rectangle relative to the top-left of a multi-line wrapped layout.
+    pub fn caret_rect(&mut self, s: &str, st: &TextStyle, max_w: f32, char_idx: usize) -> Rect {
+        let lh = (st.size * 1.35).max(12.0);
+        if s.is_empty() {
+            return Rect::new(0.0, 0.0, 1.5, lh);
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        let Ok(layout) = self.g.layout(s, &st, max_w.max(1.0), 10_000.0) else {
+            return Rect::new(0.0, 0.0, 1.5, lh);
+        };
+        let bounds = notchneik_core::textedit::utf16_boundaries(s);
+        let idx = char_idx.min(bounds.len().saturating_sub(1));
+        let u16_pos = bounds[idx];
+        let (mut x, mut y) = (0.0f32, 0.0f32);
+        let mut m = DWRITE_HIT_TEST_METRICS::default();
+        if unsafe { layout.HitTestTextPosition(u16_pos, BOOL::from(false), &mut x, &mut y, &mut m) }.is_ok() {
+            Rect::new(x, y, 1.5, m.height.max(lh))
+        } else {
+            Rect::new(0.0, 0.0, 1.5, lh)
+        }
+    }
+
+    /// Selection highlight rectangles relative to the top-left of a multi-line wrapped layout.
+    pub fn selection_rects(&mut self, s: &str, st: &TextStyle, max_w: f32, from_char: usize, to_char: usize) -> Vec<Rect> {
+        if s.is_empty() || from_char >= to_char {
+            return Vec::new();
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        let Ok(layout) = self.g.layout(s, &st, max_w.max(1.0), 10_000.0) else {
+            return Vec::new();
+        };
+        let bounds = notchneik_core::textedit::utf16_boundaries(s);
+        let max_idx = bounds.len().saturating_sub(1);
+        let start_u16 = bounds[from_char.min(max_idx)];
+        let end_u16 = bounds[to_char.min(max_idx)];
+        let len_u16 = end_u16.saturating_sub(start_u16);
+        if len_u16 == 0 {
+            return Vec::new();
+        }
+        let mut actual = 0u32;
+        let _ = unsafe { layout.HitTestTextRange(start_u16, len_u16, 0.0, 0.0, None, &mut actual) };
+        if actual == 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![DWRITE_HIT_TEST_METRICS::default(); actual as usize];
+        if unsafe { layout.HitTestTextRange(start_u16, len_u16, 0.0, 0.0, Some(&mut buf), &mut actual) }.is_err() {
+            return Vec::new();
+        }
+        buf.truncate(actual as usize);
+        buf.into_iter()
+            .map(|m| Rect::new(m.left, m.top, m.width.max(3.0), m.height))
+            .collect()
     }
 
     /// Draw an image cover-fitted into `r` with rounded corners.
@@ -740,7 +817,32 @@ impl<'a> Canvas<'a> {
 }
 
 /// The island outline as path segments (flat top, concave shoulders, rounded bottom).
+/// When `shoulder <= 0.0`, emits a closed 4-corner rounded rectangle around `body`.
 pub fn notch_segments(body: Rect, radius: f32, shoulder: f32) -> Vec<Seg> {
+    if shoulder <= 0.0 {
+        let (x0, y0, x1, y1) = (body.x, body.y, body.right(), body.bottom());
+        let r = radius.min(body.h / 2.0).min(body.w / 2.0).max(0.0);
+        if r <= 0.0 {
+            return vec![
+                Seg::MoveTo(x0, y0),
+                Seg::LineTo(x0, y1),
+                Seg::LineTo(x1, y1),
+                Seg::LineTo(x1, y0),
+                Seg::Close,
+            ];
+        }
+        return vec![
+            Seg::MoveTo(x0 + r, y0),
+            Seg::ArcTo(r, r, 0.0, false, false, x0, y0 + r),
+            Seg::LineTo(x0, y1 - r),
+            Seg::ArcTo(r, r, 0.0, false, false, x0 + r, y1),
+            Seg::LineTo(x1 - r, y1),
+            Seg::ArcTo(r, r, 0.0, false, false, x1, y1 - r),
+            Seg::LineTo(x1, y0 + r),
+            Seg::ArcTo(r, r, 0.0, false, false, x1 - r, y0),
+            Seg::Close,
+        ];
+    }
     let s = shoulder.max(0.0);
     let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
     let (x0, x1, y1) = (body.x, body.right(), body.bottom());

@@ -8,12 +8,14 @@ use notchneik_core::geom::{Color, Rect};
 use notchneik_core::i18n::{choice_index, from_choice, Lang, Text};
 use notchneik_core::pomodoro::{phase_name, Phase, Preset};
 use notchneik_core::settings::{
-    choose_monitor, DateFormat, HoverOpen, MonitorChoice, RightClick, Settings, Style, TimeFormat, MASCOT_AFTER_OPTIONS, PHASE_NAME_MAX,
+    choose_monitor, DateFormat, HoverOpen, MonitorChoice, NotchShape, RightClick, Settings, Style, TimeFormat, MASCOT_AFTER_OPTIONS,
+    PHASE_NAME_MAX,
 };
 use notchneik_core::settings_layout::{fit_monitors, water_hour_ranges, RowKind};
 use notchneik_core::t;
 
 mod appearance;
+mod capture;
 mod general;
 mod glass_controls;
 mod pages;
@@ -136,6 +138,8 @@ pub fn draw(
     displays: &[Display],
     devices: &[notchneik_core::devices::Device],
     update: &notchneik_core::updater::UpdateStatus,
+    ocr_download: &Option<crate::services::ocr::OcrDownloadProgress>,
+    recording_hotkey: &mut Option<u8>,
 ) -> (Option<Settings>, f32) {
     let mut s = settings.clone();
     let mut p = Panel {
@@ -156,6 +160,7 @@ pub fn draw(
         Section::Pomodoro => productivity::pomodoro(ui, ctl, &mut p, &mut s),
         Section::Water => productivity::water(ui, ctl, &mut p, &mut s),
         Section::Todo => productivity::todo(ui, ctl, &mut p, &mut s),
+        Section::Capture => capture::capture_section(ui, ctl, &mut p, &mut s, ocr_download, recording_hotkey),
         Section::About => general::about(ui, ctl, &mut p, update),
     }
     let content_h = p.y - (area.y - scroll) - BENTO_GAP + 24.0;

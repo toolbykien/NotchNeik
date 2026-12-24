@@ -106,6 +106,9 @@ const EMPTY_CLICK_MS: u32 = 240;
 const TIMER_UPDATE_CHECK: usize = 24;
 const UPDATE_CHECK_DELAY_MS: u32 = 10_000;
 const AUTO_CHECK_RETRY_S: i64 = 3600;
+/// Chờ ngắn để DWM xóa khung hình Notch trước khi chụp toàn màn hình.
+const TIMER_CAPTURE_DELAY: usize = 25;
+const CAPTURE_DELAY_MS: u32 = 120;
 const SERVICES_DELAY_MS: u32 = 300;
 /// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -162,7 +165,23 @@ pub enum Deferred {
     Menu(POINT),
     /// Kéo các thẻ này ra khỏi Shelf bằng `DoDragDrop` (D85).
     DragOut(Vec<u64>),
+    /// Kéo một đoạn văn bản thuần (`CF_UNICODETEXT`) ra ngoài bằng `DoDragDrop`.
+    DragOutText(String),
+    /// Kéo tệp ảnh tạm PNG của bộ nhớ tạm ra ngoài bằng `DoDragDrop`.
+    DragOutTempFile(String),
 }
+
+/// Hoạt ảnh trượt/biến hình mượt của ảnh bìa giữa notch đóng và trang Nhạc.
+#[derive(Clone, Debug)]
+struct ArtMorph {
+    from_rect: Rect,
+    from_radius: f32,
+    started_at: f64,
+    opening: bool,
+    from_music: bool,
+}
+
+const ART_MORPH_S: f64 = 0.34;
 
 pub fn main_entry() -> i32 {
     match run() {
@@ -175,7 +194,7 @@ pub fn main_entry() -> i32 {
 }
 
 fn run() -> Result<i32> {
-    window::register_classes(island_wndproc, helper_wndproc, settings_wndproc)?;
+    window::register_classes(island_wndproc, helper_wndproc, settings_wndproc, capture_wndproc)?;
     let hwnd = window::create_island_window()?;
     let helper = window::create_helper_window()?;
     // Khóa và mở khóa phiên được gửi tới cửa sổ phụ (dùng cho kính, D116).
@@ -281,15 +300,35 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     r
 }
 
-/// Đọc `clipboard.json` (D142). Nếu tệp hỏng hoặc không đọc được thì trả về
-/// lịch sử rỗng; tệp sẽ được ghi lại khi thoát.
-fn load_clips() -> notchneik_core::cliphist::ClipHistory {
+/// Đọc `clipboard.json` cùng các ảnh PNG đã lưu (D142). Nếu tệp hỏng hoặc ảnh
+/// bị mất trên đĩa thì mục đó sẽ được bỏ qua gọn gàng.
+fn load_clips_with_images() -> (
+    notchneik_core::cliphist::ClipHistory,
+    std::collections::HashMap<u64, state::ClipImageData>,
+) {
     let (mut h, out): (notchneik_core::cliphist::ClipHistory, _) = load_json(&paths::clipboard_path());
     if let Some(m) = out.message() {
         pwarn!("clipboard: {m}");
     }
     h.sanitize();
-    h
+    let img_dir = paths::clip_images_dir();
+    let mut images = std::collections::HashMap::new();
+    h.items.retain(|c| {
+        if !c.is_image() {
+            return true;
+        }
+        let path = img_dir.join(format!("{}.png", c.id));
+        let Ok(png) = std::fs::read(&path) else {
+            return false;
+        };
+        let Some(rgba) = services::clipboard::decode_clip_png(&png) else {
+            return false;
+        };
+        let thumb = services::clipboard::make_clip_thumbnail(&rgba);
+        images.insert(c.id, state::ClipImageData { png, thumb });
+        true
+    });
+    (h, images)
 }
 
 /// Ghi nhớ một thông điệp không thể xử lý lúc đó vì app đang được mượn.
@@ -351,6 +390,14 @@ unsafe extern "system" fn settings_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp:
     }
 }
 
+/// Cửa sổ overlay trình chỉnh sửa ảnh chụp màn hình.
+unsafe extern "system" fn capture_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match with_app(|app| app.handle_capture(msg, wp, lp)) {
+        Some(Some(r)) => r,
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
 fn run_deferred(d: Deferred) {
     match d {
         Deferred::DragOut(ids) => {
@@ -362,6 +409,28 @@ fn run_deferred(d: Deferred) {
                 dragdrop::DragOutcome::default()
             });
             with_app(|app| app.end_drag_out(&ids, &outcome));
+        }
+        Deferred::DragOutText(text) => {
+            if with_app(|app| app.begin_drag_out_input()) != Some(true) {
+                return;
+            }
+            match dragdrop::drag_out_text(&text) {
+                Ok(true) => pinfo!("clipboard: dragged out text"),
+                Ok(false) => pinfo!("clipboard: text drag out cancelled"),
+                Err(e) => pwarn!("clipboard: text drag out failed: {e}"),
+            }
+            with_app(|app| app.request_frame());
+        }
+        Deferred::DragOutTempFile(path) => {
+            if with_app(|app| app.begin_drag_out_input()) != Some(true) {
+                return;
+            }
+            match dragdrop::drag_out(&[path]) {
+                Ok(out) if out.dropped => pinfo!("clipboard: dragged out image"),
+                Ok(_) => pinfo!("clipboard: image drag out cancelled"),
+                Err(e) => pwarn!("clipboard: image drag out failed: {e}"),
+            }
+            with_app(|app| app.request_frame());
         }
         Deferred::Menu(pt) => {
             let Some((helper, items)) = with_app(|app| (app.helper, tray::menu_items(&app.st.settings, app.st.autostart))) else {
@@ -504,6 +573,10 @@ pub struct App {
     hud: Option<HudKind>,
     /// Cửa sổ cài đặt, khi đang mở (D106).
     settings_win: Option<crate::settings_window::SettingsWindow>,
+    /// Cửa sổ overlay trình chỉnh sửa ảnh chụp màn hình.
+    capture_win: Option<crate::capture_window::CaptureWindow>,
+    /// Có cần hiện lại Notch sau khi chụp/đóng trình chỉnh sửa hay không.
+    capture_restore_notch: bool,
     /// Tùy chỉnh kính đang được kéo trong Cài đặt, chưa lưu: notch sẽ vẽ theo
     /// các giá trị này (D133).
     glass_preview: Option<GlassPrefs>,
@@ -554,6 +627,8 @@ pub struct App {
     empty_press: bool,
     /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch.
     empty_click_pending: bool,
+    /// Trạng thái hoạt ảnh ảnh bìa bay giữa notch đóng và trang Nhạc.
+    art_morph: Option<ArtMorph>,
 }
 
 impl App {
@@ -575,14 +650,20 @@ impl App {
         let rest_after = settings.mascot_after_s as f64;
         let mut st = AppState::new(settings, store);
         if st.settings.keep_clipboard {
-            st.clips = load_clips();
+            let (clips, images) = load_clips_with_images();
+            st.clips = clips;
+            st.clip_images = images;
         }
         st.now = clock::mono();
         st.local = clock::local_now();
         let mode = Mode::Closed;
         let clock = FrameClock::start(SendHwnd::new(hwnd), monitor.handle);
         let saved_settings = st.settings.clone();
-        let island = Island::new(geom_for_mode(&mode, &st, false));
+        let mut island = Island::new(geom_for_mode(&mode, &st, false));
+        island.snap_floating(
+            st.settings.shape == notchneik_core::settings::NotchShape::Floating,
+            top_gap_for(&mode, &st),
+        );
         let taskbar_created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
         Ok(Self {
             hwnd,
@@ -652,6 +733,8 @@ impl App {
             locked: false,
             hud: None,
             settings_win: None,
+            capture_win: None,
+            capture_restore_notch: false,
             glass_preview: None,
             glass_dark_ink: false,
             skin: None,
@@ -679,6 +762,7 @@ impl App {
             landrop: None,
             empty_press: false,
             empty_click_pending: false,
+            art_morph: None,
         })
     }
 
@@ -711,6 +795,11 @@ impl App {
             SetTimer(self.hwnd, TIMER_SERVICES, SERVICES_DELAY_MS, None);
             SetTimer(self.hwnd, TIMER_UPDATE_CHECK, UPDATE_CHECK_DELAY_MS, None);
         }
+        services::hotkey::install(
+            self.sink.clone(),
+            self.st.settings.capture.hotkey_capture.clone(),
+            self.st.settings.capture.hotkey_with_notch.clone(),
+        );
         self.hover.set_open_delay(self.st.settings.hover.open_delay_s());
         self.try_add_tray();
         // `notchneik.exe --settings` khi chưa có tiến trình khác: khởi chạy và mở Cài đặt
@@ -780,6 +869,7 @@ impl App {
                 self.request_frame();
             }
             tray::MenuCmd::Minimal(on) => self.set_minimal(on, "tray"),
+            tray::MenuCmd::Capture => self.begin_capture(true),
             tray::MenuCmd::Settings => self.open_settings(),
             tray::MenuCmd::Exit => self.st.cmd(Command::Quit),
         }

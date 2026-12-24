@@ -109,6 +109,15 @@ impl HitMask {
 /// with rounded bottom corners, and the concave shoulders flaring into the
 /// edge beside it.
 pub(super) fn in_notch(body: Rect, radius: f32, shoulder: f32, p: Point) -> bool {
+    if shoulder <= 0.0 {
+        if p.x < body.x || p.x >= body.right() || p.y < body.y || p.y >= body.bottom() {
+            return false;
+        }
+        let r = radius.min(body.h / 2.0).min(body.w / 2.0).max(0.0);
+        let cx = p.x.max(body.x + r).min(body.right() - r);
+        let cy = p.y.max(body.y + r).min(body.bottom() - r);
+        return (p.x - cx).hypot(p.y - cy) <= r;
+    }
     if p.y < 0.0 || p.y >= body.bottom() {
         return false;
     }
@@ -891,8 +900,17 @@ impl Gfx {
         r
     }
 
+    fn sync_layered_reset(&mut self) {
+        if crate::window::take_layered_reset() {
+            self.soft_full = true;
+            self.soft.shown = None;
+            self.visual_at = None;
+        }
+    }
+
     /// Show the frame. The window sits at (`x`, `y`) screen pixels.
     pub fn present(&mut self, x: i32, y: i32) -> Result<()> {
+        self.sync_layered_reset();
         if self.gpu.is_some() {
             self.place_visual(x, y);
         }
@@ -959,6 +977,7 @@ impl Gfx {
     /// decides where the island takes the mouse. `prev` is the last mask
     /// pushed (only the area of either is redrawn).
     pub fn push_hit_mask(&mut self, x: i32, y: i32, mask: &HitMask, prev: Option<&HitMask>) -> Result<()> {
+        self.sync_layered_reset();
         let s = self.scale();
         let (w, h) = (self.surf_w, self.surf_h);
         let full = RECT {
@@ -1123,6 +1142,27 @@ impl Gfx {
         self.layouts.entry(key).or_default().insert(s.to_string(), (layout.clone(), frame));
         self.layout_count += 1;
         Ok(layout)
+    }
+
+    /// Hit-test a multi-line wrapped string at `(px, py)` relative to the layout top-left,
+    /// returning a Unicode scalar (`char`) index in `0..=s.chars().count()`.
+    pub fn hit_test_text(&mut self, s: &str, st: &TextStyle, max_w: f32, px: f32, py: f32) -> usize {
+        if s.is_empty() {
+            return 0;
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        let Ok(layout) = self.layout(s, &st, max_w.max(1.0), 10_000.0) else {
+            return s.chars().count();
+        };
+        let (mut trailing, mut inside) = (BOOL::from(false), BOOL::from(false));
+        let mut m = DWRITE_HIT_TEST_METRICS::default();
+        if unsafe { layout.HitTestPoint(px, py, &mut trailing, &mut inside, &mut m) }.is_err() {
+            return s.chars().count();
+        }
+        let u16_idx = m.textPosition + if trailing.as_bool() { m.length } else { 0 };
+        let bounds = notchneik_core::textedit::utf16_boundaries(s);
+        bounds.iter().position(|&b| b >= u16_idx).unwrap_or(bounds.len().saturating_sub(1))
     }
 
     pub(super) fn bitmap_for(&mut self, img: &Image) -> Result<ID2D1Bitmap> {

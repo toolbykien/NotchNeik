@@ -30,6 +30,11 @@ fn or_u32<'de, D: serde::Deserializer<'de>, const V: u32>(d: D) -> Result<u32, D
     Ok(v.as_u64().map(|n| n.min(u32::MAX as u64) as u32).unwrap_or(V))
 }
 
+fn or_i32<'de, D: serde::Deserializer<'de>, const V: i32>(d: D) -> Result<i32, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_i64().map(|n| n.clamp(i32::MIN as i64, i32::MAX as i64) as i32).unwrap_or(V))
+}
+
 fn or_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_str().unwrap_or_default().to_string())
@@ -126,6 +131,15 @@ impl Style {
     pub fn is_glass(self) -> bool {
         matches!(self, Style::Frost | Style::Liquid)
     }
+}
+
+/// Hình dáng của notch: dính cạnh trên có tai lõm (`Classic`) hoặc viên thuốc
+/// nổi tách khỏi cạnh trên màn hình (`Floating`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NotchShape {
+    #[default]
+    Classic,
+    Floating,
 }
 
 /// Khóa của các trang, theo thứ tự mặc định (trùng với `PageKind::ALL` trong
@@ -451,6 +465,35 @@ impl Default for TodoSettings {
     }
 }
 
+/// Cài đặt chụp màn hình, phím tắt toàn cục và OCR cục bộ.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptureSettings {
+    /// Phím tắt chụp màn hình (ẩn Notch), vd `"prtsc"`. Rỗng để tắt.
+    #[serde(deserialize_with = "or_string")]
+    pub hotkey_capture: String,
+    /// Phím tắt chụp màn hình (kèm Notch), vd `"ctrl+shift+s"`. Rỗng để tắt.
+    #[serde(deserialize_with = "or_string")]
+    pub hotkey_with_notch: String,
+    /// Tự động đưa ảnh chụp đã lưu lên Kệ tệp.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub add_to_shelf: bool,
+    /// Ngôn ngữ OCR mặc định: `"auto"`, `"vi"`, `"cjk"`, `"ko"`, `"cyr"`, `"th"`.
+    #[serde(deserialize_with = "or_string")]
+    pub ocr_lang: String,
+}
+
+impl Default for CaptureSettings {
+    fn default() -> Self {
+        Self {
+            hotkey_capture: "prtsc".to_string(),
+            hotkey_with_notch: "ctrl+shift+s".to_string(),
+            add_to_shelf: true,
+            ocr_lang: "auto".to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -528,12 +571,18 @@ pub struct Settings {
     /// Độ dày viền phát sáng theo màu nhạc trên notch đang mở (dp; 0 = tắt).
     #[serde(deserialize_with = "or_music_border")]
     pub music_border_width: f32,
+    /// Điều chỉnh bù độ trễ lời bài hát (-20..=20; mỗi đơn vị = 0.1 s vào SYNC_LAG_S).
+    #[serde(deserialize_with = "or_i32::<_, 0>")]
+    pub lyrics_sync_offset: i32,
     /// Ngày đầy đủ cạnh giờ trên notch đóng (D126).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub clock_date: bool,
     /// Hiển thị tên bài hát đang phát trên notch đóng thay cho ngày giờ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub closed_song_title: bool,
+    /// Hiển thị dòng lời bài hát hiện tại trực tiếp trên notch đóng.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub closed_lyrics: bool,
     /// Cách hiển thị giờ (D128).
     #[serde(deserialize_with = "lenient")]
     pub time_format: TimeFormat,
@@ -544,6 +593,9 @@ pub struct Settings {
     pub todo: TodoSettings,
     #[serde(deserialize_with = "lenient")]
     pub style: Style,
+    /// Hình dáng của notch: dính cạnh trên (`Classic`) hoặc viên thuốc nổi (`Floating`).
+    #[serde(deserialize_with = "lenient")]
+    pub shape: NotchShape,
     /// Cài đặt của từng loại kính (v5, D133): mỗi loại lưu riêng.
     #[serde(deserialize_with = "or_glass::<_, false>")]
     pub frost_glass: GlassPrefs,
@@ -556,6 +608,9 @@ pub struct Settings {
     /// giữ trong bộ nhớ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keep_clipboard: bool,
+    /// Cài đặt chụp màn hình, phím tắt toàn cục và OCR cục bộ.
+    #[serde(deserialize_with = "lenient")]
+    pub capture: CaptureSettings,
 }
 
 impl Default for Settings {
@@ -589,16 +644,20 @@ impl Default for Settings {
             equalizer: true,
             video_thumb: true,
             music_border_width: MUSIC_BORDER_DEFAULT,
+            lyrics_sync_offset: 0,
             clock_date: false,
             closed_song_title: false,
+            closed_lyrics: false,
             time_format: TimeFormat::System,
             date_format: DateFormat::Full,
             todo: TodoSettings::default(),
             style: Style::Classic,
+            shape: NotchShape::Classic,
             frost_glass: GlassPrefs::defaults(Style::Frost),
             liquid_glass: GlassPrefs::defaults(Style::Liquid),
             devices: DeviceSettings::default(),
             keep_clipboard: false,
+            capture: CaptureSettings::default(),
         }
     }
 }
@@ -608,6 +667,9 @@ pub const SCALE_MAX: f32 = 1.6;
 pub const MUSIC_BORDER_MIN: f32 = 0.0;
 pub const MUSIC_BORDER_MAX: f32 = 5.0;
 pub const MUSIC_BORDER_DEFAULT: f32 = 1.5;
+pub const LYRICS_SYNC_MIN: i32 = -20;
+pub const LYRICS_SYNC_MAX: i32 = 20;
+pub const LYRICS_SYNC_STEP_S: f64 = 0.1;
 /// Các mốc thời gian chờ trước khi hiện linh vật (spec cài đặt, 5.3).
 pub const MASCOT_AFTER_OPTIONS: [u32; 4] = [30, 60, 90, 180];
 
@@ -638,9 +700,9 @@ pub struct ServiceNeeds {
 
 pub fn needs(s: &Settings) -> ServiceNeeds {
     ServiceNeeds {
-        media: s.pages.music || s.equalizer || s.closed_song_title,
+        media: s.pages.music || s.equalizer || s.closed_song_title || s.closed_lyrics,
         audio: s.huds.volume || s.pages.music,
-        lyrics: s.pages.music && s.lyrics_online,
+        lyrics: (s.pages.music || s.closed_lyrics) && s.lyrics_online,
         bluetooth: s.notices.headphones || s.devices.enabled,
         network: s.notices.network,
         brightness: s.huds.brightness,
@@ -737,6 +799,7 @@ impl Settings {
         } else {
             MUSIC_BORDER_DEFAULT
         };
+        self.lyrics_sync_offset = self.lyrics_sync_offset.clamp(LYRICS_SYNC_MIN, LYRICS_SYNC_MAX);
         let p = &mut self.pomodoro;
         p.focus_min = p.focus_min.clamp(1, 120);
         p.short_min = p.short_min.clamp(1, 60);
@@ -776,9 +839,25 @@ impl Settings {
         if !self.mascot {
             self.mascot_always = false;
         }
+        if self.closed_lyrics && self.closed_song_title {
+            self.closed_song_title = false;
+        }
         let pg = &self.pages;
         if !(pg.music || pg.pomodoro || pg.water || pg.shelf || pg.todo || pg.devices || pg.clipboard) {
             self.pages.music = true;
+        }
+        let norm_hk = |s: &str| {
+            let t = s.trim();
+            if t.is_empty() {
+                String::new()
+            } else {
+                crate::capture::hotkey::normalize_combo(t).unwrap_or_default()
+            }
+        };
+        self.capture.hotkey_capture = norm_hk(&self.capture.hotkey_capture);
+        self.capture.hotkey_with_notch = norm_hk(&self.capture.hotkey_with_notch);
+        if !matches!(self.capture.ocr_lang.as_str(), "auto" | "vi" | "cjk" | "ko" | "cyr" | "th") {
+            self.capture.ocr_lang = "auto".to_string();
         }
         self
     }
@@ -787,6 +866,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notch_shape_defaults_round_trips_and_falls_back() {
+        assert_eq!(Settings::default().shape, NotchShape::Classic);
+        for shape in [NotchShape::Classic, NotchShape::Floating] {
+            let mut s = Settings::default();
+            s.shape = shape;
+            let json = serde_json::to_string(&s).unwrap();
+            let back: Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.shape, shape);
+        }
+        let missing: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(missing.shape, NotchShape::Classic);
+        let invalid: Settings = serde_json::from_str(r#"{"shape":"Nope"}"#).unwrap();
+        assert_eq!(invalid.shape, NotchShape::Classic);
+    }
 
     #[test]
     fn mascot_kind_defaults_round_trips_and_falls_back() {
@@ -1297,5 +1392,66 @@ b	c"
         assert!(!Settings::default().from_a_newer_version());
         // Làm sạch không xóa bằng chứng trước khi ứng dụng quyết định không ghi.
         assert!(!s.clone().sanitized().from_a_newer_version());
+    }
+
+    #[test]
+    fn closed_lyrics_defaults_round_trips_and_requests_services() {
+        let mut s = Settings::default();
+        assert!(!s.closed_lyrics);
+        s.pages.music = false;
+        s.equalizer = false;
+        s.closed_song_title = false;
+        s.lyrics_online = true;
+        assert!(!needs(&s).media);
+        assert!(!needs(&s).lyrics);
+
+        s.closed_lyrics = true;
+        let json = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(back.closed_lyrics);
+        assert!(needs(&back).media);
+        assert!(needs(&back).lyrics);
+
+        s.lyrics_online = false;
+        assert!(needs(&s).media);
+        assert!(!needs(&s).lyrics);
+    }
+
+    #[test]
+    fn closed_song_title_and_closed_lyrics_are_mutually_exclusive() {
+        let mut both = Settings::default();
+        both.closed_song_title = true;
+        both.closed_lyrics = true;
+        let sanitized = both.sanitized();
+        assert!(sanitized.closed_lyrics);
+        assert!(!sanitized.closed_song_title);
+
+        for (title, lyrics) in [(true, false), (false, true), (false, false)] {
+            let mut s = Settings::default();
+            s.closed_song_title = title;
+            s.closed_lyrics = lyrics;
+            let back = s.sanitized();
+            assert_eq!(back.closed_song_title, title);
+            assert_eq!(back.closed_lyrics, lyrics);
+        }
+    }
+
+    #[test]
+    fn lyrics_sync_offset_defaults_round_trips_and_clamps() {
+        assert_eq!(Settings::default().lyrics_sync_offset, 0);
+        for v in [LYRICS_SYNC_MIN, -5, 0, 7, LYRICS_SYNC_MAX] {
+            let mut s = Settings::default();
+            s.lyrics_sync_offset = v;
+            let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.lyrics_sync_offset, v);
+        }
+        let bad: Settings = serde_json::from_str(r#"{"lyrics_sync_offset":"oops"}"#).unwrap();
+        assert_eq!(bad.lyrics_sync_offset, 0);
+        let mut high = Settings::default();
+        high.lyrics_sync_offset = 99;
+        assert_eq!(high.sanitized().lyrics_sync_offset, LYRICS_SYNC_MAX);
+        let mut low = Settings::default();
+        low.lyrics_sync_offset = -99;
+        assert_eq!(low.sanitized().lyrics_sync_offset, LYRICS_SYNC_MIN);
     }
 }

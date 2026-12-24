@@ -21,6 +21,85 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 
+/// `CF_DIB` (8) và `CF_DIBV5` (17) clipboard format constants.
+const CF_DIB: u32 = 8;
+const CF_DIBV5: u32 = 17;
+/// Giới hạn tối đa khi đọc ảnh DIB từ clipboard.
+const MAX_DIB_BYTES: usize = 64 * 1024 * 1024;
+const MAX_IMAGE_DIM: u32 = 8192;
+/// Kích thước thumbnail cho mỗi hàng ảnh trong trang Bộ nhớ tạm.
+const CLIP_THUMB_MAX_W: u32 = 56;
+const CLIP_THUMB_MAX_H: u32 = 36;
+
+/// Put an RGBA image on the clipboard as a 32-bit `CF_DIB` (`hwnd` becomes the owner).
+pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
+    let (w, h) = (rgba.width(), rgba.height());
+    if w == 0 || h == 0 {
+        return false;
+    }
+    let header_size = 40usize;
+    let Some(pixel_bytes) = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) else {
+        return false;
+    };
+    let Some(total_bytes) = header_size.checked_add(pixel_bytes) else {
+        return false;
+    };
+    let Some(_open) = OpenGuard::open(hwnd) else {
+        return false;
+    };
+    unsafe {
+        if let Err(e) = EmptyClipboard() {
+            crate::pwarn!("clipboard: EmptyClipboard failed ({e})");
+            return false;
+        }
+        let mem = match GlobalAlloc(GMEM_MOVEABLE, total_bytes) {
+            Ok(m) => m,
+            Err(e) => {
+                crate::pwarn!("clipboard: GlobalAlloc({total_bytes}) failed ({e})");
+                return false;
+            }
+        };
+        let dst = GlobalLock(mem) as *mut u8;
+        if dst.is_null() {
+            crate::pwarn!("clipboard: GlobalLock failed ({})", windows::core::Error::from_win32());
+            let _ = GlobalFree(mem);
+            return false;
+        }
+        // BITMAPINFOHEADER (bottom-up BGRA 32-bit).
+        let mut hdr = [0u8; 40];
+        hdr[0..4].copy_from_slice(&(40u32).to_le_bytes());
+        hdr[4..8].copy_from_slice(&(w as i32).to_le_bytes());
+        hdr[8..12].copy_from_slice(&(h as i32).to_le_bytes());
+        hdr[12..14].copy_from_slice(&(1u16).to_le_bytes());
+        hdr[14..16].copy_from_slice(&(32u16).to_le_bytes());
+        // BI_RGB = 0 (already zeroed).
+        hdr[20..24].copy_from_slice(&(pixel_bytes as u32).to_le_bytes());
+        std::ptr::copy_nonoverlapping(hdr.as_ptr(), dst, header_size);
+
+        let src = rgba.as_raw();
+        let row_bytes = w as usize * 4;
+        let out_pixels = std::slice::from_raw_parts_mut(dst.add(header_size), pixel_bytes);
+        for y in 0..h as usize {
+            let src_y = h as usize - 1 - y;
+            let s_row = &src[src_y * row_bytes..(src_y + 1) * row_bytes];
+            let d_row = &mut out_pixels[y * row_bytes..(y + 1) * row_bytes];
+            for (sp, dp) in s_row.as_chunks::<4>().0.iter().zip(d_row.as_chunks_mut::<4>().0.iter_mut()) {
+                dp[0] = sp[2]; // B
+                dp[1] = sp[1]; // G
+                dp[2] = sp[0]; // R
+                dp[3] = 255; // A
+            }
+        }
+        let _ = GlobalUnlock(mem);
+        if let Err(e) = SetClipboardData(CF_DIB, HANDLE(mem.0)) {
+            crate::pwarn!("clipboard: SetClipboardData(CF_DIB) failed ({e})");
+            let _ = GlobalFree(mem);
+            return false;
+        }
+        true
+    }
+}
+
 /// Largest clipboard text we read or write: 1 MiB of UTF-16 (512 Ki units).
 const MAX_TEXT_UNITS: usize = 1024 * 1024 / 2;
 
@@ -37,9 +116,10 @@ pub fn read_text(hwnd: HWND) -> Option<String> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum HistoryRead {
     Text(String),
+    Image(image::RgbaImage),
     /// Trình quản lý mật khẩu (hoặc app khác) yêu cầu loại trừ.
     Private,
-    /// Không có văn bản (ảnh, tệp, rỗng) hoặc không mở được.
+    /// Không có văn bản hay ảnh đọc được, hoặc không mở được clipboard.
     Nothing,
 }
 
@@ -72,11 +152,232 @@ pub fn read_for_history(hwnd: HWND) -> HistoryRead {
         if is_private() {
             return HistoryRead::Private;
         }
-        match read_unicode_text() {
-            Some(t) => HistoryRead::Text(t),
-            None => HistoryRead::Nothing,
+        if let Some(t) = read_unicode_text() {
+            if !t.trim().is_empty() {
+                return HistoryRead::Text(t);
+            }
+        }
+        if let Some(img) = read_dib_image() {
+            return HistoryRead::Image(img);
+        }
+        HistoryRead::Nothing
+    }
+}
+
+fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
+    bytes
+        .get(off..off + 4)
+        .and_then(|s| <[u8; 4]>::try_from(s).ok())
+        .map(u32::from_le_bytes)
+}
+
+fn read_i32_le(bytes: &[u8], off: usize) -> Option<i32> {
+    bytes
+        .get(off..off + 4)
+        .and_then(|s| <[u8; 4]>::try_from(s).ok())
+        .map(i32::from_le_bytes)
+}
+
+fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
+    bytes
+        .get(off..off + 2)
+        .and_then(|s| <[u8; 2]>::try_from(s).ok())
+        .map(u16::from_le_bytes)
+}
+
+fn extract_channel(px: u32, mask: u32) -> u8 {
+    if mask == 0 {
+        return 0;
+    }
+    let shift = mask.trailing_zeros();
+    let max = mask >> shift;
+    if max == 0 {
+        return 0;
+    }
+    (((px & mask) >> shift) as u64 * 255 / max as u64).min(255) as u8
+}
+
+/// Giải mã `CF_DIB` / `CF_DIBV5` (24-bit `BI_RGB`, 32-bit `BI_RGB` và 32-bit
+/// `BI_BITFIELDS`, bottom-up hoặc top-down) thành ảnh `RgbaImage`.
+pub(crate) fn decode_dib(bytes: &[u8]) -> Option<image::RgbaImage> {
+    if bytes.len() < 40 {
+        return None;
+    }
+    let hdr_size = read_u32_le(bytes, 0)? as usize;
+    if hdr_size < 40 || hdr_size > bytes.len() {
+        return None;
+    }
+    let width_i = read_i32_le(bytes, 4)?;
+    let height_i = read_i32_le(bytes, 8)?;
+    let planes = read_u16_le(bytes, 12)?;
+    let bpp = read_u16_le(bytes, 14)?;
+    let compression = read_u32_le(bytes, 16)?;
+    let clr_used = read_u32_le(bytes, 32)? as usize;
+    if width_i <= 0 || height_i == 0 || planes != 1 || !matches!(bpp, 24 | 32) {
+        return None;
+    }
+    let w = width_i as u32;
+    let h = height_i.unsigned_abs();
+    let top_down = height_i < 0;
+    if w == 0 || h == 0 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM {
+        return None;
+    }
+    let palette_bytes = clr_used.checked_mul(4)?;
+    let (offset, masks) = match (compression, bpp) {
+        (0, _) => (hdr_size.checked_add(palette_bytes)?, None),
+        (3, 32) => {
+            if hdr_size >= 52 {
+                let r = read_u32_le(bytes, 40)?;
+                let g = read_u32_le(bytes, 44)?;
+                let b = read_u32_le(bytes, 48)?;
+                let a = if hdr_size >= 56 { read_u32_le(bytes, 52)? } else { 0 };
+                (hdr_size.checked_add(palette_bytes)?, Some((r, g, b, a)))
+            } else if bytes.len() >= 52 {
+                let r = read_u32_le(bytes, 40)?;
+                let g = read_u32_le(bytes, 44)?;
+                let b = read_u32_le(bytes, 48)?;
+                (52usize.checked_add(palette_bytes)?, Some((r, g, b, 0)))
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let row_bits = (w as usize).checked_mul(bpp as usize)?;
+    let stride = row_bits.checked_add(31)?.checked_div(32)?.checked_mul(4)?;
+    let total_src = stride.checked_mul(h as usize)?;
+    let end = offset.checked_add(total_src)?;
+    if end > bytes.len() {
+        return None;
+    }
+    let pixel_count = (w as usize).checked_mul(h as usize)?;
+    let mut rgba = vec![0u8; pixel_count.checked_mul(4)?];
+    let dst_row_bytes = w as usize * 4;
+    let src = &bytes[offset..end];
+    let mut any_alpha = false;
+    let force_opaque = bpp == 24 || masks.is_some_and(|(_, _, _, a)| a == 0);
+
+    for y in 0..h as usize {
+        let src_y = if top_down { y } else { h as usize - 1 - y };
+        let s_row = &src[src_y * stride..src_y * stride + stride];
+        let d_row = &mut rgba[y * dst_row_bytes..(y + 1) * dst_row_bytes];
+        match (bpp, masks) {
+            (24, _) => {
+                for x in 0..w as usize {
+                    let s = x * 3;
+                    let d = x * 4;
+                    d_row[d] = s_row[s + 2];
+                    d_row[d + 1] = s_row[s + 1];
+                    d_row[d + 2] = s_row[s];
+                    d_row[d + 3] = 255;
+                }
+            }
+            (32, None) => {
+                for x in 0..w as usize {
+                    let d = x * 4;
+                    let a = s_row[d + 3];
+                    any_alpha |= a != 0;
+                    d_row[d] = s_row[d + 2];
+                    d_row[d + 1] = s_row[d + 1];
+                    d_row[d + 2] = s_row[d];
+                    d_row[d + 3] = a;
+                }
+            }
+            (32, Some((rm, gm, bm, am))) => {
+                for x in 0..w as usize {
+                    let d = x * 4;
+                    let px = u32::from_le_bytes([s_row[d], s_row[d + 1], s_row[d + 2], s_row[d + 3]]);
+                    let a = if am == 0 { 255 } else { extract_channel(px, am) };
+                    any_alpha |= a != 0;
+                    d_row[d] = extract_channel(px, rm);
+                    d_row[d + 1] = extract_channel(px, gm);
+                    d_row[d + 2] = extract_channel(px, bm);
+                    d_row[d + 3] = a;
+                }
+            }
+            _ => return None,
         }
     }
+
+    if !force_opaque && !any_alpha {
+        for px in rgba.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+    }
+
+    image::RgbaImage::from_raw(w, h, rgba)
+}
+
+unsafe fn read_dib_image() -> Option<image::RgbaImage> {
+    for fmt in [CF_DIBV5, CF_DIB] {
+        if IsClipboardFormatAvailable(fmt).is_err() {
+            continue;
+        }
+        let Ok(handle) = GetClipboardData(fmt) else {
+            continue;
+        };
+        let mem = HGLOBAL(handle.0);
+        let size = GlobalSize(mem);
+        if !(40..=MAX_DIB_BYTES).contains(&size) {
+            continue;
+        }
+        let ptr = GlobalLock(mem) as *const u8;
+        if ptr.is_null() {
+            continue;
+        }
+        let decoded = decode_dib(std::slice::from_raw_parts(ptr, size));
+        let _ = GlobalUnlock(mem);
+        if decoded.is_some() {
+            return decoded;
+        }
+    }
+    None
+}
+
+/// Tạo thumbnail BGRA premultiplied nhỏ gọn (tối đa 56×36 px) giữ đúng tỷ lệ khung hình.
+pub fn make_clip_thumbnail(rgba: &image::RgbaImage) -> crate::gfx::Image {
+    let (w, h) = (rgba.width().max(1), rgba.height().max(1));
+    let scale = (CLIP_THUMB_MAX_W as f32 / w as f32)
+        .min(CLIP_THUMB_MAX_H as f32 / h as f32)
+        .min(1.0);
+    let tw = ((w as f32 * scale).round() as u32).max(1);
+    let th = ((h as f32 * scale).round() as u32).max(1);
+    let resized = if tw == w && th == h {
+        std::borrow::Cow::Borrowed(rgba)
+    } else {
+        std::borrow::Cow::Owned(image::imageops::resize(rgba, tw, th, image::imageops::FilterType::Triangle))
+    };
+    let mut bgra = Vec::with_capacity((tw * th * 4) as usize);
+    for px in resized.as_raw().as_chunks::<4>().0 {
+        let a = px[3] as u16;
+        bgra.push(((px[2] as u16 * a + 127) / 255) as u8);
+        bgra.push(((px[1] as u16 * a + 127) / 255) as u8);
+        bgra.push(((px[0] as u16 * a + 127) / 255) as u8);
+        bgra.push(px[3]);
+    }
+    crate::gfx::ImageData::new(tw, th, bgra)
+}
+
+pub fn encode_clip_png(rgba: &image::RgbaImage) -> Option<Vec<u8>> {
+    crate::services::screenshot::encode_png(rgba).ok()
+}
+
+pub fn decode_clip_png(png: &[u8]) -> Option<image::RgbaImage> {
+    image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()
+        .map(|i| i.to_rgba8())
+}
+
+/// Mã băm FNV-1a 64-bit theo kích thước và pixel RGBA để khử ảnh trùng.
+pub fn hash_rgba(rgba: &image::RgbaImage) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in rgba.width().to_le_bytes().into_iter().chain(rgba.height().to_le_bytes()) {
+        h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    for &b in rgba.as_raw() {
+        h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 /// Một định dạng đã đăng ký với tên đó, nếu đang có trong clipboard.
@@ -273,5 +574,86 @@ mod tests {
         let mut u = utf16("ok \u{1F600}");
         u.pop(); // cut the low surrogate, as a size cap would
         assert_eq!(decode_clipboard_text(&u).as_deref(), Some("ok "));
+    }
+
+    fn dib_header(w: i32, h: i32, bpp: u16, compression: u32, extra: &[u8]) -> Vec<u8> {
+        let mut buf = vec![0u8; 40 + extra.len()];
+        let hdr_size = if compression == 3 && extra.len() >= 16 { 56u32 } else { 40u32 };
+        buf[0..4].copy_from_slice(&hdr_size.to_le_bytes());
+        buf[4..8].copy_from_slice(&w.to_le_bytes());
+        buf[8..12].copy_from_slice(&h.to_le_bytes());
+        buf[12..14].copy_from_slice(&1u16.to_le_bytes());
+        buf[14..16].copy_from_slice(&bpp.to_le_bytes());
+        buf[16..20].copy_from_slice(&compression.to_le_bytes());
+        buf[40..].copy_from_slice(extra);
+        buf
+    }
+
+    #[test]
+    fn decode_dib_32bit_bottom_up_zero_alpha_becomes_opaque() {
+        let mut dib = dib_header(2, 2, 32, 0, &[]);
+        // Bottom row: red, green; top row: blue, white (all alpha 0).
+        dib.extend_from_slice(&[0, 0, 255, 0, 0, 255, 0, 0]);
+        dib.extend_from_slice(&[255, 0, 0, 0, 255, 255, 255, 0]);
+        let img = decode_dib(&dib).unwrap();
+        assert_eq!(img.dimensions(), (2, 2));
+        assert_eq!(img.get_pixel(0, 0).0, [0, 0, 255, 255]);
+        assert_eq!(img.get_pixel(1, 0).0, [255, 255, 255, 255]);
+        assert_eq!(img.get_pixel(0, 1).0, [255, 0, 0, 255]);
+        assert_eq!(img.get_pixel(1, 1).0, [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn decode_dib_32bit_top_down_preserves_real_alpha() {
+        let mut dib = dib_header(1, -2, 32, 0, &[]);
+        dib.extend_from_slice(&[10, 20, 30, 128]);
+        dib.extend_from_slice(&[40, 50, 60, 0]);
+        let img = decode_dib(&dib).unwrap();
+        assert_eq!(img.get_pixel(0, 0).0, [30, 20, 10, 128]);
+        assert_eq!(img.get_pixel(0, 1).0, [60, 50, 40, 0]);
+    }
+
+    #[test]
+    fn decode_dib_24bit_handles_padded_stride() {
+        let mut dib = dib_header(1, 2, 24, 0, &[]);
+        // Stride for 1px * 24bpp = 4 bytes (3 BGR + 1 pad).
+        dib.extend_from_slice(&[1, 2, 3, 0xAA]); // bottom row (y=1)
+        dib.extend_from_slice(&[4, 5, 6, 0xBB]); // top row (y=0)
+        let img = decode_dib(&dib).unwrap();
+        assert_eq!(img.get_pixel(0, 0).0, [6, 5, 4, 255]);
+        assert_eq!(img.get_pixel(0, 1).0, [3, 2, 1, 255]);
+    }
+
+    #[test]
+    fn decode_dib_bitfields_and_invalid() {
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&0x00FF_0000u32.to_le_bytes()); // R
+        extra.extend_from_slice(&0x0000_FF00u32.to_le_bytes()); // G
+        extra.extend_from_slice(&0x0000_00FFu32.to_le_bytes()); // B
+        extra.extend_from_slice(&0xFF00_0000u32.to_le_bytes()); // A
+        let mut dib = dib_header(1, -1, 32, 3, &extra);
+        dib.extend_from_slice(&0x80_11_22_33u32.to_le_bytes());
+        let img = decode_dib(&dib).unwrap();
+        assert_eq!(img.get_pixel(0, 0).0, [0x11, 0x22, 0x33, 0x80]);
+
+        assert!(decode_dib(&[0u8; 10]).is_none());
+        assert!(decode_dib(&dib_header(0, 1, 32, 0, &[])).is_none());
+        assert!(decode_dib(&dib_header(2, 2, 16, 0, &[])).is_none());
+    }
+
+    #[test]
+    fn make_clip_thumbnail_scales_and_premultiplies() {
+        let mut rgba = image::RgbaImage::new(200, 100);
+        for px in rgba.pixels_mut() {
+            *px = image::Rgba([200, 100, 50, 128]);
+        }
+        let thumb = make_clip_thumbnail(&rgba);
+        assert!(thumb.width <= CLIP_THUMB_MAX_W && thumb.height <= CLIP_THUMB_MAX_H);
+        assert_eq!(thumb.width, 56);
+        assert_eq!(thumb.height, 28);
+        assert_eq!(thumb.pixels.len(), (thumb.width * thumb.height * 4) as usize);
+        // Premultiplied BGRA check.
+        assert_eq!(thumb.pixels[3], 128);
+        assert!(thumb.pixels[2] < 200);
     }
 }

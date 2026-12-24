@@ -304,7 +304,17 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
 
     // Recessed slim track
     ui.c.fill_rrect(track, 2.25, c.off.with_alpha(0.28));
-    if f > 0.0 {
+    if min < 0.0 && max > 0.0 {
+        let zero_f = (-min / (max - min)).clamp(0.0, 1.0);
+        let zero_x = track.x + track.w * zero_f;
+        let thumb_x = track.x + track.w * f;
+        let tick = Rect::new(zero_x - 0.75, track.center().y - 5.0, 1.5, 10.0);
+        ui.c.fill_rrect(tick, 0.75, c.text2.with_alpha(0.45));
+        let (x0, x1) = if thumb_x >= zero_x { (zero_x, thumb_x) } else { (thumb_x, zero_x) };
+        if x1 - x0 > 0.5 {
+            ui.c.fill_rrect(Rect::new(x0, track.y, x1 - x0, track.h), 2.25, c.selected);
+        }
+    } else if f > 0.0 {
         let fill = Rect::new(track.x, track.y, (track.w * f).max(4.5), track.h);
         ui.c.fill_rrect(fill, 2.25, c.selected);
     }

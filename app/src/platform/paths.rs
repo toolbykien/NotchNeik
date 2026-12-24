@@ -45,6 +45,16 @@ pub fn clipboard_path() -> PathBuf {
     data_dir().join("clipboard.json")
 }
 
+/// Thư mục lưu ảnh PNG của lịch sử bảng nhớ tạm khi bật "Lưu lịch sử".
+pub fn clip_images_dir() -> PathBuf {
+    data_dir().join("clipboard_images")
+}
+
+/// Thư mục tạm chứa ảnh PNG khi kéo-thả mục ảnh từ lịch sử bảng nhớ tạm ra ngoài.
+pub fn clip_drag_dir() -> PathBuf {
+    cache_dir().join("clip_drag")
+}
+
 pub fn log_path() -> PathBuf {
     cache_dir().join("notchneik.log")
 }

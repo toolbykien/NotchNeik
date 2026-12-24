@@ -2,6 +2,33 @@
 
 use super::*;
 
+fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    Rect::new(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        a.w + (b.w - a.w) * t,
+        a.h + (b.h - a.h) * t,
+    )
+}
+
+fn art_morph_ease(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}
+
+fn is_music_mode(m: &Mode) -> bool {
+    matches!(m, Mode::Open(PageKind::Music) | Mode::Lyrics)
+}
+
+fn art_morph_target(st: &AppState, mode: &Mode, body: Rect, lay: Rect) -> Option<(Rect, f32)> {
+    match mode {
+        Mode::Closed => activities::closed_art_rect(st, body),
+        Mode::Open(PageKind::Music) => pages::music::open_art_rect(st, lay, false),
+        Mode::Lyrics => pages::music::open_art_rect(st, lay, true),
+        _ => None,
+    }
+}
+
 impl App {
     // ------------------------------------------------------------ frame
 
@@ -13,6 +40,10 @@ impl App {
 
     /// Vẽ và hiển thị một khung hình. `tick` là vblank đã kích hoạt nó.
     pub(super) fn frame(&mut self, tick: Option<FrameTick>) {
+        if self.capture_restore_notch {
+            self.clock.set_active(false);
+            return;
+        }
         let rendered_at = clock::mono();
         self.refresh_time();
         let shelf_visible = self.expanded && !self.planner_open && self.st.page == PageKind::Shelf;
@@ -20,6 +51,9 @@ impl App {
             self.refresh_shelf();
         }
         self.shelf_visible = shelf_visible;
+        let target = self.target_mode();
+        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating;
+        self.island.set_floating(floating, top_gap_for(&target, &self.st));
         // Cửa sổ phóng to hoặc thu nhỏ ngay trước một khung hình hoàn chỉnh,
         // không bao giờ giữa chừng hai khung hình (D62).
         self.layout_surface();
@@ -35,10 +69,39 @@ impl App {
         self.st.now = self.st.now.max(anim_t);
         let now = self.st.now;
 
-        let target = self.target_mode();
         let mut retarget = false;
         if target != self.mode {
             let new_content = activities::content_key(&target) != activities::content_key(&self.mode);
+            let prev_body = self.island.body_rect_at(self.cx);
+            let prev_tgt = self.island.target();
+            let prev_lay = match self.mode {
+                Mode::Open(_) | Mode::Lyrics | Mode::Planner => {
+                    Rect::new(prev_body.center().x - prev_tgt.w / 2.0, prev_body.y, prev_tgt.w, prev_tgt.h)
+                }
+                _ => prev_body,
+            };
+            let eligible = !self.st.settings.minimal
+                && ((matches!(self.mode, Mode::Closed) && is_music_mode(&target))
+                    || (is_music_mode(&self.mode) && matches!(target, Mode::Closed))
+                    || (is_music_mode(&self.mode) && is_music_mode(&target)));
+            if eligible {
+                let sample = self.art_morph.as_ref().and_then(|am| {
+                    let t = ((now - am.started_at) / ART_MORPH_S).clamp(0.0, 1.0) as f32;
+                    let e = art_morph_ease(t);
+                    let to = art_morph_target(&self.st, &self.mode, prev_body, prev_lay)?;
+                    Some((lerp_rect(am.from_rect, to.0, e), am.from_radius + (to.1 - am.from_radius) * e))
+                });
+                let start = sample.or_else(|| art_morph_target(&self.st, &self.mode, prev_body, prev_lay));
+                self.art_morph = start.map(|(from_rect, from_radius)| ArtMorph {
+                    from_rect,
+                    from_radius,
+                    started_at: now,
+                    opening: is_music_mode(&target),
+                    from_music: is_music_mode(&self.mode),
+                });
+            } else {
+                self.art_morph = None;
+            }
             // Một chuyển đổi quay đầu giữa lúc mờ dần (con trỏ quay lại trong
             // lúc notch đang đóng): nội dung quay lại là thứ vẫn đang thoát ra,
             // nên hiện tiếp từ mức alpha hiện tại chứ không từ đầu.
@@ -77,7 +140,7 @@ impl App {
         let body = self.island.body_rect_at(self.cx);
         let canvas_r = self.island.canvas_rect_at(self.cx);
         let geom = self.island.current();
-        let shoulder = shoulder_for(geom.r);
+        let shoulder = self.island.shoulder();
         let content_alpha = self.island.content_alpha();
         // Xóa vùng notch đã che ở khung hình trước và khung hình này.
         let canvas_px = px_rect(canvas_r, scale, 1, sw, sh);
@@ -96,7 +159,6 @@ impl App {
         // Nội dung chỉ được cắt theo đường bao khi viền hoặc nội dung đang
         // chuyển động. Khi đứng yên mọi thứ nằm gọn bên trong thân, nên bỏ
         // qua lớp mặt nạ giúp các khung hình nền nhẹ nhàng.
-        let morphing = !self.island.settled() || self.outgoing.is_some();
         let mode = self.mode.clone();
         // Các trang được bố trí theo kích thước cuối cùng và căn giữa trong
         // viền đang chuyển động, để phần đầu và thân không bị trượt theo mép:
@@ -108,6 +170,32 @@ impl App {
             }
             _ => body,
         };
+        let morph_draw = self.art_morph.as_ref().and_then(|am| {
+            let elapsed = now - am.started_at;
+            if elapsed >= ART_MORPH_S || am.opening != is_music_mode(&mode) {
+                return None;
+            }
+            let m = self.st.media.as_ref()?;
+            let img = m.art.clone()?;
+            let (to_rect, to_radius) = art_morph_target(&self.st, &mode, body, lay)?;
+            let e = art_morph_ease((elapsed / ART_MORPH_S) as f32);
+            let rect = lerp_rect(am.from_rect, to_rect, e);
+            let radius = am.from_radius + (to_radius - am.from_radius) * e;
+            let glow_alpha = if am.from_music && am.opening {
+                1.0
+            } else if am.opening {
+                e
+            } else {
+                1.0 - e
+            };
+            let accent = m.art_color.unwrap_or_else(|| img.accent_color());
+            Some((img, rect, radius, glow_alpha, m.is_playing(), accent))
+        });
+        if self.art_morph.is_some() && morph_draw.is_none() {
+            self.art_morph = None;
+        }
+        self.st.hide_music_art = morph_draw.is_some();
+        let morphing = !self.island.settled() || self.outgoing.is_some() || morph_draw.is_some();
         let mut wheel_left = 0.0;
         // Kính (D113): chỉ sao chép màn hình khi dùng kiểu Mờ hoặc Lỏng, notch
         // đang hiện và GPU thật đang vẽ (không phải software hay WARP); lớp kính
@@ -206,6 +294,20 @@ impl App {
                 if !glassy {
                     let border = if music_glow.is_some() { None } else { Some(canvas.look().border) };
                     canvas.notch(body, geom.r, shoulder, palette::ISLAND, border);
+                    if style == notchneik_core::settings::Style::Smoke {
+                        canvas.push_shape_mask(body, geom.r, shoulder);
+                        canvas.unthemed(|c| {
+                            let sheen_h = (body.h * 0.45).max(12.0);
+                            c.fill_rrect_gradient(
+                                Rect::new(body.x - shoulder, body.y, body.w + 2.0 * shoulder, sheen_h),
+                                0.0,
+                                Color::white(0.08),
+                                Color::white(0.0),
+                                false,
+                            );
+                        });
+                        canvas.pop_shape_mask();
+                    }
                 }
                 if let Some((color, width)) = music_glow {
                     canvas.notch_border(body, geom.r, shoulder, color, width);
@@ -251,6 +353,13 @@ impl App {
                 } else {
                     draw_content(&mut canvas, &mut self.input, &mut hits, &mut self.st, &mode, lay, now)
                 };
+                if let Some((img, rect, radius, glow_alpha, playing, accent)) = morph_draw.as_ref() {
+                    if *playing && *glow_alpha > 0.02 {
+                        canvas.fill_circle_glow(rect.center(), rect.w.max(rect.h) * 0.72, accent.with_alpha(0.28 * *glow_alpha));
+                    }
+                    canvas.image(img, *rect, *radius);
+                    canvas.stroke_rrect(rect.inset(0.5, 0.5), (*radius - 0.5).max(0.0), Color::white(0.16), 1.0);
+                }
                 wheel_left = self.input.wheel;
                 if morphing {
                     canvas.pop_shape_mask();
@@ -264,6 +373,7 @@ impl App {
                 (false, false, None, false, None)
             }
         };
+        self.st.hide_music_art = false;
         if drawn {
             if let Err(e) = self.gfx.end() {
                 pwarn!("EndDraw failed: {e}");
@@ -326,7 +436,7 @@ impl App {
                 self.update_hit_mask(now);
             }
         }
-        if drawn && !self.shown && !self.fullscreen {
+        if drawn && !self.shown && !self.fullscreen && !self.capture_restore_notch {
             self.shown = true;
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -357,7 +467,8 @@ impl App {
         // mỗi n nhịp làm tươi.
         // Chuyển động thật: không tính việc vẽ lại do đổi renderer hay các
         // khung hình nền (`ui_live`, bộ cân bằng âm thanh).
-        let motion = !self.island.settled() || anim || repaint || had_cmds || self.outgoing.is_some() || glass_fading;
+        let motion =
+            !self.island.settled() || anim || repaint || had_cmds || self.outgoing.is_some() || self.art_morph.is_some() || glass_fading;
         let moving = motion || renderer_changed;
         // Nhịp nền: thanh tiến trình khi mở ở ~30 fps, bộ cân bằng âm thanh khi
         // đóng ở ~8 fps (D39).
@@ -929,8 +1040,20 @@ impl App {
         }
     }
 
-    /// Có nội dung vừa được sao chép: thêm vào lịch sử, trừ dữ liệu riêng tư
-    /// (D142). Log không ghi nội dung văn bản.
+    /// Loại bỏ các ảnh không còn nằm trong lịch sử bộ nhớ tạm (bị xóa hoặc đẩy ra).
+    fn sync_clip_images(&mut self) {
+        let alive: std::collections::HashSet<u64> = self.st.clips.items.iter().filter(|c| c.is_image()).map(|c| c.id).collect();
+        self.st.clip_images.retain(|id, _| alive.contains(id));
+    }
+
+    fn has_pending_drag(&self) -> bool {
+        self.pending_deferred
+            .iter()
+            .any(|d| matches!(d, Deferred::DragOut(_) | Deferred::DragOutText(_) | Deferred::DragOutTempFile(_)))
+    }
+
+    /// Có nội dung vừa được sao chép: thêm vào lịch sử (văn bản hoặc ảnh), trừ
+    /// dữ liệu riêng tư (D142). Log không ghi nội dung văn bản.
     pub(super) fn on_clipboard_update(&mut self) {
         if !self.clip_listening {
             return;
@@ -938,7 +1061,24 @@ impl App {
         match services::clipboard::read_for_history(self.helper) {
             services::clipboard::HistoryRead::Text(t) => {
                 if self.st.clips.add(&t, clock::wall() as i64).is_some() {
+                    self.sync_clip_images();
                     pdebug!("clipboard: added");
+                    if self.expanded && self.st.page == PageKind::Clipboard {
+                        self.request_frame();
+                    }
+                }
+            }
+            services::clipboard::HistoryRead::Image(rgba) => {
+                let (w, h) = rgba.dimensions();
+                let hash = services::clipboard::hash_rgba(&rgba);
+                let Some(png) = services::clipboard::encode_clip_png(&rgba) else {
+                    return;
+                };
+                let thumb = services::clipboard::make_clip_thumbnail(&rgba);
+                if let Some(id) = self.st.clips.add_image(w, h, hash, clock::wall() as i64) {
+                    self.st.clip_images.insert(id, state::ClipImageData { png, thumb });
+                    self.sync_clip_images();
+                    pdebug!("clipboard: image added ({w}x{h})");
                     if self.expanded && self.st.page == PageKind::Clipboard {
                         self.request_frame();
                     }
@@ -974,36 +1114,78 @@ impl App {
                 services::clipboard::set_text(self.hwnd, &text);
                 pinfo!("notes: copied");
             }
+            NoteCmd::DragOut(text) => {
+                if !text.is_empty() && !self.has_pending_drag() {
+                    self.pending_deferred.push(Deferred::DragOutText(text));
+                }
+            }
         }
         self.request_frame();
     }
 
     pub(super) fn clip_cmd(&mut self, c: ClipCmd) {
-        let clips = &mut self.st.clips;
         match c {
             ClipCmd::Copy(id) => {
-                if let Some(text) = clips.get(id).map(|c| c.text.clone()) {
+                let is_img = self.st.clips.get(id).is_some_and(|c| c.is_image());
+                if is_img {
+                    if let Some(rgba) = self
+                        .st
+                        .clip_images
+                        .get(&id)
+                        .and_then(|d| services::clipboard::decode_clip_png(&d.png))
+                    {
+                        if services::clipboard::set_image(self.hwnd, &rgba) {
+                            pinfo!("clipboard: image copied again");
+                        }
+                    }
+                } else if let Some(text) = self.st.clips.get(id).map(|c| c.text.clone()) {
                     // Quay lại qua WM_CLIPBOARDUPDATE và đưa lên đầu mà không bị trùng.
                     services::clipboard::set_text(self.hwnd, &text);
                     pinfo!("clipboard: copied again");
                 }
             }
             ClipCmd::Pin(id, on) => {
-                if !clips.set_pinned(id, on) {
+                if !self.st.clips.set_pinned(id, on) {
                     pinfo!("clipboard: pin refused (full)");
                 }
             }
-            ClipCmd::Remove(id) => clips.remove(id),
+            ClipCmd::Remove(id) => {
+                self.st.clips.remove(id);
+                self.sync_clip_images();
+            }
             ClipCmd::Clear => {
-                clips.clear_unpinned();
+                self.st.clips.clear_unpinned();
+                self.sync_clip_images();
                 pinfo!("clipboard: cleared");
+            }
+            ClipCmd::DragOut(id) => {
+                if self.has_pending_drag() {
+                    return;
+                }
+                let Some(clip) = self.st.clips.get(id) else {
+                    return;
+                };
+                if clip.is_image() {
+                    if let Some(img) = self.st.clip_images.get(&id) {
+                        let dir = paths::clip_drag_dir();
+                        if std::fs::create_dir_all(&dir).is_ok() {
+                            let path = dir.join(format!("clip_{id}.png"));
+                            if std::fs::write(&path, &img.png).is_ok() {
+                                self.pending_deferred
+                                    .push(Deferred::DragOutTempFile(path.to_string_lossy().to_string()));
+                            }
+                        }
+                    }
+                } else if !clip.text.is_empty() {
+                    self.pending_deferred.push(Deferred::DragOutText(clip.text.clone()));
+                }
             }
         }
         self.request_frame();
     }
 
-    /// Khi bật "Lưu lịch sử", ghi dữ liệu vào `clipboard.json` (lúc thoát, khi
-    /// bật tùy chọn và khi đăng xuất Windows; không ghi mỗi lần sao chép).
+    /// Khi bật "Lưu lịch sử", ghi dữ liệu vào `clipboard.json` cùng các ảnh PNG
+    /// trong `clipboard_images/` (lúc thoát, khi bật tùy chọn và khi đăng xuất).
     pub(super) fn save_clips(&mut self) {
         if !self.st.settings.keep_clipboard {
             return;
@@ -1011,6 +1193,40 @@ impl App {
         match serde_json::to_vec(&self.st.clips) {
             Ok(bytes) => self.saver.save(paths::clipboard_path(), bytes),
             Err(e) => pwarn!("clipboard: saving the history failed ({e})"),
+        }
+        let img_dir = paths::clip_images_dir();
+        let img_ids: std::collections::HashSet<u64> = self.st.clips.items.iter().filter(|c| c.is_image()).map(|c| c.id).collect();
+        if img_ids.is_empty() {
+            let _ = std::fs::remove_dir_all(&img_dir);
+            return;
+        }
+        if let Err(e) = std::fs::create_dir_all(&img_dir) {
+            pwarn!("clipboard: creating image dir failed ({e})");
+            return;
+        }
+        for &id in &img_ids {
+            let path = img_dir.join(format!("{id}.png"));
+            if !path.exists() {
+                if let Some(data) = self.st.clip_images.get(&id) {
+                    if let Err(e) = std::fs::write(&path, &data.png) {
+                        pwarn!("clipboard: saving image #{id} failed ({e})");
+                    }
+                }
+            }
+        }
+        if let Ok(entries) = std::fs::read_dir(&img_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let keep = path
+                    .extension()
+                    .is_some_and(|ext| ext == "png")
+                    .then(|| path.file_stem()?.to_str()?.parse::<u64>().ok())
+                    .flatten()
+                    .is_some_and(|id| img_ids.contains(&id));
+                if !keep {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
         }
     }
 
@@ -1032,12 +1248,149 @@ impl App {
 
     /// Xử lý thông điệp của cửa sổ cài đặt. Vẽ lại với cài đặt hiện tại và áp
     /// dụng thay đổi; khi đóng cửa sổ thì giải phóng hoàn toàn.
+    pub(super) fn begin_capture(&mut self, hide_notch: bool) {
+        if self.capture_win.is_some() {
+            return;
+        }
+        if hide_notch {
+            self.capture_restore_notch = true;
+            self.clock.set_active(false);
+            unsafe {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            }
+            self.gfx.set_shown(false);
+            self.shown = false;
+            unsafe {
+                SetTimer(self.hwnd, TIMER_CAPTURE_DELAY, CAPTURE_DELAY_MS, None);
+            }
+        } else {
+            self.capture_restore_notch = false;
+            self.finish_begin_capture();
+        }
+    }
+
+    pub(super) fn finish_begin_capture(&mut self) {
+        if self.capture_win.is_some() {
+            return;
+        }
+        if self.capture_restore_notch {
+            unsafe {
+                let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            }
+        }
+        let screen = match services::screenshot::capture_active_monitor() {
+            Ok(s) => s,
+            Err(e) => {
+                pwarn!("capture: failed ({e})");
+                self.restore_notch_after_capture();
+                return;
+            }
+        };
+        let show_shelf = self.st.settings.pages.shelf;
+        let ocr_lang = self.st.settings.capture.ocr_lang.clone();
+        match crate::capture_window::CaptureWindow::open(screen, ocr_lang, show_shelf, self.st.ocr_download.clone()) {
+            Ok(win) => {
+                self.capture_win = Some(win);
+            }
+            Err(e) => {
+                pwarn!("capture: window open failed ({e})");
+                self.restore_notch_after_capture();
+            }
+        }
+    }
+
+    fn restore_notch_after_capture(&mut self) {
+        if self.capture_restore_notch {
+            self.capture_restore_notch = false;
+            if !self.fullscreen {
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                }
+                self.gfx.set_shown(true);
+                self.shown = true;
+                self.raise();
+                self.request_frame();
+            }
+        }
+    }
+
+    fn close_capture_window(&mut self) {
+        self.capture_win = None;
+        self.restore_notch_after_capture();
+    }
+
+    fn save_capture_to_dir(&mut self, rgba: &image::RgbaImage) -> Option<std::path::PathBuf> {
+        let dir = crate::paths::data_dir().join("captures");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return None;
+        }
+        let path = dir.join(services::screenshot::default_filename());
+        let bytes = services::screenshot::encode_png(rgba).ok()?;
+        std::fs::write(&path, bytes).ok()?;
+        Some(path)
+    }
+
+    pub(super) fn handle_capture(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        let res = self.capture_win.as_mut()?.handle(msg, wp, lp);
+        let action = self.capture_win.as_mut().and_then(|w| w.take_action());
+        if let Some(action) = action {
+            use crate::capture_window::CaptureAction;
+            match action {
+                CaptureAction::Copy(rgba) => {
+                    let _ = services::clipboard::set_image(self.hwnd, &rgba);
+                    self.close_capture_window();
+                }
+                CaptureAction::Save(rgba) => {
+                    let owner = self.capture_win.as_ref().map(|w| w.hwnd).unwrap_or(self.hwnd);
+                    self.close_capture_window();
+                    let _ = owner;
+                    let def_name = services::screenshot::default_filename();
+                    if let Some(path) = services::screenshot::save_png_dialog(self.hwnd, &def_name) {
+                        match services::screenshot::encode_png(&rgba).and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string())) {
+                            Ok(()) => {
+                                pinfo!("capture: saved {}", path.display());
+                                if self.st.settings.capture.add_to_shelf && self.st.settings.pages.shelf {
+                                    self.st.store.shelf.add(&[path.to_string_lossy().to_string()], clock::local_now());
+                                    self.refresh_shelf();
+                                    self.st.save();
+                                }
+                            }
+                            Err(e) => pwarn!("capture: save failed ({e})"),
+                        }
+                    }
+                }
+                CaptureAction::AddToShelf(rgba) => {
+                    if let Some(path) = self.save_capture_to_dir(&rgba) {
+                        self.st.store.shelf.add(&[path.to_string_lossy().to_string()], clock::local_now());
+                        self.refresh_shelf();
+                        self.st.save();
+                    }
+                    self.close_capture_window();
+                }
+                CaptureAction::RunOcr { request_id, rgba, choice } => {
+                    services::ocr::run_ocr_async(request_id, rgba, choice, self.sink.clone());
+                }
+                CaptureAction::DownloadOcrPack(pack) => {
+                    services::ocr::download_pack_async(pack, self.sink.clone());
+                }
+                CaptureAction::CopyText(text) => {
+                    services::clipboard::set_text(self.hwnd, &text);
+                }
+                CaptureAction::Close => {
+                    self.close_capture_window();
+                }
+            }
+        }
+        res
+    }
+
     pub(super) fn handle_settings(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let win = self.settings_win.as_mut()?;
         if msg == WM_PAINT {
             let settings = shown_settings(&self.st.settings, self.st.autostart);
             win.set_devices(self.st.devices.all());
             win.set_update_status(self.st.update.clone());
+            win.set_ocr_download(self.st.ocr_download.clone());
             let new = win.paint(&settings, clock::mono());
             // Thanh trượt kính đang được kéo: notch hiển thị thử mà chưa lưu; khi
             // thả ra, `apply_settings` sẽ áp dụng chính thức (D133).
@@ -1074,6 +1427,19 @@ impl App {
                             self.refresh_settings_window();
                         }
                     }
+                    SettingsAction::StartCaptureNow => {
+                        self.begin_capture(true);
+                    }
+                    SettingsAction::SetHotkeyRecording(on) => {
+                        services::hotkey::set_suspended(on);
+                    }
+                    SettingsAction::DownloadOcrPack(pack) => {
+                        services::ocr::download_pack_async(pack, self.sink.clone());
+                    }
+                    SettingsAction::DeleteOcrPack(pack) => {
+                        let _ = services::ocr::delete_pack(pack);
+                        self.refresh_settings_window();
+                    }
                 }
             }
             if preview != self.glass_preview {
@@ -1084,6 +1450,7 @@ impl App {
         }
         let (res, close) = win.handle(msg, wp, lp);
         if close {
+            services::hotkey::set_suspended(false);
             self.settings_win = None;
             pinfo!("settings: closed");
             if self.glass_preview.take().is_some() {

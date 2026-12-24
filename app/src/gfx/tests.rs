@@ -102,6 +102,27 @@ fn notch_contains_body_and_shoulders() {
 }
 
 #[test]
+fn floating_pill_contains_only_rounded_body_below_gap() {
+    let body = Rect::new(100.0, 8.0, 150.0, 30.0);
+    let m = HitMask {
+        rect: None,
+        notch: Some((body, 15.0, 0.0)),
+    };
+    assert_eq!(m.bounds(), Some(body));
+    assert!(!m.contains(pt(175.0, 0.5)), "top gap");
+    assert!(!m.contains(pt(175.0, 7.5)), "just above pill");
+    assert!(m.contains(pt(175.0, 23.0)), "center");
+    assert!(!m.contains(pt(101.0, 9.0)), "top-left corner cut");
+    assert!(!m.contains(pt(249.0, 9.0)), "top-right corner cut");
+    assert!(!m.contains(pt(101.0, 37.0)), "bottom-left corner cut");
+    assert!(!m.contains(pt(249.0, 37.0)), "bottom-right corner cut");
+    assert!(m.contains(pt(175.0, 8.5)), "top midpoint");
+    assert!(m.contains(pt(175.0, 37.5)), "bottom midpoint");
+    assert!(m.contains(pt(100.5, 23.0)), "left midpoint");
+    assert!(m.contains(pt(249.5, 23.0)), "right midpoint");
+}
+
+#[test]
 fn px_rect_grows_outwards_and_clamps() {
     let r = px_rect(Rect::new(10.2, 0.0, 5.5, 3.0), 2.0, 1, 100, 10);
     assert_eq!((r.left, r.top, r.right, r.bottom), (19, 0, 33, 7));

@@ -87,6 +87,19 @@ pub enum AppEvent {
     },
     /// Trạng thái kiểm tra / tải bản cập nhật từ GitHub.
     Update(notchneik_core::updater::UpdateStatus),
+    /// Yêu cầu bắt đầu chụp màn hình (`hide_notch = true` ẩn tạm Notch trước khi chụp).
+    StartCapture {
+        hide_notch: bool,
+    },
+    /// Phím đặc biệt (vd `PrtSc`) nhận được khi đang ghi phím tắt trong Cài đặt.
+    RecordHotkey(String),
+    /// Kết quả nhận diện OCR từ ảnh chụp.
+    OcrDone {
+        request_id: u64,
+        result: Result<crate::services::ocr::OcrResult, String>,
+    },
+    /// Tiến trình tải gói mô hình OCR.
+    OcrDownload(crate::services::ocr::OcrDownloadProgress),
     /// Âm lượng chính (0..=1) và trạng thái tắt tiếng. `user` là false ở báo cáo
     /// đầu tiên của một thiết bị (khi khởi động hoặc khi đổi thiết bị mặc định):
     /// lần đó không hiện HUD (D92).

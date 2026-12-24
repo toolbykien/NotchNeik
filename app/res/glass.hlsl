@@ -32,7 +32,7 @@ cbuffer Glass : register(b0)
     float4 shadow;    // alpha, tầm tỏa (px), độ rủ xuống (px), độ đục nền khói
     float4 copy;      // chiều rộng và cao bản sao (px), độ bão hòa, độ tán sắc
     float4 probe;     // x của pixel đầu tiên của đầu dò, 1 = vẽ đầu dò, lực phóng đại, độ sắc nét sát mép
-    float4 origin;    // xy: tọa độ góc bản sao trong hệ pixel của cửa sổ này
+    float4 origin;    // xy: tọa độ góc bản sao trong hệ pixel của cửa sổ này; z: hàng y của đầu dò
     float4 lite;      // x: mức pha trộn về nền sáng (0..1), y: mức nhuộm về trắng
 };
 
@@ -55,6 +55,15 @@ float inside(float2 p)
 {
     float x0 = body.x, y0 = body.y, x1 = body.z, y1 = body.w;
     float r = shape.x, s = shape.y;
+    if (s <= 0.0)
+    {
+        float2 halfSize = 0.5 * float2(x1 - x0, y1 - y0);
+        float2 center = float2(x0, y0) + halfSize;
+        float rr = min(r, min(halfSize.x, halfSize.y));
+        float2 q = abs(p - center) - (halfSize - rr);
+        float distOut = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;
+        return -distOut;
+    }
     if (p.y > y1 - r && p.x < x0 + r)
         return r - length(p - float2(x0 + r, y1 - r));
     if (p.y > y1 - r && p.x > x1 - r)
@@ -88,7 +97,7 @@ float4 ps_main(VsOut i) : SV_Target
 {
     float2 p = i.pos.xy;
     int k = -1;
-    if (probe.y > 0.5 && p.y < 1.0 && p.x >= probe.x && p.x < probe.x + 4.0)
+    if (probe.y > 0.5 && p.y >= origin.z && p.y < origin.z + 1.0 && p.x >= probe.x && p.x < probe.x + 4.0)
     {
         k = (int)(p.x - probe.x);
         p.x = probe.x + 0.5;

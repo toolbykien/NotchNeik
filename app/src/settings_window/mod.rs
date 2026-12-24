@@ -61,11 +61,12 @@ pub enum Section {
     Pomodoro,
     Water,
     Todo,
+    Capture,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 12] = [
+    pub const ALL: [Section; 13] = [
         Section::General,
         Section::Display,
         Section::Appearance,
@@ -77,6 +78,7 @@ impl Section {
         Section::Pomodoro,
         Section::Water,
         Section::Todo,
+        Section::Capture,
         Section::About,
     ];
 
@@ -93,6 +95,7 @@ impl Section {
             Section::Pomodoro => "Pomodoro",
             Section::Water => t!("Agua", "Water", "Uống nước"),
             Section::Todo => t!("Tareas", "Tasks", "Công việc"),
+            Section::Capture => t!("Captura y OCR", "Capture & OCR", "Chụp màn hình"),
             Section::About => t!("Acerca de", "About", "Giới thiệu"),
         }
     }
@@ -110,6 +113,7 @@ impl Section {
             Section::Pomodoro => Icon::Timer,
             Section::Water => Icon::Drop,
             Section::Todo => Icon::ListChecks,
+            Section::Capture => Icon::Camera,
             Section::About => Icon::Info,
         }
     }
@@ -171,6 +175,10 @@ pub fn windows_dark(simulate: bool) -> bool {
 pub enum SettingsAction {
     CheckUpdate,
     InstallUpdate(notchneik_core::updater::ReleaseInfo),
+    StartCaptureNow,
+    SetHotkeyRecording(bool),
+    DownloadOcrPack(crate::services::ocr::OcrLangPack),
+    DeleteOcrPack(crate::services::ocr::OcrLangPack),
 }
 
 pub struct SettingsWindow {
@@ -205,6 +213,12 @@ pub struct SettingsWindow {
     update: notchneik_core::updater::UpdateStatus,
     /// Hành động vừa được nhấn trong lần vẽ gần nhất.
     action: Option<SettingsAction>,
+    /// Tiến trình tải mô hình OCR hiện tại.
+    ocr_download: Option<crate::services::ocr::OcrDownloadProgress>,
+    /// Khe phím tắt đang ghi (`None` = không ghi, `Some(0)` = ẩn Notch, `Some(1)` = kèm Notch).
+    recording_hotkey: Option<u8>,
+    /// Tổ hợp phím vừa được ghi từ bàn phím hoặc hook PrtSc.
+    recorded_hotkey: Option<(u8, String)>,
 }
 
 impl SettingsWindow {
@@ -253,6 +267,9 @@ impl SettingsWindow {
             keyboard: false,
             update: Default::default(),
             action: None,
+            ocr_download: None,
+            recording_hotkey: None,
+            recorded_hotkey: None,
         };
         win.apply_title_bar();
         unsafe {
@@ -520,12 +537,26 @@ impl SettingsWindow {
             }
         }
         if k == VK_ESCAPE {
+            if self.recording_hotkey.take().is_some() {
+                self.action = Some(SettingsAction::SetHotkeyRecording(false));
+                self.invalidate();
+                return done;
+            }
             if self.ctl.menu_open() {
                 self.ctl.close_menu();
                 self.invalidate();
                 return done;
             }
             return (Some(LRESULT(0)), true);
+        }
+        if let Some(slot) = self.recording_hotkey {
+            if let Some(combo) = crate::services::hotkey::vk_to_combo(u32::from(vk)) {
+                self.recording_hotkey = None;
+                self.recorded_hotkey = Some((slot, combo));
+                self.action = Some(SettingsAction::SetHotkeyRecording(false));
+                self.invalidate();
+            }
+            return done;
         }
         match k {
             VK_TAB => {
@@ -560,6 +591,18 @@ impl SettingsWindow {
 
     pub fn set_update_status(&mut self, status: notchneik_core::updater::UpdateStatus) {
         self.update = status;
+    }
+
+    pub fn set_ocr_download(&mut self, progress: Option<crate::services::ocr::OcrDownloadProgress>) {
+        self.ocr_download = progress;
+    }
+
+    pub fn record_hotkey(&mut self, combo: String) {
+        if let Some(slot) = self.recording_hotkey.take() {
+            self.recorded_hotkey = Some((slot, combo));
+            self.action = Some(SettingsAction::SetHotkeyRecording(false));
+            self.invalidate();
+        }
     }
 
     pub fn take_action(&mut self) -> Option<SettingsAction> {
@@ -625,7 +668,7 @@ impl SettingsWindow {
                     self.scroll = clamp_scroll(self.scroll - wheel * WHEEL_STEP, self.content_h, view_h);
                 }
                 ui.c.clip(panel);
-                let (new, content_h) = sections::draw(
+                let (mut new, content_h) = sections::draw(
                     &mut ui,
                     &mut self.ctl,
                     content_area,
@@ -635,7 +678,18 @@ impl SettingsWindow {
                     &self.displays,
                     &self.devices,
                     &self.update,
+                    &self.ocr_download,
+                    &mut self.recording_hotkey,
                 );
+                if let Some((slot, combo)) = self.recorded_hotkey.take() {
+                    let mut updated = new.unwrap_or_else(|| settings.clone());
+                    if slot == 0 {
+                        updated.capture.hotkey_capture = combo;
+                    } else {
+                        updated.capture.hotkey_with_notch = combo;
+                    }
+                    new = Some(updated);
+                }
                 ui.c.unclip();
                 if content_h > view_h + 1.0 && view_h > 8.0 {
                     let track_h = view_h - 8.0;
@@ -648,7 +702,9 @@ impl SettingsWindow {
                 self.ctl.finish(&mut ui);
                 // Thanh trượt hiệu ứng kính đang kéo: ứng dụng hiển thị ngay (D133).
                 self.preview = self.ctl.preview.take();
-                self.action = self.ctl.action.take();
+                if let Some(a) = self.ctl.action.take() {
+                    self.action = Some(a);
+                }
                 // Nếu tiêu điểm bàn phím rơi ra ngoài vùng nhìn thấy, bảng sẽ cuộn lên hoặc xuống tới đó.
                 let before = self.scroll;
                 if std::mem::take(&mut self.focus_moved) {
@@ -803,8 +859,8 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
     let groups: [(Option<&str>, std::ops::Range<usize>); 4] = [
         (Some(t!("Sistema", "System", "Hệ thống")), 0..3),
         (Some("Notch"), 3..7),
-        (Some(t!("Utilidades", "Utilities", "Tiện ích")), 7..11),
-        (None, 11..12),
+        (Some(t!("Utilidades", "Utilities", "Tiện ích")), 7..12),
+        (None, 12..13),
     ];
     let item_x = 8.0;
     let item_w = RAIL_W - 16.0;
@@ -937,6 +993,7 @@ mod tests {
                 "Pomodoro",
                 "Water",
                 "Tasks",
+                "Capture & OCR",
                 "About"
             ]
         );

@@ -175,6 +175,19 @@ impl App {
         Some(paths)
     }
 
+    /// Chuẩn bị trạng thái chuột/hover trước khi chạy thao tác kéo-thả OLE dạng
+    /// modal cho văn bản hoặc ảnh từ trang Bộ nhớ tạm.
+    pub(crate) fn begin_drag_out_input(&mut self) -> bool {
+        if !self.input.down {
+            return false;
+        }
+        self.release_mouse();
+        self.hovering = false;
+        self.input.mouse = None;
+        self.let_go();
+        true
+    }
+
     /// Đã kết thúc kéo ra ngoài. Nếu đã thả vào đích, theo dõi các thẻ thực
     /// sự đã ra (không tính khi nhấn Escape hay tệp Shell không đọc được) và
     /// kiểm tra lại đường dẫn ngay lập tức cùng các mốc 1, 5, 20 và 60 s (D85).

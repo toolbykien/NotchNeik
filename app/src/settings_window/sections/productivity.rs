@@ -29,7 +29,7 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     );
     // Khi không có cả trang lẫn bộ cân bằng âm thanh thì không ai xem thứ đang phát: ảnh thu nhỏ
     // không thể hiện ra, nên hàng của nó cũng ẩn (D161).
-    let thumb = s.pages.music || s.equalizer;
+    let thumb = s.pages.music || s.equalizer || s.closed_song_title || s.closed_lyrics;
     let rows = p.card(ui, ctl, &[RowKind::Plain; 2][..if thumb { 2 } else { 1 }]);
     switch_row(
         ui,
@@ -61,6 +61,50 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             &mut s.video_thumb,
         );
     }
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine]);
+    let prev_title = s.closed_song_title;
+    let prev_lyrics = s.closed_lyrics;
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.closed_song_title",
+        Some((Icon::Music, palette::AURORA_CYAN)),
+        t!(
+            "Mostrar título al reproducir",
+            "Show song title while playing",
+            "Hiển thị tên bài hát khi phát nhạc"
+        ),
+        Some(t!(
+            "Reemplaza la fecha y la hora en el notch cerrado",
+            "Replaces date and clock on the closed notch",
+            "Thay cho ngày tháng và đồng hồ trên notch đóng"
+        )),
+        &mut s.closed_song_title,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[1],
+        "set.closed_lyrics",
+        Some((Icon::Lyrics, palette::AURORA_VIOLET)),
+        t!(
+            "Letras en el notch cerrado",
+            "Live lyrics on closed notch",
+            "Lời bài hát trực tiếp trên notch đóng"
+        ),
+        Some(t!(
+            "Muestra la línea actual en tiempo real al reproducir",
+            "Shows the current lyric line live while playing",
+            "Hiển thị câu hát theo thời gian thực khi phát nhạc"
+        )),
+        &mut s.closed_lyrics,
+    );
+    if !prev_title && s.closed_song_title {
+        s.closed_lyrics = false;
+    } else if !prev_lyrics && s.closed_lyrics {
+        s.closed_song_title = false;
+    }
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     let border_sub = if s.music_border_width <= 0.05 {
         t!("Desactivado", "Off", "Tắt").to_string()
@@ -89,6 +133,46 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         ),
     ) {
         s.music_border_width = (v * 10.0).round() / 10.0;
+    }
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let offset = s.lyrics_sync_offset;
+    let sync_sub = if offset == 0 {
+        notchneik_core::tf!(
+            "0 (predeterminado · {:.2} s)",
+            "0 (default · {:.2} s)",
+            "0 (mặc định · {:.2} s)",
+            crate::pages::lyrics::SYNC_LAG_S
+        )
+    } else {
+        format!(
+            "{offset:+} ({:+.1} s · {:.2} s)",
+            offset as f64 * notchneik_core::settings::LYRICS_SYNC_STEP_S,
+            crate::pages::lyrics::effective_sync_lag(offset)
+        )
+    };
+    let slot = row(
+        ui,
+        rows[0],
+        None,
+        t!("Compensación de retraso de letra", "Lyrics sync offset", "Bù độ trễ lời bài hát"),
+        Some(&sync_sub),
+        SLIDER_W,
+        ctl.c(),
+    );
+    if let Some(v) = slider(
+        ui,
+        ctl,
+        wid("set.lyrics_sync"),
+        slot,
+        offset as f32,
+        (
+            notchneik_core::settings::LYRICS_SYNC_MIN as f32,
+            notchneik_core::settings::LYRICS_SYNC_MAX as f32,
+            1.0,
+        ),
+    ) {
+        s.lyrics_sync_offset =
+            (v.round() as i32).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
     }
 }
 

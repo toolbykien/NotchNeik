@@ -13,6 +13,7 @@ pub(crate) use platform::{addon, autostart, clock, dragdrop, language, paths, pl
 
 mod activities;
 mod app;
+mod capture_window;
 mod commands;
 mod events;
 mod gfx;

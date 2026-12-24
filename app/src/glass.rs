@@ -69,9 +69,10 @@ pub struct GlassParams {
     /// Vị trí góc của bản sao, tính theo pixel của cửa sổ này (được chụp
     /// trước lần di chuyển hoặc đổi kích thước gần nhất của cửa sổ).
     pub copy_origin: (f32, f32),
-    /// Pixel đầu tiên của đầu dò ở hàng trên cùng của cửa sổ (bản sao
+    /// Pixel đầu tiên của đầu dò ở hàng `probe_y` của cửa sổ (bản sao
     /// được kiểm tra tại cùng vị trí).
     pub probe_x: i32,
+    pub probe_y: i32,
     /// 0 = kính tối .. 1 = kính sáng (D133), và độ nhuộm về phía trắng của kính sáng.
     pub light_mix: f32,
     pub tint_light: f32,
@@ -87,6 +88,15 @@ pub const PROBE_STEPS: [[i16; 3]; 4] = [[0, 0, 0], [2, -1, 1], [-1, 2, -1], [1, 
 /// Vị trí bắt đầu của đầu dò trên hàng trên cùng của cửa sổ (pixel).
 pub fn probe_x(body: Rect, scale: f32) -> i32 {
     ((body.x + body.w / 2.0) * scale).floor() as i32 - 2
+}
+
+/// Hàng pixel của đầu dò: hàng 0 khi dính cạnh trên, hoặc giữa thân viên thuốc nổi.
+pub fn probe_y(body: Rect, scale: f32) -> i32 {
+    if body.y <= 0.0 {
+        0
+    } else {
+        ((body.y + body.h * 0.5) * scale).floor() as i32
+    }
 }
 
 /// Kiểm tra xem bản sao màn hình (BGRA, rộng `w`) có lộ đầu dò tại `x` không:
@@ -553,7 +563,8 @@ impl GlassPass {
         let use_copy = p.use_copy && self.copy.is_some();
         let (cw, ch) = self.copy.as_ref().map_or((1, 1), |c| (c.w, c.h));
         let b = p.body;
-        let r = p.radius.min(b.h).min(b.w / 2.0).max(0.0);
+        let max_h = if p.shoulder <= 0.0 { b.h / 2.0 } else { b.h };
+        let r = p.radius.min(max_h).min(b.w / 2.0).max(0.0);
         let k = Consts {
             body: [b.x * scale, b.y * scale, (b.x + b.w) * scale, (b.y + b.h) * scale],
             shape: [r * scale, p.shoulder.max(0.0) * scale, scale, if use_copy { 1.0 } else { 0.0 }],
@@ -573,7 +584,7 @@ impl GlassPass {
             ],
             copy: [cw as f32, ch as f32, p.saturation, p.dispersion],
             probe: [p.probe_x as f32, if p.probe { 1.0 } else { 0.0 }, p.lens, p.rim_sharp],
-            origin: [p.copy_origin.0, p.copy_origin.1, 0.0, 0.0],
+            origin: [p.copy_origin.0, p.copy_origin.1, p.probe_y as f32, 0.0],
             lite: [p.light_mix.clamp(0.0, 1.0), p.tint_light, 0.0, 0.0],
         };
         ctx.UpdateSubresource(&self.cb, 0, None, &k as *const Consts as *const c_void, 0, 0);
@@ -757,6 +768,7 @@ pub struct Glass {
     probe_hits: u32,
     /// Vị trí cửa sổ này vẽ đầu dò (được cập nhật ở mỗi khung hình).
     probe_px: i32,
+    probe_py: i32,
     /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE=1` với `NOTCHNEIK_GLASS_CAPTURE=1`):
     /// sau bản sao đầu tiên sẽ dừng luồng, đóng băng bản sao đó và bỏ loại trừ
     /// chụp màn hình để ảnh chụp kiểm thử thấy được notch.
@@ -788,6 +800,7 @@ impl Glass {
             stopped: None,
             probe_hits: 0,
             probe_px: 0,
+            probe_py: 0,
             capture_test,
             frozen: false,
             uploaded: None,
@@ -898,7 +911,13 @@ impl Glass {
             return true;
         }
         let Some(f) = c.take_new() else { return false };
-        if probe_in(&f.px, f.w, probe_x) {
+        let probe_hit = if self.probe_py >= 0 && self.probe_py < f.h {
+            let row = (self.probe_py as usize) * (f.w as usize) * 4;
+            f.px.get(row..).is_some_and(|slice| probe_in(slice, f.w, probe_x))
+        } else {
+            false
+        };
+        if probe_hit {
             // Bị thấy hai lần liên tiếp: Windows đã đưa notch vào bản sao.
             self.probe_hits += 1;
             if self.probe_hits >= 2 {
@@ -975,6 +994,7 @@ impl Glass {
         }
         let th = thickness(body.h);
         self.probe_px = probe_x(body, scale);
+        self.probe_py = probe_y(body, scale);
         // Sáng hay tối (D133): khi đổi chế độ hoặc kiểu kính thì nhảy thẳng
         // không chuyển mờ, giống khung hình đầu tiên.
         let key = (prefs.mode, base as *const Tuning as usize);
@@ -1056,6 +1076,7 @@ impl Glass {
             probe: self.copy.is_some(),
             copy_origin: (origin.0 as f32, origin.1 as f32),
             probe_x: self.probe_px,
+            probe_y: self.probe_py,
             light_mix: self.light_mix,
             tint_light,
             blur_quality: prefs.blur_quality,
@@ -1118,6 +1139,7 @@ mod tests {
             probe: false,
             copy_origin: (0.0, 0.0),
             probe_x: 0,
+            probe_y: 0,
             light_mix: 0.0,
             tint_light: 0.42,
             blur_quality: BlurQuality::Balanced,
@@ -1215,6 +1237,9 @@ mod tests {
         let body = Rect::new(100.0, 0.0, 150.0, 30.0);
         assert_eq!(probe_x(body, 1.0), 173);
         assert_eq!(probe_x(body, 2.0), 348);
+        assert_eq!(probe_y(body, 1.0), 0);
+        assert_eq!(probe_y(Rect::new(100.0, 8.0, 150.0, 30.0), 1.0), 23);
+        assert_eq!(probe_y(Rect::new(100.0, 8.0, 150.0, 30.0), 1.5), 34);
     }
 
     #[test]

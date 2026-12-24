@@ -26,6 +26,8 @@ pub const HELPER_CLASS: PCWSTR = w!("NotchNeik.Helper");
 pub const VISUAL_CLASS: PCWSTR = w!("NotchNeik.Visual");
 /// Cửa sổ cài đặt (D106).
 pub const SETTINGS_CLASS: PCWSTR = w!("NotchNeik.Settings");
+/// Cửa sổ trình chỉnh sửa ảnh chụp màn hình phủ 1:1.
+pub const CAPTURE_CLASS: PCWSTR = w!("NotchNeik.Capture");
 
 pub type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> windows::Win32::Foundation::LRESULT;
 
@@ -41,7 +43,7 @@ unsafe extern "system" fn visual_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
     }
 }
 
-pub fn register_classes(island_proc: WndProc, helper_proc: WndProc, settings_proc: WndProc) -> Result<()> {
+pub fn register_classes(island_proc: WndProc, helper_proc: WndProc, settings_proc: WndProc, capture_proc: WndProc) -> Result<()> {
     unsafe {
         let hinst = GetModuleHandleW(None)?;
         let icon = LoadIconW(hinst, PCWSTR(1 as _)).unwrap_or_default();
@@ -93,6 +95,19 @@ pub fn register_classes(island_proc: WndProc, helper_proc: WndProc, settings_pro
         if RegisterClassExW(&wc3) == 0 {
             return Err(windows::core::Error::from_win32());
         }
+        let wc5 = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(capture_proc),
+            hInstance: hinst.into(),
+            hIcon: icon,
+            hCursor: cursor,
+            lpszClassName: CAPTURE_CLASS,
+            ..Default::default()
+        };
+        if RegisterClassExW(&wc5) == 0 {
+            return Err(windows::core::Error::from_win32());
+        }
         Ok(())
     }
 }
@@ -112,6 +127,27 @@ pub fn create_island_window() -> Result<HWND> {
             0,
             1,
             1,
+            None,
+            None,
+            hinst,
+            None,
+        )
+    }
+}
+
+/// Cửa sổ overlay trình chỉnh sửa ảnh chụp màn hình, phủ 1:1 đúng màn hình vừa chụp.
+pub fn create_capture_window(x: i32, y: i32, w: i32, h: i32) -> Result<HWND> {
+    unsafe {
+        let hinst = GetModuleHandleW(None)?;
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            CAPTURE_CLASS,
+            w!("NotchNeik Capture"),
+            WS_POPUP,
+            x,
+            y,
+            w,
+            h,
             None,
             None,
             hinst,
@@ -144,10 +180,8 @@ pub fn create_visual_window(island: HWND) -> Result<HWND> {
     };
     VISUAL.with(|v| v.set(visual.0 as isize));
     // Mang các pixel hiển thị: cũng ẩn khỏi ảnh chụp nếu kính mờ yêu cầu (D113).
-    if CAPTURE.with(|c| c.get()) {
-        unsafe {
-            let _ = SetWindowDisplayAffinity(visual, WDA_EXCLUDEFROMCAPTURE);
-        }
+    if CAPTURE.with(|c| c.get()) && !unsafe { set_window_affinity(visual, WDA_EXCLUDEFROMCAPTURE) } {
+        CAPTURE.with(|c| c.set(false));
     }
     Ok(visual)
 }
@@ -163,6 +197,37 @@ thread_local! {
     static USER_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     // Cửa sổ hiển thị, khi GPU renderer đã tạo (trước đó bằng 0).
     static VISUAL: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    // Cờ báo vừa tắt/bật lại WS_EX_LAYERED để đặt DisplayAffinity thành công.
+    static LAYERED_RESET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Trả về true một lần nếu vừa tắt/bật lại `WS_EX_LAYERED` để đặt DisplayAffinity,
+/// báo cho renderer đẩy lại toàn bộ bitmap phân lớp ở khung hình tiếp theo.
+pub fn take_layered_reset() -> bool {
+    LAYERED_RESET.with(|f| f.replace(false))
+}
+
+unsafe fn set_window_affinity(h: HWND, want: WINDOW_DISPLAY_AFFINITY) -> bool {
+    let verify = || {
+        let mut got = 0u32;
+        GetWindowDisplayAffinity(h, &mut got).is_ok() && got == want.0
+    };
+    if SetWindowDisplayAffinity(h, want).is_ok() && verify() {
+        return true;
+    }
+    // Windows 11 trả về ERROR_NOT_ENOUGH_MEMORY (8) khi gọi SetWindowDisplayAffinity
+    // trên cửa sổ WS_EX_LAYERED dùng UpdateLayeredWindow. Tắt tạm WS_EX_LAYERED,
+    // đặt affinity rồi bật lại ngay sẽ thành công và giữ nguyên sau UpdateLayeredWindow.
+    let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+    let layered = WS_EX_LAYERED.0 as isize;
+    if ex & layered == 0 {
+        return false;
+    }
+    SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !layered);
+    let ok = SetWindowDisplayAffinity(h, want).is_ok() && verify();
+    SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+    LAYERED_RESET.with(|f| f.set(true));
+    ok && verify()
 }
 
 /// Cửa sổ hiển thị, nếu GPU renderer đã tạo một cái.
@@ -195,13 +260,7 @@ fn apply_capture(hwnd: HWND, on: bool) -> bool {
         return true;
     }
     let want = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-    let set = |h: HWND| unsafe {
-        if SetWindowDisplayAffinity(h, want).is_err() {
-            return false;
-        }
-        let mut got = 0u32;
-        GetWindowDisplayAffinity(h, &mut got).is_ok() && got == want.0
-    };
+    let set = |h: HWND| unsafe { set_window_affinity(h, want) };
     // Áp dụng cho cả hai, kể cả khi cái đầu tiên từ chối.
     let island = set(hwnd);
     let ok = visual().is_none_or(set) && island;
@@ -211,9 +270,9 @@ fn apply_capture(hwnd: HWND, on: bool) -> bool {
     } else if on {
         // Áp dụng nửa vời không có tác dụng: đưa cả hai trở lại ảnh chụp.
         unsafe {
-            let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
+            let _ = set_window_affinity(hwnd, WDA_NONE);
             if let Some(v) = visual() {
-                let _ = SetWindowDisplayAffinity(v, WDA_NONE);
+                let _ = set_window_affinity(v, WDA_NONE);
             }
         }
         crate::pwarn!("capture: Windows refused to leave the notch out");
@@ -816,5 +875,34 @@ mod tests {
         let d = displays();
         assert!(d.iter().any(|m| m.primary), "{d:?}");
         assert!(d.iter().all(|m| m.name.starts_with(r"\\.\DISPLAY")), "{d:?}");
+    }
+
+    #[test]
+    fn exclude_from_capture_works_on_layered_window() {
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("NotchNeikWdaTest"),
+                WS_POPUP,
+                0,
+                0,
+                16,
+                16,
+                None,
+                None,
+                GetModuleHandleW(None).unwrap(),
+                None,
+            )
+        }
+        .unwrap();
+        let on = unsafe { set_window_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
+        let off = unsafe { set_window_affinity(hwnd, WDA_NONE) };
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        let _ = take_layered_reset();
+        assert!(on, "WDA_EXCLUDEFROMCAPTURE must succeed on WS_EX_LAYERED windows");
+        assert!(off, "WDA_NONE must restore cleanly");
     }
 }

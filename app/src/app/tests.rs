@@ -703,6 +703,46 @@ fn the_window_shows_the_real_autostart() {
 }
 
 #[test]
+fn floating_pill_geometry_mask_and_surface() {
+    use notchneik_core::settings::NotchShape;
+    let mut st = AppState::new(Settings::default(), Store::default());
+    st.settings.shape = NotchShape::Floating;
+    assert_eq!(top_gap_for(&Mode::Closed, &st), crate::island::FLOATING_TOP_GAP);
+    assert_eq!(geom_for_mode(&Mode::Closed, &st, false), Geom::new(150.0, 30.0, 15.0));
+    assert_eq!(geom_for_mode(&Mode::Closed, &st, true), Geom::new(162.0, 34.0, 17.0));
+    assert_eq!(
+        geom_for_mode(&Mode::Hud(HudKind::CapsLock(true)), &st, false),
+        Geom::new(220.0, 36.0, 18.0)
+    );
+    let charger = PeekKind::Charger {
+        charging: true,
+        percent: None,
+    };
+    assert_eq!(geom_for_mode(&Mode::Peek(charger), &st, false), Geom::new(310.0, 60.0, 26.0));
+    st.settings.minimal = true;
+    assert_eq!(top_gap_for(&Mode::Closed, &st), crate::island::FLOATING_MINIMAL_TOP_GAP);
+    assert_eq!(geom_for_mode(&Mode::Closed, &st, false), Geom::new(150.0, 6.0, 3.0));
+
+    let mut i = Island::new(Geom::new(150.0, 30.0, 15.0));
+    i.snap_floating(true, crate::island::FLOATING_TOP_GAP);
+    let m = hit_mask_for(&i, CX, None);
+    assert_eq!(
+        m,
+        HitMask {
+            rect: None,
+            notch: Some((Rect::new(CX - 75.0, crate::island::FLOATING_TOP_GAP, 150.0, 30.0), 15.0, 0.0)),
+        }
+    );
+    assert!(!m.contains(Point::new(CX, 2.0)), "top gap passes clicks through");
+    assert!(m.contains(Point::new(CX, crate::island::FLOATING_TOP_GAP + 15.0)));
+
+    let (_, h_float) = surface_size(&i, 520.0, pages::PAGE_H, 1.0, 1920);
+    let classic = Island::new(Geom::new(150.0, 30.0, 14.0));
+    let (_, h_classic) = surface_size(&classic, 520.0, pages::PAGE_H, 1.0, 1920);
+    assert_eq!(h_float, h_classic + crate::island::FLOATING_TOP_GAP.ceil() as i32);
+}
+
+#[test]
 fn turning_pomodoro_off_stops_it() {
     let old = Settings::default();
     let mut new = Settings::default();
