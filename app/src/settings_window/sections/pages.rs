@@ -394,7 +394,7 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         // Nền tối kiểu notch để nhìn rõ từng linh vật.
         let pill = Rect::from_center(r.center(), (r.w - 10.0).clamp(0.0, 78.0), 30.0);
         ui.c.clip(r);
-        ui.c.fill_rrect(pill, 12.0, Color::hex(0x090C12));
+        ui.c.fill_rrect(pill, 12.0, Color::hex(0x111216));
         ui.c.stroke_rrect(pill.inset(0.5, 0.5), 11.5, Color::white(0.10), 1.0);
         let pose = if hovered && !chosen {
             notchneik_core::mascot::Pose {
@@ -414,9 +414,8 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         ui.c.unclip();
         if chosen {
             let dot = Point::new(r.right() - 8.0, r.bottom() - 8.0);
-            ui.c.fill_circle_glow(dot, 6.0, palette::AURORA_CYAN.with_alpha(0.55));
-            ui.c.fill_circle(dot, 4.5, palette::AURORA_CYAN);
-            ui.c.stroke_circle(dot, 4.5, Color::hex(0x0B1120), 1.2);
+            ui.c.fill_circle(dot, 4.5, c.selected);
+            ui.c.stroke_circle(dot, 4.5, c.card, 1.2);
         }
         let weight = if chosen { Weight::Bold } else { Weight::Medium };
         let col = if chosen { c.text } else { c.text2 };

@@ -101,7 +101,6 @@ impl Panel {
             self.y += 4.0;
         }
         let dot = Point::new(self.x + BENTO_PAD + 5.0, self.y + 7.5);
-        ui.c.fill_circle_glow(dot, 5.5, palette::AURORA_CYAN.with_alpha(0.42));
         ui.c.fill_circle(dot, 2.5, c.selected);
         let st = TextStyle::new(11.0).weight(Weight::Bold).color(c.text2);
         ui.c.text(

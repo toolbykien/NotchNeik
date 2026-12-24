@@ -5,7 +5,7 @@
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::ui::{wid_n, CursorKind, Ui, WidgetId};
-use notchneik_core::geom::{palette, Color, Point, Rect};
+use notchneik_core::geom::{Color, Point, Rect};
 use notchneik_core::settings_layout::step_value;
 use notchneik_core::settings_theme::SettingsColors;
 use std::collections::HashMap;
@@ -154,17 +154,10 @@ impl Ctl {
             let resp = ui.interact(wid_n("set.menu.item", p.id ^ i as u64), r, CursorKind::Hand);
             let selected = i == p.selected;
             if selected {
-                ui.c.fill_rrect_gradient(
-                    r,
-                    6.0,
-                    palette::AURORA_CYAN.with_alpha(0.16),
-                    palette::AURORA_VIOLET.with_alpha(0.16),
-                    true,
-                );
-                ui.c.stroke_rrect(r.inset(0.5, 0.5), 5.5, c.selected.with_alpha(0.32), 1.0);
+                ui.c.fill_rrect(r, 6.0, c.selected.with_alpha(0.14));
+                ui.c.stroke_rrect(r.inset(0.5, 0.5), 5.5, c.selected.with_alpha(0.28), 1.0);
                 let dot = Point::new(r.x + 12.0, r.center().y);
-                ui.c.fill_circle_glow(dot, 5.5, palette::AURORA_CYAN.with_alpha(0.55));
-                ui.c.fill_circle(dot, 2.5, palette::AURORA_CYAN);
+                ui.c.fill_circle(dot, 2.5, c.selected);
             } else if resp.hovered {
                 ui.c.fill_rrect(r, 6.0, c.hover);
             }
@@ -195,23 +188,19 @@ pub fn card(ui: &mut Ui, group: Rect, rows: &[Rect], c: &SettingsColors) {
 /// Single elevated compact glass container (`10dp` radius).
 pub fn card_box(ui: &mut Ui, r: Rect, c: &SettingsColors) {
     let dark = c.card.luminance() < 0.5;
-    let shadow_a = if dark { 0.24 } else { 0.04 };
+    let shadow_a = if dark { 0.18 } else { 0.04 };
     ui.c.fill_rrect(
         r.offset(0.0, 2.0).inset(-0.5, 0.0),
         CARD_R + 0.5,
         Color::rgba(0.0, 0.0, 0.0, shadow_a),
     );
-    if dark {
-        ui.c.fill_rrect_gradient(r, CARD_R, Color::hex(0x161F30), Color::hex(0x111724), false);
-    } else {
-        ui.c.fill_rrect(r, CARD_R, c.card);
-    }
+    ui.c.fill_rrect(r, CARD_R, c.card);
     ui.c.stroke_rrect(r.inset(0.5, 0.5), CARD_R - 0.5, c.border, 1.0);
     if dark {
         ui.c.line(
             Point::new(r.x + CARD_R, r.y + 0.75),
             Point::new(r.right() - CARD_R, r.y + 0.75),
-            Color::white(0.06),
+            Color::white(0.04),
             1.0,
         );
     }
@@ -222,8 +211,8 @@ pub fn row(ui: &mut Ui, r: Rect, icon: Option<(Icon, Color)>, title: &str, subti
     let mut x = r.x + 14.0;
     if let Some((ico, col)) = icon {
         let badge = Rect::new(x, r.center().y - 12.0, 24.0, 24.0);
-        ui.c.fill_rrect(badge, 6.5, col.with_alpha(0.15));
-        ui.c.stroke_rrect(badge.inset(0.5, 0.5), 6.0, col.with_alpha(0.28), 1.0);
+        ui.c.fill_rrect(badge, 6.5, col.with_alpha(0.12));
+        ui.c.stroke_rrect(badge.inset(0.5, 0.5), 6.0, col.with_alpha(0.22), 1.0);
         ui.c.icon(ico, Rect::from_center(badge.center(), 13.0, 13.0), col);
         x += 24.0 + 10.0;
     }
@@ -254,30 +243,23 @@ pub fn toggle_switch(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, on: b
     // Inactive recessed track
     if t < 1.0 {
         let base = if dark {
-            Color::rgba(0.30, 0.36, 0.48, 0.35)
+            Color::rgba(1.0, 1.0, 1.0, 0.12)
         } else {
             Color::rgba(0.06, 0.09, 0.16, 0.10)
         };
         ui.c.fill_rrect(r, r.h / 2.0, if resp.hovered { c.hover } else { base });
         ui.c.stroke_rrect(r.inset(0.5, 0.5), r.h / 2.0 - 0.5, c.border, 1.0);
     }
-    // Active Aurora Cyan → Indigo gradient track + soft glow
+    // Active calm accent track
     if t > 0.0 {
-        ui.c.fill_rrect(r.inset(-2.0, -2.0), (r.h + 4.0) / 2.0, palette::AURORA_CYAN.with_alpha(0.14 * t));
-        ui.c.fill_rrect_gradient(
-            r,
-            r.h / 2.0,
-            palette::AURORA_CYAN.with_alpha(t),
-            palette::AURORA_INDIGO.with_alpha(t),
-            true,
-        );
+        ui.c.fill_rrect(r, r.h / 2.0, c.on.with_alpha(t));
     }
     // Floating circular thumb
     let d = if resp.hovered { 15.0 } else { 14.0 };
     let kx = r.x + 3.0 + d / 2.0 + t * (r.w - 6.0 - d);
     let ky = r.center().y;
     ui.c.fill_circle(Point::new(kx, ky + 1.0), d / 2.0, Color::rgba(0.0, 0.0, 0.0, 0.22));
-    ui.c.fill_circle(Point::new(kx, ky), d / 2.0, Color::hex(0xFFFFFF));
+    ui.c.fill_circle(Point::new(kx, ky), d / 2.0, Color::hex(0xF8FAFC));
     flipped.then_some(!on)
 }
 
@@ -322,19 +304,24 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
     ui.c.fill_rrect(track, 2.25, c.off.with_alpha(0.28));
     if f > 0.0 {
         let fill = Rect::new(track.x, track.y, (track.w * f).max(4.5), track.h);
-        ui.c.fill_rrect_gradient(fill, 2.25, palette::AURORA_CYAN, palette::AURORA_VIOLET, true);
+        ui.c.fill_rrect(fill, 2.25, c.selected);
     }
     // Crisp circular thumb
     let kx = track.x + track.w * f;
     let ky = track.center().y;
     let d = if resp.hovered || resp.pressed { 15.5 } else { 14.0 };
     if resp.hovered || resp.pressed {
-        ui.c.fill_circle_glow(Point::new(kx, ky), 12.0, palette::AURORA_CYAN.with_alpha(0.32));
+        ui.c.fill_circle_glow(Point::new(kx, ky), 12.0, c.selected.with_alpha(0.18));
     }
+    let thumb_fill = if c.card.luminance() < 0.5 {
+        Color::hex(0xE4E6EB)
+    } else {
+        c.segment
+    };
     ui.c.fill_circle(Point::new(kx, ky + 1.0), d / 2.0, Color::rgba(0.0, 0.0, 0.0, 0.24));
-    ui.c.fill_circle(Point::new(kx, ky), d / 2.0, c.segment);
+    ui.c.fill_circle(Point::new(kx, ky), d / 2.0, thumb_fill);
     ui.c.stroke_circle(Point::new(kx, ky), d / 2.0 - 0.5, c.border, 1.0);
-    ui.c.fill_circle(Point::new(kx, ky), 2.0, palette::AURORA_CYAN);
+    ui.c.fill_circle(Point::new(kx, ky), 2.0, c.selected);
 
     if held.is_some() {
         ui.request_anim();
@@ -367,7 +354,7 @@ pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &
         bar,
         BTN_R,
         if dark {
-            Color::rgba(0.04, 0.06, 0.10, 0.65)
+            Color::rgba(0.0, 0.0, 0.0, 0.24)
         } else {
             Color::rgba(0.06, 0.09, 0.16, 0.06)
         },
@@ -377,20 +364,8 @@ pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &
     // Smoothly sliding active capsule
     let pos = ctl.slide(ui, id, selected as f32, n as f32);
     let active_r = Rect::new(bar.x + 2.5 + pos * seg_w, bar.y + 2.5, seg_w, bar.h - 5.0);
-    ui.c.fill_rrect_gradient(
-        active_r,
-        BTN_R - 2.0,
-        palette::AURORA_CYAN.with_alpha(if dark { 0.24 } else { 0.16 }),
-        palette::AURORA_VIOLET.with_alpha(if dark { 0.24 } else { 0.16 }),
-        true,
-    );
-    ui.c.stroke_rrect_gradient(
-        active_r,
-        BTN_R - 2.0,
-        palette::AURORA_CYAN.with_alpha(0.55),
-        palette::AURORA_VIOLET.with_alpha(0.55),
-        1.0,
-    );
+    ui.c.fill_rrect(active_r, BTN_R - 2.0, c.selected.with_alpha(if dark { 0.18 } else { 0.13 }));
+    ui.c.stroke_rrect(active_r, BTN_R - 2.0, c.selected.with_alpha(0.42), 1.0);
 
     let mut out = match key {
         Some(CtlKey::Prev) if selected > 0 => Some(selected - 1),
@@ -472,7 +447,7 @@ pub fn stepper(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: u32,
         r,
         BTN_R,
         if dark {
-            Color::rgba(0.04, 0.06, 0.10, 0.65)
+            Color::rgba(0.0, 0.0, 0.0, 0.24)
         } else {
             Color::rgba(0.06, 0.09, 0.16, 0.06)
         },
@@ -539,8 +514,8 @@ pub fn choice_tile(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, r: Rect, selected: 
     let resp = ui.interact(id, r, CursorKind::Hand);
     let (_, key) = ctl.focus(r, 9.0);
     if selected {
-        ui.c.stroke_rrect(r.inset(-2.5, -2.5), 11.5, palette::AURORA_CYAN.with_alpha(0.22), 2.5);
-        ui.c.stroke_rrect_gradient(r.inset(-1.5, -1.5), 10.5, palette::AURORA_CYAN, palette::AURORA_VIOLET, 1.8);
+        ui.c.stroke_rrect(r.inset(-2.5, -2.5), 11.5, c.selected.with_alpha(0.16), 2.5);
+        ui.c.stroke_rrect(r.inset(-1.5, -1.5), 10.5, c.selected, 1.8);
     } else if resp.hovered {
         ui.c.stroke_rrect(r.inset(-1.5, -1.5), 10.5, c.selected.with_alpha(0.45), 1.2);
     }
@@ -577,7 +552,7 @@ pub fn link_button(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, label: 
 fn button_face(ui: &mut Ui, r: Rect, hovered: bool, pressed: bool, c: &SettingsColors) {
     let dark = c.card.luminance() < 0.5;
     let base = if dark {
-        Color::rgba(0.04, 0.06, 0.10, 0.65)
+        Color::rgba(0.0, 0.0, 0.0, 0.24)
     } else {
         Color::rgba(0.06, 0.09, 0.16, 0.05)
     };

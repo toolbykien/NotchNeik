@@ -753,30 +753,13 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
 
 /// Vẽ nền không gian, thanh bên trái được phân nhóm và thanh tiêu đề cố định của bảng bên phải.
 fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut Section) -> Vec<Rect> {
-    use notchneik_core::geom::palette;
     let dark = c.window.luminance() < 0.5;
 
-    // 1. Nền cơ bản + ánh sáng môi trường Aurora tinh tế ở các góc đối diện.
+    // 1. Nền cửa sổ phẳng, trung tính, dịu mắt.
     ui.c.fill_rect(Rect::new(0.0, 0.0, size.0, size.1), c.window);
-    let glow_a = if dark { 0.06 } else { 0.04 };
-    ui.c.fill_circle_glow(
-        Point::new(RAIL_W + 80.0, TOP_BAR_H + 30.0),
-        280.0,
-        palette::AURORA_CYAN.with_alpha(glow_a),
-    );
-    ui.c.fill_circle_glow(
-        Point::new(size.0 * 0.90, size.1 * 0.86),
-        320.0,
-        palette::AURORA_VIOLET.with_alpha(glow_a),
-    );
 
     // 2. Bảng điều hướng bên trái được phân nhóm (0..RAIL_W).
-    let rail_bg = if dark {
-        Color::rgba(0.05, 0.07, 0.12, 0.94)
-    } else {
-        Color::rgba(0.93, 0.95, 0.98, 0.96)
-    };
-    ui.c.fill_rect(Rect::new(0.0, 0.0, RAIL_W, size.1), rail_bg);
+    ui.c.fill_rect(Rect::new(0.0, 0.0, RAIL_W, size.1), c.sidebar);
     ui.c.line(Point::new(RAIL_W - 0.5, 0.0), Point::new(RAIL_W - 0.5, size.1), c.separator, 1.0);
 
     // Tiêu đề thương hiệu gọn gàng ở thanh bên (0..42 dp).
@@ -830,20 +813,8 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
             let resp = ui.interact(wid_n("set.sec", i as u64), r, CursorKind::Hand);
             let selected = s == *section;
             if selected {
-                ui.c.fill_rrect_gradient(
-                    r,
-                    7.0,
-                    palette::AURORA_CYAN.with_alpha(if dark { 0.18 } else { 0.13 }),
-                    palette::AURORA_VIOLET.with_alpha(if dark { 0.18 } else { 0.13 }),
-                    true,
-                );
-                ui.c.fill_rrect_gradient(
-                    Rect::new(r.x + 1.5, r.center().y - 7.0, 2.5, 14.0),
-                    1.25,
-                    palette::AURORA_CYAN,
-                    palette::AURORA_VIOLET,
-                    false,
-                );
+                ui.c.fill_rrect(r, 7.0, c.selected.with_alpha(if dark { 0.14 } else { 0.11 }));
+                ui.c.fill_rrect(Rect::new(r.x + 1.5, r.center().y - 7.0, 2.5, 14.0), 1.25, c.selected);
             } else if resp.hovered {
                 ui.c.fill_rrect(r, 7.0, c.hover);
             }
@@ -868,11 +839,7 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
     let panel_w = (size.0 - RAIL_W).max(0.0);
     let content_w = panel_w.min(CONTENT_MAX_W);
     let title_x = RAIL_W + (panel_w - content_w) / 2.0 + 16.0;
-    let bar_bg = if dark {
-        Color::rgba(0.06, 0.08, 0.13, 0.90)
-    } else {
-        Color::rgba(0.97, 0.98, 1.0, 0.92)
-    };
+    let bar_bg = c.window.with_alpha(0.95);
     ui.c.fill_rect(Rect::new(RAIL_W, 0.0, panel_w, TOP_BAR_H), bar_bg);
     ui.c.line(
         Point::new(RAIL_W, TOP_BAR_H - 0.5),

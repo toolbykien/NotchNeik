@@ -115,18 +115,13 @@ pub(super) fn general(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
 
 pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
     let c = ctl.c();
-    let dark = c.card.luminance() < 0.5;
     p.header(ui, ctl, t!("Escenario de pantallas", "Display stage", "Sân khấu màn hình"));
     let list: Vec<(String, String, bool)> = displays.iter().map(|d| (d.id.clone(), d.name.clone(), d.primary)).collect();
     let chosen = choose_monitor(&s.monitor, &list).map(|d| d.0.clone());
     let area = p.free_card(ui, ctl, MONITORS_H);
 
     // Subtle atmospheric stage glow behind monitors
-    ui.c.fill_circle_glow(
-        area.center(),
-        area.h * 0.85,
-        palette::AURORA_SKY.with_alpha(if dark { 0.08 } else { 0.06 }),
-    );
+    ui.c.fill_circle_glow(area.center(), area.h * 0.85, c.selected.with_alpha(0.06));
 
     let rects: Vec<(i32, i32, i32, i32)> = displays
         .iter()
@@ -148,9 +143,9 @@ pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
 
         // Monitor bezel & screen surface
         if on {
-            ui.c.stroke_rrect(screen.inset(-3.5, -3.5), 11.5, palette::AURORA_CYAN.with_alpha(0.20), 2.5);
-            ui.c.fill_rrect_gradient(screen, 8.0, Color::hex(0x0D2038), Color::hex(0x1E1B4B), true);
-            ui.c.stroke_rrect_gradient(screen, 8.0, palette::AURORA_CYAN, palette::AURORA_VIOLET, 1.8);
+            ui.c.stroke_rrect(screen.inset(-3.5, -3.5), 11.5, c.selected.with_alpha(0.16), 2.5);
+            ui.c.fill_rrect_gradient(screen, 8.0, Color::hex(0x1E2533), Color::hex(0x171C28), true);
+            ui.c.stroke_rrect(screen, 8.0, c.selected, 1.8);
         } else {
             let fill = if resp.hovered { c.hover } else { c.window };
             ui.c.fill_rrect(screen, 8.0, fill);
@@ -161,7 +156,7 @@ pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         let nw = (screen.w * 0.36).clamp(22.0, 48.0);
         let notch = Rect::new(screen.center().x - nw / 2.0, screen.y + 1.0, nw, 6.0);
         if on {
-            ui.c.fill_rrect_gradient(notch, 3.0, palette::AURORA_CYAN, palette::AURORA_VIOLET, true);
+            ui.c.fill_rrect(notch, 3.0, c.selected);
         } else {
             ui.c.fill_rrect(notch, 3.0, c.off.with_alpha(0.35));
         }
@@ -247,27 +242,16 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel) {
     let c = ctl.c();
     let dark = c.card.luminance() < 0.5;
 
-    // Compact Aurora Mesh Hero Banner
+    // Compact calm hero banner
     let hero = p.free_card(ui, ctl, 78.0);
     ui.c.clip(hero);
     ui.c.fill_circle_glow(
         Point::new(hero.x + 56.0, hero.center().y),
         100.0,
-        palette::AURORA_CYAN.with_alpha(if dark { 0.14 } else { 0.10 }),
-    );
-    ui.c.fill_circle_glow(
-        Point::new(hero.right() - 56.0, hero.center().y),
-        115.0,
-        palette::AURORA_VIOLET.with_alpha(if dark { 0.14 } else { 0.09 }),
+        c.selected.with_alpha(if dark { 0.08 } else { 0.06 }),
     );
     ui.c.unclip();
-    ui.c.stroke_rrect_gradient(
-        hero,
-        10.0,
-        palette::AURORA_CYAN.with_alpha(0.38),
-        palette::AURORA_VIOLET.with_alpha(0.32),
-        1.0,
-    );
+    ui.c.stroke_rrect(hero, 10.0, c.selected.with_alpha(0.28), 1.0);
     crate::settings_window::draw_brand_emblem(ui, Rect::new(hero.x + 18.0, hero.center().y - 21.0, 42.0, 42.0));
     let tx = hero.x + 74.0;
     ui.c.text(
@@ -276,20 +260,8 @@ pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel) {
         &TextStyle::new(20.0).weight(Weight::Bold).color(c.text),
     );
     let badge = Rect::new(tx + 112.0, hero.y + 20.0, 52.0, 18.0);
-    ui.c.fill_rrect_gradient(
-        badge,
-        9.0,
-        palette::AURORA_CYAN.with_alpha(0.20),
-        palette::AURORA_VIOLET.with_alpha(0.20),
-        true,
-    );
-    ui.c.stroke_rrect_gradient(
-        badge,
-        9.0,
-        palette::AURORA_CYAN.with_alpha(0.55),
-        palette::AURORA_VIOLET.with_alpha(0.55),
-        1.0,
-    );
+    ui.c.fill_rrect(badge, 9.0, c.selected.with_alpha(0.14));
+    ui.c.stroke_rrect(badge, 9.0, c.selected.with_alpha(0.38), 1.0);
     let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
     ui.c.text(
         &ver,

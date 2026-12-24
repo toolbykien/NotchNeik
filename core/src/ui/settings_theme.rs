@@ -50,19 +50,19 @@ pub const LIGHT: SettingsColors = SettingsColors {
 };
 
 pub const DARK: SettingsColors = SettingsColors {
-    window: Color::hex(0x0D111A),
-    sidebar: Color::hex(0x090D14),
-    card: Color::hex(0x141B29),
-    border: Color::rgba(0.58, 0.64, 0.72, 0.16),
-    text: Color::hex(0xF1F5F9),
-    text2: Color::hex(0x94A3B8),
-    separator: Color::rgba(0.58, 0.64, 0.72, 0.14),
-    hover: Color::rgba(0.58, 0.64, 0.72, 0.10),
-    selected: Color::hex(0x38BDF8),
-    accent_text: Color::hex(0x06101C),
-    on: Color::hex(0x38BDF8),
-    off: Color::hex(0x64748B),
-    segment: Color::hex(0x182132),
+    window: Color::hex(0x16171B),
+    sidebar: Color::hex(0x111216),
+    card: Color::hex(0x1E2026),
+    border: Color::rgba(1.0, 1.0, 1.0, 0.08),
+    text: Color::hex(0xE4E6EB),
+    text2: Color::hex(0x989DA8),
+    separator: Color::rgba(1.0, 1.0, 1.0, 0.06),
+    hover: Color::rgba(1.0, 1.0, 1.0, 0.06),
+    selected: Color::hex(0x60A5FA),
+    accent_text: Color::hex(0x0B1120),
+    on: Color::hex(0x60A5FA),
+    off: Color::hex(0x525766),
+    segment: Color::hex(0x262932),
 };
 
 pub fn colors(dark: bool) -> &'static SettingsColors {

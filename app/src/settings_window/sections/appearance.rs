@@ -34,7 +34,7 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         }
         draw_desktop_preview(ui, r, None, c.on);
         if following {
-            draw_selected_badge(ui, r);
+            draw_selected_badge(ui, r, c);
         }
         name_at(ui, r, "Rusty Files", following);
     }
@@ -47,7 +47,7 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         }
         draw_desktop_preview(ui, r, Some(*style), c.selected);
         if chosen {
-            draw_selected_badge(ui, r);
+            draw_selected_badge(ui, r, c);
         }
         name_at(ui, r, name, chosen);
     }
@@ -64,11 +64,10 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     }
 }
 
-fn draw_selected_badge(ui: &mut Ui, r: Rect) {
+fn draw_selected_badge(ui: &mut Ui, r: Rect, c: &notchneik_core::settings_theme::SettingsColors) {
     let dot = Point::new(r.right() - 8.0, r.bottom() - 8.0);
-    ui.c.fill_circle_glow(dot, 6.0, palette::AURORA_CYAN.with_alpha(0.55));
-    ui.c.fill_circle(dot, 4.5, palette::AURORA_CYAN);
-    ui.c.stroke_circle(dot, 4.5, Color::hex(0x0B1120), 1.2);
+    ui.c.fill_circle(dot, 4.5, c.selected);
+    ui.c.stroke_circle(dot, 4.5, c.card, 1.2);
 }
 
 /// Fresh miniature desktop monitor screen showing a sleek wallpaper gradient,
