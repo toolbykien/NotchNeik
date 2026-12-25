@@ -35,8 +35,8 @@ const SLIDER_W: f32 = 176.0;
 const FIELD_W: f32 = 176.0;
 const MOVE_W: f32 = 50.0;
 /// Chiều cao khu vực xem trước.
-const MONITORS_H: f32 = 144.0;
-const STYLE_H: f32 = 104.0;
+const MONITORS_H: f32 = 118.0;
+const STYLE_H: f32 = 98.0;
 /// Khoảng đệm trên bên trong khung nội dung cuộn (bên dưới thanh tiêu đề dính).
 const TOP: f32 = 14.0;
 /// Khoảng đệm ngang bên trong vùng nội dung căn giữa.
@@ -151,9 +151,7 @@ pub fn draw(
     };
     match section {
         Section::General => general::general(ui, ctl, &mut p, &mut s),
-        Section::Display => general::display(ui, ctl, &mut p, &mut s, displays),
-        Section::Appearance => appearance::appearance(ui, ctl, &mut p, &mut s),
-        Section::Pages => pages::pages(ui, ctl, &mut p, &mut s),
+        Section::Appearance => appearance::appearance(ui, ctl, &mut p, &mut s, displays),
         Section::Widgets => pages::widgets_section(ui, ctl, &mut p, &mut s),
         Section::Notices => pages::notices(ui, ctl, &mut p, &mut s),
         Section::Devices => pages::devices_section(ui, ctl, &mut p, &mut s, devices),

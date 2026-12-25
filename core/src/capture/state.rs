@@ -625,20 +625,24 @@ impl EditorState {
         })
     }
 
-    /// Vùng chọn đang hiển thị (đã chốt hoặc đang kéo dở).
+    /// Kiểm tra điểm ảnh gốc `(ix, iy)` có nằm trong vùng chọn đã chốt hay không.
+    pub fn point_in_selection(&self, ix: f32, iy: f32) -> bool {
+        self.selection.is_some_and(|sel| {
+            let r = sel.normalized();
+            ix >= r.x && ix <= r.x + r.w && iy >= r.y && iy <= r.y + r.h
+        })
+    }
+
+    /// Vùng chọn đang hiển thị (ưu tiên vùng đang kéo dở `draft_selection`, sau đó đến vùng đã chốt).
     pub fn visible_selection_log(&self, vp_w: f32, vp_h: f32) -> Option<CropRect> {
-        if let Some(s) = self.selection_log(vp_w, vp_h) {
-            return Some(s);
-        }
-        self.draft_selection.map(|s| {
-            let (x, y) = self.img_to_log(s.x, s.y, vp_w, vp_h);
-            let (x2, y2) = self.img_to_log(s.x + s.w, s.y + s.h, vp_w, vp_h);
-            CropRect {
-                x,
-                y,
-                w: x2 - x,
-                h: y2 - y,
-            }
+        let src = self.draft_selection.or(self.selection)?;
+        let (x, y) = self.img_to_log(src.x, src.y, vp_w, vp_h);
+        let (x2, y2) = self.img_to_log(src.x + src.w, src.y + src.h, vp_w, vp_h);
+        Some(CropRect {
+            x,
+            y,
+            w: x2 - x,
+            h: y2 - y,
         })
     }
 
@@ -1707,5 +1711,42 @@ mod tests {
         assert!(st.redo());
         assert!(st.redo());
         assert_eq!(st.annotations.iter().map(|x| x.id).collect::<Vec<_>>(), vec![r, b, a]);
+    }
+
+    #[test]
+    fn visible_selection_log_prefers_draft_over_existing_selection() {
+        let mut st = state_with_selection();
+        st.draft_selection = Some(CropRect {
+            x: 400.0,
+            y: 300.0,
+            w: 150.0,
+            h: 100.0,
+        });
+        let vis = st.visible_selection_log(800.0, 600.0).expect("visible draft");
+        assert_eq!(vis, st.draft_selection.unwrap());
+
+        st.draft_selection = None;
+        let vis = st.visible_selection_log(800.0, 600.0).expect("visible selection");
+        assert_eq!(vis, st.selection.unwrap());
+    }
+
+    #[test]
+    fn point_in_selection_handles_bounds_and_unnormalized_rect() {
+        let mut st = EditorState::new(800.0, 600.0);
+        assert!(!st.point_in_selection(150.0, 120.0));
+
+        st.selection = Some(CropRect {
+            x: 300.0,
+            y: 200.0,
+            w: -200.0,
+            h: -120.0,
+        });
+        assert!(st.point_in_selection(150.0, 120.0));
+        assert!(st.point_in_selection(100.0, 80.0));
+        assert!(st.point_in_selection(300.0, 200.0));
+        assert!(!st.point_in_selection(99.9, 120.0));
+        assert!(!st.point_in_selection(300.1, 120.0));
+        assert!(!st.point_in_selection(150.0, 79.9));
+        assert!(!st.point_in_selection(150.0, 200.1));
     }
 }

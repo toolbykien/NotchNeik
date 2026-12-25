@@ -121,8 +121,8 @@ pub fn draw_device_ring(ui: &mut Ui, d: &notchneik_core::devices::Device, c: Poi
 /// Trạng thái hoạt ảnh của phần đầu trang, nằm trong `PageUiState`.
 #[derive(Clone, Debug)]
 pub struct HeaderUi {
-    /// Chiều rộng động của mỗi viên tab (tương ứng từng trang trong `PageKind::ALL`).
-    tab_w: [Spring; PageKind::ALL.len()],
+    /// Chiều rộng động của mỗi viên tab (tương ứng từng trang trong `PageKind::ALL` + `Recorder`).
+    tab_w: [Spring; PageKind::COUNT],
     /// 0 = dock ẩn, 1 = dock nổi hiển thị bên dưới notch.
     reveal: Spring,
     last_t: f64,
@@ -133,7 +133,7 @@ pub struct HeaderUi {
 impl Default for HeaderUi {
     fn default() -> Self {
         Self {
-            tab_w: [Spring::smooth(TAB_ICON_W); PageKind::ALL.len()],
+            tab_w: [Spring::smooth(TAB_ICON_W); PageKind::COUNT],
             reveal: Spring::smooth(0.0),
             last_t: 0.0,
             dock_hit: None,
@@ -157,17 +157,19 @@ fn trigger_zone(body: Rect) -> Rect {
     Rect::new(body.x + 28.0, body.bottom() - TRIGGER_H, body.w - 56.0, TRIGGER_H + 2.0)
 }
 
-/// Vùng liên tục từ mép dưới notch, băng qua khoảng hở, bao phủ tới hết dock và nút ghim.
-fn dock_hover_zone(body: Rect, dock: Rect, pin: Rect) -> Rect {
-    let x = dock.x.min(body.x + 28.0) - 8.0;
+/// Vùng liên tục từ mép dưới notch, băng qua khoảng hở, bao phủ tới hết dock, nút quay và nút ghim.
+fn dock_hover_zone(body: Rect, dock: Rect, pin: Rect, rec: Option<Rect>) -> Rect {
+    let left_edge = rec.map_or(dock.x, |r| r.x.min(dock.x));
+    let x = left_edge.min(body.x + 28.0) - 8.0;
     let right = dock.right().max(pin.right()).max(body.right() - 28.0) + 8.0;
     let y = body.bottom() - TRIGGER_H;
     let bottom = dock.bottom().max(pin.bottom()) + 5.0;
     Rect::new(x, y, right - x, bottom - y)
 }
 
-/// Các hình chữ nhật của thanh tab dưới (dock, viên tab, vạch chia, bánh răng và ghim).
+/// Các hình chữ nhật của thanh tab dưới (nút quay tròn bên trái, dock, viên tab, vạch chia, bánh răng và ghim).
 pub struct TabBarLayout {
+    pub rec: Rect,
     pub dock: Rect,
     pub tabs: Vec<Rect>,
     pub divider_x: f32,
@@ -176,12 +178,13 @@ pub struct TabBarLayout {
 }
 
 /// Tính toán hình học căn giữa tại `(cx, cy)` cho các tab có chiều rộng `widths`,
-/// theo sau là vạch chia dọc, nút Cài đặt và nút ghim tròn tách rời.
+/// theo sau là vạch chia dọc, nút Cài đặt, nút ghim tròn bên phải và nút quay tròn bên trái.
 pub fn tab_bar_layout(cx: f32, cy: f32, widths: &[f32]) -> TabBarLayout {
     let tabs_w: f32 = widths.iter().sum::<f32>() + TAB_GAP * widths.len().saturating_sub(1) as f32;
     let inner_w = tabs_w + DIVIDER_W + TAB_ICON_W;
     let dock_w = inner_w + DOCK_PAD_X * 2.0;
     let dock = Rect::new(cx - dock_w / 2.0, cy - DOCK_H / 2.0, dock_w, DOCK_H);
+    let rec = Rect::new(dock.x - PIN_GAP - DOCK_H, dock.y, DOCK_H, DOCK_H);
     let mut x = dock.x + DOCK_PAD_X;
     let tab_y = cy - TAB_H / 2.0;
     let mut tabs = Vec::with_capacity(widths.len());
@@ -196,6 +199,7 @@ pub fn tab_bar_layout(cx: f32, cy: f32, widths: &[f32]) -> TabBarLayout {
     let gear = Rect::new(x + DIVIDER_W, tab_y, TAB_ICON_W, TAB_H);
     let pin = Rect::new(dock.right() + PIN_GAP, dock.y, DOCK_H, DOCK_H);
     TabBarLayout {
+        rec,
         dock,
         tabs,
         divider_x,
@@ -214,6 +218,7 @@ fn page_icon(p: PageKind) -> Icon {
         PageKind::Devices => Icon::Battery,
         PageKind::Clipboard => Icon::Clipboard,
         PageKind::Dashboard => Icon::Grid,
+        PageKind::Recorder => Icon::Video,
     }
 }
 
@@ -286,7 +291,7 @@ pub fn draw_status(ui: &mut Ui, st: &mut AppState, body: Rect) {
 /// mặt nạ cắt thân để không bao giờ bị đóng/mở lại khi chuyển tab.
 pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let page = st.page;
-    // Chỉ các trang được bật trong cài đặt (D105).
+    // Chỉ các trang được bật trong cài đặt (D105); nút điều khiển quay nằm tách rời bên trái.
     let pages = crate::pages::enabled_pages(&st.settings.pages);
     let label_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).color(palette::TEXT);
     let active_label_w = ui.c.measure(page.short_title(), &label_st, ACTIVE_MAX_W).0;
@@ -308,16 +313,17 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let cx = body.x + dots_x(body.w);
     let dock_cy = body.bottom() + DOCK_GAP + DOCK_H / 2.0;
     let base_layout = tab_bar_layout(cx, dock_cy, &widths);
+    let rec_slot = st.recording.active.then_some(base_layout.rec);
 
     let want_open = if h.reveal.value > 0.05 {
-        ui.hovered(dock_hover_zone(body, base_layout.dock, base_layout.pin))
+        ui.hovered(dock_hover_zone(body, base_layout.dock, base_layout.pin, rec_slot))
     } else {
         ui.hovered(trigger_zone(body))
     };
     h.reveal.set_target(if want_open { 1.0 } else { 0.0 });
     h.reveal.step(dt);
     let k = h.reveal.value.clamp(0.0, 1.0);
-    h.dock_hit = (k > 0.005).then(|| dock_hover_zone(body, base_layout.dock, base_layout.pin));
+    h.dock_hit = (k > 0.005).then(|| dock_hover_zone(body, base_layout.dock, base_layout.pin, rec_slot));
     if !h.reveal.is_settled_eps(0.002) || h.tab_w.iter().any(|s| !s.is_settled()) {
         ui.request_anim();
     }
@@ -345,6 +351,49 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
         let mut go: Option<PageKind> = None;
         let mut hovered_tip: Option<(f32, &'static str)> = None;
+
+        // Nút tròn điều khiển trình quay tách rời ở bên trái thanh dock (chỉ hiện và luôn nhấp nháy đỏ khi quay).
+        if st.recording.active {
+            let rec = base_layout.rec.offset(0.0, slide_y);
+            let pulse = 0.35 + 0.65 * ((now * 4.2).sin() * 0.5 + 0.5) as f32;
+            let rec_active = page == PageKind::Recorder;
+            ui.c.fill_circle(rec.offset(0.0, 3.0).center(), rec.w / 2.0, Color::black(0.28 * k));
+            ui.c.fill_circle(rec.center(), rec.w / 2.0, palette::ISLAND.with_alpha(0.94 * k));
+            let rec_resp = if interactive {
+                ui.interact(wid("hdr.rec"), rec, CursorKind::Hand)
+            } else {
+                Default::default()
+            };
+            let fill_a = if rec_active {
+                (0.28 + 0.20 * pulse) * k
+            } else if rec_resp.hovered {
+                (0.20 + 0.16 * pulse) * k
+            } else {
+                (0.10 + 0.16 * pulse) * k
+            };
+            ui.c.fill_circle(rec.center(), (rec.w - 2.0) / 2.0, palette::RED.with_alpha(fill_a));
+            ui.c.stroke_rrect(
+                rec.inset(0.5, 0.5),
+                (rec.w - 1.0) / 2.0,
+                palette::RED.with_alpha((0.40 + 0.55 * pulse) * k),
+                if rec_active { 1.4 } else { 1.0 },
+            );
+            let icon_col = palette::RED.with_alpha((0.55 + 0.45 * pulse) * k);
+            ui.c.icon(Icon::Video, Rect::from_center(rec.center(), TAB_ICON_SIZE, TAB_ICON_SIZE), icon_col);
+            if rec_resp.hovered {
+                hovered_tip = Some((rec.center().x, PageKind::Recorder.title()));
+            }
+            if rec_resp.clicked {
+                go = Some(if rec_active {
+                    let back = PageKind::from_key(&st.store.last_page).unwrap_or(PageKind::Music);
+                    crate::pages::next_enabled_page(back, &st.settings.pages)
+                } else {
+                    PageKind::Recorder
+                });
+            }
+            ui.request_live_fps(20.0);
+        }
+
         for (p, r) in pages.iter().zip(&tabs) {
             let active = *p == page;
             let resp = if interactive {
@@ -649,10 +698,11 @@ mod tests {
     #[test]
     fn every_page_has_its_tab_width() {
         let h = HeaderUi::default();
-        assert_eq!(h.tab_w.len(), PageKind::ALL.len());
+        assert_eq!(h.tab_w.len(), PageKind::COUNT);
         for p in PageKind::ALL {
             assert!(p.index() < h.tab_w.len(), "{p:?}");
         }
+        assert!(PageKind::Recorder.index() < h.tab_w.len());
     }
 
     #[test]
@@ -684,9 +734,12 @@ mod tests {
             "fits within PAGE_W: {:?}",
             bar.dock
         );
-        let bridge = dock_hover_zone(body, bar.dock, bar.pin);
+        let bridge = dock_hover_zone(body, bar.dock, bar.pin, Some(bar.rec));
         assert!(bridge.y < PAGE_H && bridge.bottom() >= bar.dock.bottom());
-        assert!(bridge.x <= bar.dock.x && bridge.right() >= bar.dock.right());
+        assert!(bridge.x <= bar.rec.x && bridge.right() >= bar.dock.right());
+        assert!(bar.rec.right() <= bar.dock.x - PIN_GAP + 1e-3);
+        assert!((bar.rec.w - bar.rec.h).abs() < 1e-3);
+        assert!(bar.rec.x >= 10.0, "rec fits within PAGE_W: {:?}", bar.rec);
         assert!(bar.pin.x >= bar.dock.right() + PIN_GAP - 1e-3);
         assert!((bar.pin.w - bar.pin.h).abs() < 1e-3);
         assert!(bar.pin.right() <= PAGE_W - 10.0, "pin fits within PAGE_W: {:?}", bar.pin);

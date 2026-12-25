@@ -28,7 +28,7 @@ use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::glass_prefs::GlassPrefs;
 use notchneik_core::hover::{HoverEvent, HoverFsm};
 use notchneik_core::mascot::{can_rest, rest_wait, Mascot, RestBlockers, SLEEP_AFTER_S};
-use notchneik_core::settings::{needs, next_monitor, RightClick, Settings};
+use notchneik_core::settings::{needs, RightClick, Settings};
 use notchneik_core::shelf::PathInfo;
 use notchneik_core::store::{load_json, save_json_atomic, LoadOutcome, Store};
 use notchneik_core::sysnews::{quiet, ChargerWatch, NetNews, NetWatch, BRIGHTNESS_QUIET_S, RESUME_QUIET_S};
@@ -430,10 +430,10 @@ fn run_deferred(d: Deferred) {
             with_app(|app| app.end_drag_out_input(was_pinned));
         }
         Deferred::DragOutImage { path, png } => {
-            let Some(was_pinned) = with_app(|app| app.begin_drag_out_input()).flatten() else {
+            let Some((hwnd, was_pinned)) = with_app(|app| app.begin_drag_out_input().map(|p| (app.hwnd, p))).flatten() else {
                 return;
             };
-            match dragdrop::drag_out_image(&path, &png) {
+            match dragdrop::drag_out_image(hwnd, &path, &png) {
                 Ok(true) => pinfo!("clipboard: dragged out image"),
                 Ok(false) => pinfo!("clipboard: image drag out cancelled"),
                 Err(e) => pwarn!("clipboard: image drag out failed: {e}"),
@@ -441,7 +441,12 @@ fn run_deferred(d: Deferred) {
             with_app(|app| app.end_drag_out_input(was_pinned));
         }
         Deferred::Menu(pt) => {
-            let Some((helper, items)) = with_app(|app| (app.helper, tray::menu_items(&app.st.settings, app.st.autostart))) else {
+            let Some((helper, items)) = with_app(|app| {
+                (
+                    app.helper,
+                    tray::menu_items(&app.st.settings, app.st.autostart, app.st.recording.active),
+                )
+            }) else {
                 return;
             };
             let cmd = tray::show_menu(helper, pt, &items);
@@ -643,8 +648,12 @@ pub struct App {
     drag_island: Option<(POINT, i32, i32)>,
     /// Trạng thái gần nhất của Kính mờ DWM gốc `(enabled, tint_alpha)` để không gọi lặp.
     native_frost_state: Option<(bool, u8)>,
-    /// Phiên quay GIF màn hình đang chạy.
+    /// Phiên quay video MP4 màn hình đang chạy.
     recorder: Option<services::recorder::RecorderHandle>,
+    /// Khung viền đỏ báo vùng đang quay (ẩn khỏi video bằng `WDA_EXCLUDEFROMCAPTURE`).
+    record_border: Option<services::recorder::RecordBorderOverlay>,
+    /// Vùng màn hình đang quay để bật/tắt khung đỏ trực tiếp khi đổi cài đặt.
+    recording_region: Option<services::recorder::RecordRegion>,
 }
 
 impl App {
@@ -782,6 +791,8 @@ impl App {
             drag_island: None,
             native_frost_state: None,
             recorder: None,
+            record_border: None,
+            recording_region: None,
         })
     }
 
@@ -896,7 +907,12 @@ impl App {
             }
             tray::MenuCmd::Minimal(on) => self.set_minimal(on, "tray"),
             tray::MenuCmd::Capture => self.begin_capture(true),
-            tray::MenuCmd::RecordGif => self.start_record_fullscreen(),
+            tray::MenuCmd::RecordVideo => self.start_record_fullscreen(),
+            tray::MenuCmd::StopRecord => {
+                if let Some(r) = &self.recorder {
+                    r.stop();
+                }
+            }
             tray::MenuCmd::Settings => self.open_settings(),
             tray::MenuCmd::Exit => self.st.cmd(Command::Quit),
         }
@@ -917,21 +933,18 @@ impl App {
         self.refresh_settings_window();
     }
 
-    /// Nhấp chuột phải lên notch theo `settings.right_click` (D135).
-    /// Khi chỉ có một màn hình, "Màn hình khác" không làm gì cả.
+    /// Nhấp chuột phải lên notch theo `settings.right_click`.
     pub(super) fn on_right_click(&mut self) {
         match self.st.settings.right_click {
             RightClick::Minimal => self.set_minimal(!self.st.settings.minimal, "click"),
-            RightClick::NextMonitor => {
-                let list: Vec<(String, String, bool)> = window::displays().into_iter().map(|d| (d.id, d.name, d.primary)).collect();
-                match next_monitor(&self.st.settings.monitor, &list) {
-                    Some(m) => {
-                        pinfo!("click: next monitor");
-                        let mut s = self.st.settings.clone();
-                        s.monitor = m;
-                        self.apply_settings(s);
-                    }
-                    None => pinfo!("click: next monitor, but only one"),
+            RightClick::NextTab => {
+                let next = self.st.page.next_on(&self.st.settings.pages);
+                pinfo!("click: next tab ({})", next.key());
+                self.set_page(next);
+                if !self.expanded {
+                    self.expand();
+                } else {
+                    self.request_frame();
                 }
             }
         }
@@ -959,6 +972,9 @@ impl App {
     }
 
     pub(super) fn shutdown(&mut self) -> i32 {
+        self.record_border = None;
+        self.recording_region = None;
+        window::hide_in_recording(self.hwnd, false);
         dragdrop::revoke(self.hwnd);
         self.glass.stop(self.hwnd, &mut self.gfx);
         if let Some(host) = self.capture_helper.take() {
@@ -1029,8 +1045,7 @@ impl App {
             (pages::LYRICS_W, max_page_h)
         };
         let (w, h) = surface_size(&self.island, bw, bh, s, mon_w);
-        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
-            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
+        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating;
         let ox_px = (self.st.settings.offset_x as f32 * s).round() as i32;
         let oy_px = (self.st.settings.offset_y as f32 * s).round() as i32;
         let (sx, sy) = notchneik_core::settings::compute_surface_origin(

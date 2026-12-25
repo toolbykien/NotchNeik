@@ -111,8 +111,9 @@ pub enum RightClick {
     /// Bật/tắt chế độ tối giản (D117).
     #[default]
     Minimal,
-    /// Chuyển notch sang màn hình tiếp theo.
-    NextMonitor,
+    /// Chuyển sang tab tiếp theo đang bật trên notch.
+    #[serde(alias = "NextMonitor")]
+    NextTab,
 }
 
 /// Kiểu giao diện của notch (spec cài đặt, 7; được vẽ ở plan C).
@@ -140,7 +141,6 @@ pub enum NotchAnchor {
     TopCenter,
     TopLeft,
     TopRight,
-    BottomCenter,
 }
 
 /// Tính tọa độ pixel góc trên-trái của cửa sổ surface theo màn hình, vị trí
@@ -155,16 +155,12 @@ pub fn compute_surface_origin(
     let (ml, mt, mr, mb) = mon;
     let (sw, sh) = surf;
     let mw = (mr - ml).max(sw);
-    let _mh = (mb - mt).max(sh);
     let raw_x = match anchor {
-        NotchAnchor::TopCenter | NotchAnchor::BottomCenter => ml + (mw - sw) / 2 + offset_px.0,
+        NotchAnchor::TopCenter => ml + (mw - sw) / 2 + offset_px.0,
         NotchAnchor::TopLeft => ml + 12 + offset_px.0,
         NotchAnchor::TopRight => mr - sw - 12 + offset_px.0,
     };
-    let raw_y = match anchor {
-        NotchAnchor::BottomCenter => mb - sh - 8 - offset_px.1,
-        NotchAnchor::TopCenter | NotchAnchor::TopLeft | NotchAnchor::TopRight => mt + if floating { offset_px.1 } else { 0 },
-    };
+    let raw_y = mt + if floating { offset_px.1 } else { 0 };
     let max_x = (mr - sw).max(ml);
     let max_y = (mb - sh).max(mt);
     (raw_x.clamp(ml, max_x), raw_y.clamp(mt, max_y))
@@ -609,6 +605,30 @@ pub struct CaptureSettings {
     /// Đã từng hỏi cài đặt tiến trình phụ quyền Admin ở lần đầu khởi chạy hay chưa.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub admin_helper_asked: bool,
+    /// Bật/tắt quay con trỏ chuột trong video MP4.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub record_cursor: bool,
+    /// Bật/tắt khung đỏ báo vùng đang quay (chỉ hiển thị trên màn hình, ẩn khỏi video).
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub record_border: bool,
+    /// Chất lượng khung hình khi quay video MP4 (`30` hoặc `60` fps).
+    #[serde(deserialize_with = "or_u32::<_, 30>")]
+    pub record_fps: u32,
+    /// Thư mục lưu video MP4 sau khi quay. Rỗng = thư mục Videos mặc định.
+    #[serde(deserialize_with = "or_string")]
+    pub record_save_dir: String,
+    /// Tự động đưa video MP4 đã lưu lên Kệ tệp.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub record_add_to_shelf: bool,
+    /// Hiển thị Notch trong video xuất ra khi quay màn hình (tắt để ẩn Notch khỏi video).
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub record_show_notch: bool,
+    /// Ghi âm thanh hệ thống (WASAPI Loopback) vào video MP4.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub record_system_audio: bool,
+    /// Ghi âm Micro mặc định và trộn vào video MP4.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub record_mic_audio: bool,
 }
 
 impl Default for CaptureSettings {
@@ -620,6 +640,14 @@ impl Default for CaptureSettings {
             ocr_lang: "auto".to_string(),
             admin_helper: true,
             admin_helper_asked: false,
+            record_cursor: true,
+            record_border: true,
+            record_fps: 30,
+            record_save_dir: String::new(),
+            record_add_to_shelf: true,
+            record_show_notch: true,
+            record_system_audio: true,
+            record_mic_audio: false,
         }
     }
 }
@@ -718,7 +746,7 @@ pub struct Settings {
     /// Độ dày viền phát sáng theo màu nhạc trên notch đang mở (dp; 0 = tắt).
     #[serde(deserialize_with = "or_music_border")]
     pub music_border_width: f32,
-    /// Điều chỉnh bù độ trễ lời bài hát (-20..=20; mỗi đơn vị = 0.1 s vào SYNC_LAG_S).
+    /// Điều chỉnh bù độ trễ lời bài hát (-50..=50; mỗi đơn vị = 0.1 s vào SYNC_LAG_S).
     #[serde(deserialize_with = "or_i32::<_, 0>")]
     pub lyrics_sync_offset: i32,
     /// Ngày đầy đủ cạnh giờ trên notch đóng (D126).
@@ -767,9 +795,18 @@ pub struct Settings {
     /// giữ trong bộ nhớ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keep_clipboard: bool,
-    /// Hiển thị Lịch Âm Việt Nam trên Lịch biểu, Dashboard và cạnh ngày giờ Notch đóng.
-    #[serde(deserialize_with = "or_bool::<_, true>")]
-    pub show_lunar: bool,
+    /// Trường cũ (1 công tắc chung cho Lịch Âm): chỉ đọc để nâng cấp sang 3 tùy chọn riêng, không ghi lại.
+    #[serde(default, skip_serializing, deserialize_with = "or_bool::<_, false>")]
+    show_lunar: bool,
+    /// Hiển thị Lịch Âm Việt Nam trên Lịch biểu (Planner).
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub lunar_planner: bool,
+    /// Hiển thị Lịch Âm Việt Nam trên trang Tổng quan (Dashboard).
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub lunar_dashboard: bool,
+    /// Hiển thị Lịch Âm Việt Nam cạnh ngày giờ khi Notch đóng.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub lunar_closed: bool,
     /// Bật widget Thời tiết (Open-Meteo + tự định vị IP hoặc thành phố chọn sẵn).
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub weather_enabled: bool,
@@ -779,9 +816,6 @@ pub struct Settings {
     /// Bật giám sát hệ thống CPU / RAM / GPU VRAM / Mạng cho Dashboard.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub telemetry_enabled: bool,
-    /// Bật tích hợp trạng thái & điều khiển giọng nói Discord (WASAPI).
-    #[serde(deserialize_with = "or_bool::<_, true>")]
-    pub discord_enabled: bool,
     /// Khóa API AudD tùy chọn làm nguồn dự phòng cho nhận diện bài hát (Shazam là mặc định, không cần khóa).
     #[serde(deserialize_with = "or_string")]
     pub audd_api_key: String,
@@ -842,11 +876,13 @@ impl Default for Settings {
             liquid_glass: GlassPrefs::defaults(Style::Liquid),
             devices: DeviceSettings::default(),
             keep_clipboard: false,
-            show_lunar: true,
+            show_lunar: false,
+            lunar_planner: false,
+            lunar_dashboard: false,
+            lunar_closed: false,
             weather_enabled: true,
             weather_city: String::new(),
             telemetry_enabled: true,
-            discord_enabled: true,
             audd_api_key: String::new(),
             capture: CaptureSettings::default(),
         }
@@ -858,8 +894,8 @@ pub const SCALE_MAX: f32 = 1.6;
 pub const MUSIC_BORDER_MIN: f32 = 0.0;
 pub const MUSIC_BORDER_MAX: f32 = 5.0;
 pub const MUSIC_BORDER_DEFAULT: f32 = 1.5;
-pub const LYRICS_SYNC_MIN: i32 = -600;
-pub const LYRICS_SYNC_MAX: i32 = 600;
+pub const LYRICS_SYNC_MIN: i32 = -50;
+pub const LYRICS_SYNC_MAX: i32 = 50;
 pub const LYRICS_SYNC_STEP_S: f64 = 0.1;
 /// Các mốc thời gian chờ trước khi hiện linh vật (spec cài đặt, 5.3).
 pub const MASCOT_AFTER_OPTIONS: [u32; 4] = [30, 60, 90, 180];
@@ -893,8 +929,6 @@ pub struct ServiceNeeds {
     pub telemetry: bool,
     /// Theo dõi toast thông báo ứng dụng Windows qua UI Automation.
     pub app_notifications: bool,
-    /// Theo dõi trạng thái & điều khiển giọng nói Discord qua WASAPI.
-    pub discord: bool,
 }
 
 pub fn needs(s: &Settings) -> ServiceNeeds {
@@ -911,7 +945,6 @@ pub fn needs(s: &Settings) -> ServiceNeeds {
         weather: s.weather_enabled && s.pages.dashboard,
         telemetry: s.telemetry_enabled && s.pages.dashboard,
         app_notifications: s.notices.app_notifications,
-        discord: s.discord_enabled,
     }
 }
 
@@ -948,13 +981,10 @@ pub fn next_monitor(choice: &MonitorChoice, connected: &[(String, String, bool)]
 }
 
 impl Settings {
-    /// Chọn kiểu giao diện cho notch. Chuyển sang Kính mờ hoặc Kính lỏng sẽ bật
-    /// "Ẩn khi chụp màn hình" mà hiệu ứng kính cần để thấy nền phía sau; người
-    /// dùng có thể tắt lại sau đó (D118).
+    /// Chọn kiểu giao diện cho notch. Không tự động bật "Ẩn khi chụp màn hình"
+    /// khi chọn Kính mờ hoặc Kính lỏng; tùy chọn đó mặc định tắt và chỉ đổi khi
+    /// người dùng tự bật.
     pub fn choose_style(&mut self, style: Style) {
-        if style != self.style && style.is_glass() {
-            self.hide_in_capture = true;
-        }
         self.style = style;
     }
 
@@ -984,12 +1014,15 @@ impl Settings {
     /// Giới hạn những giá trị vượt ngưỡng và cập nhật phiên bản lược đồ
     /// (spec cài đặt, 5.4; D103).
     pub fn sanitized(mut self) -> Self {
-        // Cho tới v3, kiểu kính tự ẩn notch khỏi ảnh chụp màn hình; từ v4 trở
-        // đi, công tắc này quyết định (D118).
-        if self.settings_version < 4 && self.style.is_glass() {
-            self.hide_in_capture = true;
-        }
         self.settings_version = SETTINGS_VERSION;
+        if self.show_lunar {
+            if !self.lunar_planner && !self.lunar_dashboard && !self.lunar_closed {
+                self.lunar_planner = true;
+                self.lunar_dashboard = true;
+                self.lunar_closed = true;
+            }
+            self.show_lunar = false;
+        }
         self.frost_glass = self.frost_glass.clamped(Style::Frost);
         self.liquid_glass = self.liquid_glass.clamped(Style::Liquid);
         self.scale = if self.scale.is_finite() {
@@ -1069,6 +1102,15 @@ impl Settings {
         if !matches!(self.capture.ocr_lang.as_str(), "auto" | "vi" | "cjk" | "ko" | "cyr" | "th") {
             self.capture.ocr_lang = "auto".to_string();
         }
+        self.capture.record_fps = if self.capture.record_fps >= 60 { 60 } else { 30 };
+        self.capture.record_save_dir = self
+            .capture
+            .record_save_dir
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(512)
+            .collect();
         self
     }
 }
@@ -1196,6 +1238,26 @@ mod tests {
         assert_eq!(s.monitor, MonitorChoice::Primary);
         assert_eq!(s.language, Language::En);
         assert!(s.lyrics_mode);
+        assert!(!s.lunar_planner && !s.lunar_dashboard && !s.lunar_closed);
+    }
+
+    #[test]
+    fn legacy_show_lunar_migrates_to_three_toggles() {
+        let on: Settings = serde_json::from_str(r#"{"show_lunar":true}"#).unwrap();
+        let on = on.sanitized();
+        assert!(on.lunar_planner && on.lunar_dashboard && on.lunar_closed);
+        let json = serde_json::to_string(&on).unwrap();
+        assert!(!json.contains("show_lunar"), "{json}");
+
+        let off: Settings = serde_json::from_str(r#"{"show_lunar":false}"#).unwrap();
+        let off = off.sanitized();
+        assert!(!off.lunar_planner && !off.lunar_dashboard && !off.lunar_closed);
+
+        let split: Settings = serde_json::from_str(r#"{"lunar_planner":true,"lunar_dashboard":false,"lunar_closed":true}"#).unwrap();
+        let split = split.sanitized();
+        assert!(split.lunar_planner && !split.lunar_dashboard && split.lunar_closed);
+        let round: Settings = serde_json::from_str(&serde_json::to_string(&split).unwrap()).unwrap();
+        assert!(round.lunar_planner && !round.lunar_dashboard && round.lunar_closed);
     }
 
     #[test]
@@ -1301,14 +1363,17 @@ b	c"
     }
 
     #[test]
-    fn v2_reads_with_the_notch_in_captures_unless_glass() {
+    fn v2_reads_with_the_notch_in_captures_by_default() {
         let s: Settings = serde_json::from_str(r#"{"settings_version":2,"minimal":true,"style":"Smoke"}"#).unwrap();
         let s = s.sanitized();
         assert!(s.minimal && !s.hide_in_capture);
         assert_eq!(s.style, Style::Smoke);
         assert_eq!(s.settings_version, SETTINGS_VERSION);
         let glass: Settings = serde_json::from_str(r#"{"settings_version":2,"style":"Liquid"}"#).unwrap();
-        assert!(glass.sanitized().hide_in_capture, "kiểu kính vốn đã ẩn khỏi ảnh chụp (D118)");
+        assert!(
+            !glass.sanitized().hide_in_capture,
+            "không tự động ẩn khỏi ảnh chụp dù dùng kiểu kính"
+        );
         let on: Settings = serde_json::from_str(r#"{"settings_version":3,"hide_in_capture":true}"#).unwrap();
         assert!(on.hide_in_capture);
         let bad: Settings = serde_json::from_str(r#"{"settings_version":3,"hide_in_capture":"x"}"#).unwrap();
@@ -1316,16 +1381,17 @@ b	c"
     }
 
     #[test]
-    fn v3_with_glass_keeps_the_notch_out_of_captures() {
-        // Ở beta.3 kiểu kính tự ẩn notch khỏi ảnh chụp: khi lên v4 thì công tắc
-        // sẽ quyết định (D118).
+    fn v3_and_v4_keep_hide_in_capture_as_saved() {
         let glass: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Liquid","hide_in_capture":false}"#).unwrap();
         let glass = glass.sanitized();
-        assert!(glass.hide_in_capture);
+        assert!(!glass.hide_in_capture);
         assert_eq!(glass.settings_version, SETTINGS_VERSION);
+        let glass_absent: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Frost"}"#).unwrap();
+        assert!(!glass_absent.sanitized().hide_in_capture);
+        let glass_on: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Liquid","hide_in_capture":true}"#).unwrap();
+        assert!(glass_on.sanitized().hide_in_capture);
         let plain: Settings = serde_json::from_str(r#"{"settings_version":3,"style":"Smoke"}"#).unwrap();
         assert!(!plain.sanitized().hide_in_capture);
-        // Từ v4 trở đi, giá trị đã lưu được ưu tiên dù dùng kiểu kính.
         let v4: Settings = serde_json::from_str(r#"{"settings_version":4,"style":"Frost","hide_in_capture":false}"#).unwrap();
         assert!(!v4.sanitized().hide_in_capture);
     }
@@ -1378,18 +1444,19 @@ b	c"
     }
 
     #[test]
-    fn choosing_a_glass_style_hides_the_notch_in_captures() {
+    fn choosing_a_glass_style_does_not_auto_hide_the_notch() {
         let mut s = Settings::default();
+        assert!(!s.hide_in_capture);
         s.choose_style(Style::Liquid);
-        assert!(s.style == Style::Liquid && s.hide_in_capture);
-        // Tắt sau đó là quyền của người dùng, chuyển sang kiểu khác không đụng tới nó.
-        s.hide_in_capture = false;
-        s.choose_style(Style::Liquid);
-        assert!(!s.hide_in_capture, "chọn lại kiểu đang dùng thì không tự bật lại");
+        assert!(s.style == Style::Liquid && !s.hide_in_capture);
+        s.choose_style(Style::Frost);
+        assert!(s.style == Style::Frost && !s.hide_in_capture);
         s.choose_style(Style::Classic);
         assert!(!s.hide_in_capture);
         s.hide_in_capture = true;
         s.choose_style(Style::Light);
+        assert!(s.hide_in_capture);
+        s.choose_style(Style::Liquid);
         assert!(s.hide_in_capture);
     }
 
@@ -1425,7 +1492,6 @@ b	c"
             weather: true,
             telemetry: true,
             app_notifications: true,
-            discord: true,
         };
         assert_eq!(needs(&Settings::default()), all);
         let mut s = Settings::default();
@@ -1508,8 +1574,10 @@ b	c"
     #[test]
     fn right_click_minimizes_by_default_and_reads_leniently() {
         assert_eq!(Settings::default().right_click, RightClick::Minimal);
-        let s: Settings = serde_json::from_str(r#"{"right_click":"NextMonitor"}"#).unwrap();
-        assert_eq!(s.right_click, RightClick::NextMonitor);
+        let s: Settings = serde_json::from_str(r#"{"right_click":"NextTab"}"#).unwrap();
+        assert_eq!(s.right_click, RightClick::NextTab);
+        let legacy: Settings = serde_json::from_str(r#"{"right_click":"NextMonitor"}"#).unwrap();
+        assert_eq!(legacy.right_click, RightClick::NextTab);
         let s: Settings = serde_json::from_str(r#"{"right_click":"Sideways"}"#).unwrap();
         assert_eq!(s.right_click, RightClick::Minimal);
     }
@@ -1602,13 +1670,11 @@ b	c"
             (1508, 0)
         );
         assert_eq!(
-            compute_surface_origin(mon, (400, 100), NotchAnchor::BottomCenter, (0, 20), true),
-            (760, 952)
-        );
-        assert_eq!(
             compute_surface_origin(mon, (400, 100), NotchAnchor::TopLeft, (-999, 50), true),
             (0, 50)
         );
+        let legacy: Settings = serde_json::from_str(r#"{"anchor":"BottomCenter"}"#).unwrap();
+        assert_eq!(legacy.anchor, NotchAnchor::TopCenter);
     }
 
     #[test]
@@ -1740,6 +1806,8 @@ b	c"
 
     #[test]
     fn lyrics_sync_offset_defaults_round_trips_and_clamps() {
+        assert_eq!(LYRICS_SYNC_MIN, -50);
+        assert_eq!(LYRICS_SYNC_MAX, 50);
         assert_eq!(Settings::default().lyrics_sync_offset, 0);
         for v in [LYRICS_SYNC_MIN, -5, 0, 7, LYRICS_SYNC_MAX] {
             let mut s = Settings::default();
@@ -1750,10 +1818,53 @@ b	c"
         let bad: Settings = serde_json::from_str(r#"{"lyrics_sync_offset":"oops"}"#).unwrap();
         assert_eq!(bad.lyrics_sync_offset, 0);
         let mut high = Settings::default();
-        high.lyrics_sync_offset = 999;
+        high.lyrics_sync_offset = 51;
         assert_eq!(high.sanitized().lyrics_sync_offset, LYRICS_SYNC_MAX);
         let mut low = Settings::default();
-        low.lyrics_sync_offset = -999;
+        low.lyrics_sync_offset = -51;
         assert_eq!(low.sanitized().lyrics_sync_offset, LYRICS_SYNC_MIN);
+    }
+
+    #[test]
+    fn record_settings_defaults_and_sanitization() {
+        let def = Settings::default();
+        assert!(def.capture.record_cursor);
+        assert!(def.capture.record_border);
+        assert_eq!(def.capture.record_fps, 30);
+        assert_eq!(def.capture.record_save_dir, "");
+        assert!(def.capture.record_add_to_shelf);
+        assert!(def.capture.record_show_notch);
+        assert!(def.capture.record_system_audio);
+        assert!(!def.capture.record_mic_audio);
+
+        let legacy: Settings = serde_json::from_str(r#"{"capture":{"ocr_lang":"vi"}}"#).unwrap();
+        assert!(legacy.capture.record_cursor);
+        assert!(legacy.capture.record_border);
+        assert_eq!(legacy.capture.record_fps, 30);
+        assert_eq!(legacy.capture.record_save_dir, "");
+        assert!(legacy.capture.record_add_to_shelf);
+        assert!(legacy.capture.record_show_notch);
+        assert!(legacy.capture.record_system_audio);
+        assert!(!legacy.capture.record_mic_audio);
+
+        let mut s = Settings::default();
+        s.capture.record_fps = 15;
+        s.capture.record_save_dir = "  C:\\Videos\n\tRec  ".to_string();
+        s.capture.record_show_notch = false;
+        s.capture.record_system_audio = false;
+        s.capture.record_mic_audio = true;
+        let mut clean = s.sanitized();
+        assert_eq!(clean.capture.record_fps, 30);
+        assert_eq!(clean.capture.record_save_dir, "C:\\VideosRec");
+        assert!(!clean.capture.record_show_notch);
+        assert!(!clean.capture.record_system_audio);
+        assert!(clean.capture.record_mic_audio);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&clean).unwrap()).unwrap();
+        assert!(!back.capture.record_show_notch);
+        assert!(!back.capture.record_system_audio);
+        assert!(back.capture.record_mic_audio);
+
+        clean.capture.record_fps = 120;
+        assert_eq!(clean.sanitized().capture.record_fps, 60);
     }
 }

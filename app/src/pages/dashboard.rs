@@ -25,15 +25,6 @@ const DEV_TITLE: Text = Text::new("Devices", "Thiết bị");
 const LOADING: Text = Text::new("Loading…", "Đang tải…");
 const NO_DEVICES: Text = Text::new("No wireless devices", "Không có thiết bị");
 const LUNAR_SUFFIX: Text = Text::new("Lunar", "ÂL");
-const DISCORD_TITLE: Text = Text::new("Discord", "Discord");
-const DC_SPEAKING: Text = Text::new("Speaking", "Đang nói");
-const DC_IN_VOICE: Text = Text::new("In voice", "Đang trong kênh thoại");
-const DC_RUNNING: Text = Text::new("Running", "Đang chạy");
-const DC_IDLE: Text = Text::new("Not in voice", "Chưa vào kênh thoại");
-const DC_MUTE: Text = Text::new("Mute", "Tắt mic");
-const DC_UNMUTE: Text = Text::new("Muted", "Đã tắt mic");
-const DC_DEAF: Text = Text::new("Deafen", "Tắt tai");
-const DC_DEAFED: Text = Text::new("Deafened", "Đã tắt tai");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MiniWidget {
@@ -43,18 +34,16 @@ pub enum MiniWidget {
     Water,
     Calendar,
     Devices,
-    Discord,
 }
 
 impl MiniWidget {
-    pub const ALL: [MiniWidget; 7] = [
+    pub const ALL: [MiniWidget; 6] = [
         MiniWidget::Weather,
         MiniWidget::Telemetry,
         MiniWidget::Pomodoro,
         MiniWidget::Water,
         MiniWidget::Calendar,
         MiniWidget::Devices,
-        MiniWidget::Discord,
     ];
 
     fn title(self) -> &'static str {
@@ -65,7 +54,6 @@ impl MiniWidget {
             MiniWidget::Water => WATER_TITLE.get(),
             MiniWidget::Calendar => CAL_TITLE.get(),
             MiniWidget::Devices => DEV_TITLE.get(),
-            MiniWidget::Discord => DISCORD_TITLE.get(),
         }
     }
 
@@ -77,7 +65,6 @@ impl MiniWidget {
             MiniWidget::Water => (Icon::Drop, palette::WATER),
             MiniWidget::Calendar => (Icon::Calendar, palette::AURORA_VIOLET),
             MiniWidget::Devices => (Icon::Battery, palette::GREEN),
-            MiniWidget::Discord => (Icon::Mic, Color::hex(0x5865F2)),
         }
     }
 }
@@ -110,10 +97,16 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let card_w = (body.w - pad_x * 2.0 - gap) / 2.0;
     let left_r = Rect::new(body.x + pad_x, top, card_w, h);
     let right_r = Rect::new(left_r.right() + gap, top, card_w, h);
+    let len = MiniWidget::ALL.len();
 
     for (slot, rect) in [(0usize, left_r), (1usize, right_r)] {
-        let len = MiniWidget::ALL.len();
-        let idx = if slot == 0 { st.ui.dashboard.left } else { st.ui.dashboard.right } % len;
+        let cur = if slot == 0 {
+            &mut st.ui.dashboard.left
+        } else {
+            &mut st.ui.dashboard.right
+        };
+        let idx = *cur % len;
+        *cur = idx;
         let kind = MiniWidget::ALL[idx];
 
         ui.c.fill_rrect(rect, 14.0, palette::SURFACE);
@@ -160,7 +153,6 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             MiniWidget::Water => draw_water(ui, st, inner),
             MiniWidget::Calendar => draw_calendar(ui, st, inner, slot),
             MiniWidget::Devices => draw_devices(ui, st, inner),
-            MiniWidget::Discord => draw_discord(ui, st, inner, slot),
         }
 
         // Chấm chỉ báo vị trí carousel ở mép dưới thẻ.
@@ -351,7 +343,7 @@ fn draw_calendar(ui: &mut Ui, st: &mut AppState, r: Rect, slot: usize) {
         Rect::new(r.x, r.y + 4.0, r.w, 22.0),
         &TextStyle::new(18.0).weight(Weight::Bold).tabular().color(palette::TEXT),
     );
-    if st.settings.show_lunar {
+    if st.settings.lunar_dashboard {
         let l = lunar::solar_to_lunar(today);
         let ltxt = format!("{} {LUNAR_SUFFIX}", lunar::format_short(l));
         ui.c.text(
@@ -362,69 +354,14 @@ fn draw_calendar(ui: &mut Ui, st: &mut AppState, r: Rect, slot: usize) {
     }
     let count = st.store.todo.day_view(today, today).len();
     let tasks = notchneik_core::tf!("{count} task(s) today", "{count} việc hôm nay");
+    let tasks_y = if st.settings.lunar_dashboard { r.y + 41.0 } else { r.y + 30.0 };
     ui.c.text(
         &tasks,
-        Rect::new(r.x, r.y + 41.0, r.w, 13.0),
+        Rect::new(r.x, tasks_y, r.w, 13.0),
         &TextStyle::new(10.0).color(palette::TEXT_DIM),
     );
     if resp.clicked {
         st.cmds.push(Command::OpenPlanner(None));
-    }
-}
-
-fn draw_discord(ui: &mut Ui, st: &mut AppState, r: Rect, slot: usize) {
-    use crate::ui::PillStyle;
-    let d = st.discord;
-    let (dot_col, status) = if d.in_voice && d.speaking && !d.muted && !d.deafened {
-        (palette::GREEN, DC_SPEAKING.get())
-    } else if d.in_voice {
-        (Color::hex(0x5865F2), DC_IN_VOICE.get())
-    } else if d.running {
-        (palette::AURORA_CYAN, DC_RUNNING.get())
-    } else {
-        (palette::TEXT_FAINT, DC_IDLE.get())
-    };
-    let dot_c = Point::new(r.x + 5.0, r.y + 10.0);
-    if d.in_voice && d.speaking && !d.muted && !d.deafened {
-        ui.c.fill_circle_glow(dot_c, 7.0, dot_col.with_alpha(0.32));
-        ui.request_live_fps(12.0);
-    }
-    ui.c.fill_circle(dot_c, 3.2, dot_col);
-    ui.c.text(
-        status,
-        Rect::new(r.x + 14.0, r.y + 1.0, (r.w - 14.0).max(20.0), 18.0),
-        &TextStyle::new(11.0).weight(Weight::Semibold).color(palette::TEXT),
-    );
-    let gap = 6.0;
-    let btn_w = (r.w - gap) / 2.0;
-    let btn_y = r.y + 26.0;
-    let mute_r = Rect::new(r.x, btn_y, btn_w, 22.0);
-    let deaf_r = Rect::new(mute_r.right() + gap, btn_y, btn_w, 22.0);
-    let mute_style = if d.muted {
-        PillStyle::Primary(palette::RED)
-    } else {
-        PillStyle::Neutral
-    };
-    let deaf_style = if d.deafened {
-        PillStyle::Primary(palette::RED)
-    } else {
-        PillStyle::Neutral
-    };
-    let mute_ico = if d.muted { Icon::MicOff } else { Icon::Mic };
-    let deaf_ico = if d.deafened { Icon::HeadphoneOff } else { Icon::Headphones };
-    let mute_lbl = if d.muted { DC_UNMUTE.get() } else { DC_MUTE.get() };
-    let deaf_lbl = if d.deafened { DC_DEAFED.get() } else { DC_DEAF.get() };
-    if ui
-        .pill(wid_n("dash.dc.mute", slot as u64), mute_r, mute_lbl, Some(mute_ico), mute_style)
-        .clicked
-    {
-        st.cmds.push(Command::DiscordToggleMute);
-    }
-    if ui
-        .pill(wid_n("dash.dc.deaf", slot as u64), deaf_r, deaf_lbl, Some(deaf_ico), deaf_style)
-        .clicked
-    {
-        st.cmds.push(Command::DiscordToggleDeafen);
     }
 }
 
@@ -473,9 +410,10 @@ mod tests {
 
     #[test]
     fn carousel_wraps_both_ways() {
-        assert_eq!(cycle_index(0, -1, 7), 6);
-        assert_eq!(cycle_index(6, 1, 7), 0);
-        assert_eq!(cycle_index(2, 1, 7), 3);
+        assert_eq!(MiniWidget::ALL.len(), 6);
+        assert_eq!(cycle_index(0, -1, 6), 5);
+        assert_eq!(cycle_index(5, 1, 6), 0);
+        assert_eq!(cycle_index(2, 1, 6), 3);
         assert_eq!(cycle_index(0, 1, 0), 0);
     }
 }

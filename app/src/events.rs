@@ -164,17 +164,19 @@ pub enum AppEvent {
     Weather(notchneik_core::weather::WeatherInfo),
     /// Số liệu tài nguyên hệ thống (CPU, RAM, GPU VRAM, Mạng).
     Telemetry(notchneik_core::telemetry::TelemetrySnapshot),
-    /// Tiến độ quay GIF màn hình.
+    /// Tiến độ quay video MP4 màn hình.
     RecordTick {
         elapsed_s: u32,
         paused: bool,
     },
-    /// Hoàn tất quay GIF (hoặc lỗi).
+    /// Hoàn tất quay video MP4 (hoặc lỗi).
     RecordSaved(Result<String, String>),
+    /// Người dùng đã hủy bản quay hiện tại.
+    RecordCancelled,
+    /// Người dùng đã chọn thư mục lưu video quay màn hình.
+    RecordFolderPicked(String),
     /// Thông báo ứng dụng Windows bắt được từ toast banner.
     AppNotice(notchneik_core::app_notify::AppNotice),
-    /// Trạng thái giọng nói Discord (WASAPI).
-    DiscordVoice(crate::state::DiscordVoiceState),
     /// Kết quả nhận diện bài hát từ AudD.
     SongRecognized(Result<Option<notchneik_core::recognize::RecognizedTrack>, String>),
     /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE`): câu hỏi khởi động cùng

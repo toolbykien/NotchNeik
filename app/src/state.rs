@@ -252,16 +252,6 @@ pub struct RecordingState {
     pub elapsed_s: u32,
 }
 
-/// Trạng thái giọng nói Discord đọc từ WASAPI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DiscordVoiceState {
-    pub running: bool,
-    pub in_voice: bool,
-    pub speaking: bool,
-    pub muted: bool,
-    pub deafened: bool,
-}
-
 /// Trạng thái nhận diện bài hát qua AudD.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum RecognizeState {
@@ -382,8 +372,6 @@ pub struct AppState {
     pub telemetry: notchneik_core::telemetry::TelemetrySnapshot,
     /// Trạng thái quay GIF màn hình (hiện viên thuốc ghi hình trên Notch đóng).
     pub recording: RecordingState,
-    /// Trạng thái giọng nói Discord (chấm trên Notch đóng & thẻ Dashboard).
-    pub discord: DiscordVoiceState,
     /// Trạng thái nhận diện bài hát hiện tại.
     pub recognize: RecognizeState,
 }
@@ -441,7 +429,6 @@ impl AppState {
             weather: None,
             telemetry: Default::default(),
             recording: RecordingState::default(),
-            discord: DiscordVoiceState::default(),
             recognize: RecognizeState::default(),
         }
     }

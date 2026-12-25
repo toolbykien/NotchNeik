@@ -12,7 +12,7 @@
 
 use crate::app::with_app;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 use windows::core::{implement, w, Interface, Result, HRESULT, HSTRING, PCSTR, PCWSTR};
 use windows::Win32::Foundation::{
     GlobalFree, BOOL, DATA_S_SAMEFORMATETC, DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
@@ -39,11 +39,21 @@ use windows::Win32::UI::Shell::{
 /// Số đường dẫn tối đa đọc từ một lần kéo (hàng nghìn đường dẫn đằng nào cũng không vừa).
 const MAX_READ: u32 = 10_000;
 
-/// Khi chính Shelf đang kéo thứ gì ra ngoài (notch từ chối thao tác kéo của chính mình).
-static DRAGGING_OUT: AtomicBool = AtomicBool::new(false);
+/// Trạng thái thao tác kéo xuất phát từ chính Notch:
+/// - `DRAG_NONE`: không có thao tác kéo nào từ Notch.
+/// - `DRAG_BLOCKED`: đang kéo từ Shelf hoặc kéo văn bản từ Clipboard (luôn từ chối tự thả).
+/// - `DRAG_CLIP_ARMING`: vừa bắt đầu kéo ảnh từ Clipboard ngay trên Notch (từ chối cho tới khi con trỏ rời Notch).
+/// - `DRAG_CLIP_READY`: ảnh kéo từ Clipboard đã rời khỏi Notch, giờ cho phép kéo ngược lại vào Shelf.
+const DRAG_NONE: u8 = 0;
+const DRAG_BLOCKED: u8 = 1;
+const DRAG_CLIP_ARMING: u8 = 2;
+const DRAG_CLIP_READY: u8 = 3;
+
+static DRAG_STATE: AtomicU8 = AtomicU8::new(DRAG_NONE);
+static DRAG_OWNER_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub fn is_dragging_out() -> bool {
-    DRAGGING_OUT.load(Ordering::Relaxed)
+    matches!(DRAG_STATE.load(Ordering::Relaxed), DRAG_BLOCKED | DRAG_CLIP_ARMING)
 }
 
 fn hdrop_format() -> FORMATETC {
@@ -170,6 +180,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
                 let _ = h.DragLeave();
             }
         }
+        let _ = DRAG_STATE.compare_exchange(DRAG_CLIP_ARMING, DRAG_CLIP_READY, Ordering::Relaxed, Ordering::Relaxed);
         self.leave();
         Ok(())
     }
@@ -256,7 +267,22 @@ struct DropSource;
 
 impl IDropSource_Impl for DropSource_Impl {
     fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if DRAG_STATE.load(Ordering::Relaxed) == DRAG_CLIP_ARMING {
+            let owner = DRAG_OWNER_HWND.load(Ordering::Relaxed);
+            if owner != 0 {
+                let mut pt = POINT::default();
+                let left_owner = unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok()
+                        && windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(pt) != HWND(owner as *mut _)
+                };
+                if left_owner {
+                    let _ = DRAG_STATE.compare_exchange(DRAG_CLIP_ARMING, DRAG_CLIP_READY, Ordering::Relaxed, Ordering::Relaxed);
+                }
+            }
+        }
         if fescapepressed.as_bool() || grfkeystate.contains(MK_RBUTTON) {
+            DRAG_STATE.store(DRAG_NONE, Ordering::Relaxed);
+            DRAG_OWNER_HWND.store(0, Ordering::Relaxed);
             DRAGDROP_S_CANCEL
         } else if !grfkeystate.contains(MK_LBUTTON) {
             DRAGDROP_S_DROP
@@ -328,10 +354,9 @@ pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
 
         let source: IDropSource = DropSource.into();
         let mut effect = DROPEFFECT_NONE;
-        let was = DRAGGING_OUT.swap(true, Ordering::Relaxed);
+        let _guard = DraggingOutGuard::enter(DRAG_BLOCKED, HWND::default());
         // DRAGDROP_S_DROP và DRAGDROP_S_CANCEL đều là kết quả thành công.
         let hr = DoDragDrop(&data, &source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut effect);
-        DRAGGING_OUT.store(was, Ordering::Relaxed);
         hr.ok()?;
         Ok(DragOutcome {
             dropped: hr == DRAGDROP_S_DROP,
@@ -341,20 +366,23 @@ pub fn drag_out(paths: &[String]) -> windows::core::Result<DragOutcome> {
 }
 
 struct DraggingOutGuard {
-    prev: bool,
+    prev_state: u8,
+    prev_owner: isize,
 }
 
 impl DraggingOutGuard {
-    fn enter() -> Self {
+    fn enter(state: u8, owner: HWND) -> Self {
         Self {
-            prev: DRAGGING_OUT.swap(true, Ordering::Relaxed),
+            prev_state: DRAG_STATE.swap(state, Ordering::Relaxed),
+            prev_owner: DRAG_OWNER_HWND.swap(owner.0 as isize, Ordering::Relaxed),
         }
     }
 }
 
 impl Drop for DraggingOutGuard {
     fn drop(&mut self) {
-        DRAGGING_OUT.store(self.prev, Ordering::Relaxed);
+        DRAG_STATE.store(self.prev_state, Ordering::Relaxed);
+        DRAG_OWNER_HWND.store(self.prev_owner, Ordering::Relaxed);
     }
 }
 
@@ -608,7 +636,7 @@ pub fn drag_out_text(text: &str) -> Result<bool> {
     let data: IDataObject = MemoryDataObject::for_text(text).into();
     let source: IDropSource = DropSource.into();
     let mut effect = DROPEFFECT_NONE;
-    let _guard = DraggingOutGuard::enter();
+    let _guard = DraggingOutGuard::enter(DRAG_BLOCKED, HWND::default());
     let hr = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect) };
     hr.ok()?;
     Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
@@ -616,7 +644,9 @@ pub fn drag_out_text(text: &str) -> Result<bool> {
 
 /// Kéo một ảnh ra ngoài ứng dụng khác (`CF_HDROP`, `PNG`, `CF_DIB` và
 /// `Preferred DropEffect = COPY`) để tương thích Explorer, trình duyệt, Paint, Word.
-pub fn drag_out_image(path: &str, png: &[u8]) -> Result<bool> {
+/// Sau khi con trỏ rời cửa sổ notch, người dùng có thể kéo ngược lại vào notch
+/// để thả lên Kệ tệp.
+pub fn drag_out_image(owner: HWND, path: &str, png: &[u8]) -> Result<bool> {
     if path.is_empty() && png.is_empty() {
         return Ok(false);
     }
@@ -631,7 +661,7 @@ pub fn drag_out_image(path: &str, png: &[u8]) -> Result<bool> {
     }
     let source: IDropSource = DropSource.into();
     let mut effect = DROPEFFECT_NONE;
-    let _guard = DraggingOutGuard::enter();
+    let _guard = DraggingOutGuard::enter(DRAG_CLIP_ARMING, owner);
     let hr = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect) };
     hr.ok()?;
     Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
@@ -726,5 +756,19 @@ mod tests {
             assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
             assert_eq!(decoded.get_pixel(1, 1).0, [255, 255, 255, 255]);
         }
+    }
+
+    #[test]
+    fn drag_state_blocks_self_until_clip_image_exits_notch() {
+        let prev = DRAG_STATE.load(Ordering::Relaxed);
+        DRAG_STATE.store(DRAG_NONE, Ordering::Relaxed);
+        assert!(!is_dragging_out());
+        DRAG_STATE.store(DRAG_BLOCKED, Ordering::Relaxed);
+        assert!(is_dragging_out());
+        DRAG_STATE.store(DRAG_CLIP_ARMING, Ordering::Relaxed);
+        assert!(is_dragging_out());
+        DRAG_STATE.store(DRAG_CLIP_READY, Ordering::Relaxed);
+        assert!(!is_dragging_out());
+        DRAG_STATE.store(prev, Ordering::Relaxed);
     }
 }

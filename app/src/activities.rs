@@ -155,7 +155,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             let head = if title.is_empty() { app.clone() } else { title.clone() };
             let sub = if body.is_empty() {
                 app.clone()
-            } else if title.is_empty() {
+            } else if title.is_empty() || app.is_empty() {
                 body.clone()
             } else {
                 format!("{app} · {body}")
@@ -508,23 +508,21 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
             ui.c.fill_circle_glow(dot_c, 7.5, dot_col.with_alpha(0.32 * pulse));
         }
         ui.c.fill_circle(dot_c, 4.2, dot_col.with_alpha(pulse));
-        let mins = st.recording.elapsed_s / 60;
-        let secs = st.recording.elapsed_s % 60;
-        let timer = format!("{mins:02}:{secs:02}");
+        let timer = crate::pages::recorder::format_record_time(st.recording.elapsed_s);
         ui.c.text(
             &timer,
-            Rect::new(body.x + 30.0, body.y, (body.w - 92.0).max(40.0), body.h),
-            &TextStyle::new(13.0).weight(Weight::Semibold).tabular().color(palette::TEXT),
+            Rect::new(body.x + 28.0, body.y, (body.w - 56.0).max(40.0), body.h),
+            &TextStyle::new(13.0)
+                .weight(Weight::Semibold)
+                .tabular()
+                .color(palette::TEXT)
+                .center(),
         );
-        let pause_r = Rect::new(body.right() - 52.0, cy - 10.0, 20.0, 20.0);
-        let stop_r = Rect::new(body.right() - 28.0, cy - 10.0, 20.0, 20.0);
-        let pause_ico = if paused { Icon::Play } else { Icon::Pause };
-        if ui.icon_button(wid("rec.pause"), pause_r, pause_ico, palette::TEXT, 11.5).clicked {
-            st.cmds.push(Command::RecordTogglePause);
-        }
-        if ui.icon_button(wid("rec.stop"), stop_r, Icon::Square, palette::RED, 11.0).clicked {
-            st.cmds.push(Command::RecordStop);
-        }
+        ui.c.icon(
+            Icon::Video,
+            Rect::from_center(Point::new(body.right() - 18.0, cy), 12.0, 12.0),
+            dot_col,
+        );
         if !paused {
             ui.request_live_fps(12.0);
         }
@@ -590,25 +588,6 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
     if let Some(m) = st.media.as_ref().filter(|_| st.settings.equalizer) {
         draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now);
     }
-    if st.discord.in_voice {
-        let dot_c = if st.media.as_ref().is_some_and(|_| st.settings.equalizer) {
-            Point::new(body.right() - 34.0, cy)
-        } else {
-            Point::new(body.right() - 16.0, cy)
-        };
-        let (col, pulse) = if st.discord.muted || st.discord.deafened {
-            (palette::RED, 1.0)
-        } else if st.discord.speaking {
-            ui.request_live_fps(12.0);
-            (palette::GREEN, 0.55 + 0.45 * ((st.now * 6.0).sin() * 0.5 + 0.5) as f32)
-        } else {
-            (palette::AURORA_VIOLET, 0.92)
-        };
-        if st.discord.speaking && !st.discord.muted && !st.discord.deafened {
-            ui.c.fill_circle_glow(dot_c, 6.0, col.with_alpha(0.35 * pulse));
-        }
-        ui.c.fill_circle(dot_c, 2.8, col.with_alpha(pulse));
-    }
 }
 
 /// Phần chiếm ở mỗi bên của notch khi đóng cho pin và bộ cân bằng âm thanh.
@@ -663,7 +642,7 @@ fn clock_label(st: &AppState) -> String {
     let time = winfmt::time_short(&st.local, st.settings.time_format);
     if st.settings.clock_date {
         let date = winfmt::date_long(&st.local, st.settings.date_format);
-        if st.settings.show_lunar {
+        if st.settings.lunar_closed {
             let l = notchneik_core::lunar::solar_to_lunar(notchneik_core::datetime::Date {
                 year: st.local.year,
                 month: st.local.month,

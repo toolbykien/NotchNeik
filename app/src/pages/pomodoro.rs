@@ -19,26 +19,24 @@ use notchneik_core::pomodoro::Phase;
 const OF: Text = Text::new("of", "trên");
 
 /// Vòng tròn: tâm, bán kính và độ dày.
-const RING_C: (f32, f32) = (110.0, 74.0);
-const RING_R: f32 = 26.0;
-const RING_W: f32 = 5.0;
-const PHASE_ICON: f32 = 18.0;
-/// Đếm ngược và pha ở bên dưới.
-const COUNT: (f32, f32, f32, f32) = (156.0, 52.0, 130.0, 28.0);
-const COUNT_SIZE: f32 = 26.0;
-const LABEL: (f32, f32, f32, f32) = (156.0, 85.0, 130.0, 14.0);
-const LABEL_SIZE: f32 = 11.5;
+const RING_C: (f32, f32) = (87.0, 76.0);
+const RING_R: f32 = 29.0;
+const RING_W: f32 = 5.5;
+const PHASE_ICON: f32 = 20.0;
+/// Đếm ngược và pha ở bên cạnh vòng tròn.
+const COUNT: (f32, f32, f32, f32) = (134.0, 50.0, 154.0, 34.0);
+const COUNT_SIZE: f32 = 30.0;
+const LABEL: (f32, f32, f32, f32) = (134.0, 86.0, 162.0, 16.0);
+const LABEL_SIZE: f32 = 12.0;
 /// Nút − / + để chỉnh thời gian và nút đặt lại.
-const MINUS_BTN: (f32, f32, f32, f32) = (292.0, 62.0, 24.0, 24.0);
-const PLUS_BTN: (f32, f32, f32, f32) = (320.0, 62.0, 24.0, 24.0);
-const RESET: (f32, f32, f32, f32) = (352.0, 62.0, 24.0, 24.0);
-const RESET_ICON: f32 = 15.0;
-/// Các nút viên thuốc.
-/// Đủ rộng cho tên riêng ("Descansa la vista"); tên dài hơn sẽ
-/// được cắt gọn bằng "…".
-const SHORT_PILL: (f32, f32, f32, f32) = (90.0, 108.0, 110.0, 22.0);
-const PLAY_PILL: (f32, f32, f32, f32) = (208.0, 108.0, 44.0, 22.0);
-const FOCUS_PILL: (f32, f32, f32, f32) = (260.0, 108.0, 110.0, 22.0);
+const MINUS_BTN: (f32, f32, f32, f32) = (306.0, 63.0, 26.0, 26.0);
+const PLUS_BTN: (f32, f32, f32, f32) = (338.0, 63.0, 26.0, 26.0);
+const RESET: (f32, f32, f32, f32) = (376.0, 63.0, 26.0, 26.0);
+const RESET_ICON: f32 = 16.0;
+/// Các nút viên thuốc cân đối quanh tâm x = 230.
+const SHORT_PILL: (f32, f32, f32, f32) = (58.0, 114.0, 134.0, 24.0);
+const PLAY_PILL: (f32, f32, f32, f32) = (202.0, 114.0, 56.0, 24.0);
+const FOCUS_PILL: (f32, f32, f32, f32) = (268.0, 114.0, 134.0, 24.0);
 
 /// Màu của pha: tập trung hoặc nghỉ ngơi.
 pub fn accent(phase: Phase) -> Color {
@@ -84,7 +82,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         ui.c.fill_circle(br.center(), br.h / 2.0, Color::white(if resp.hovered { 0.16 } else { 0.08 }));
         ui.c.icon(
             icon,
-            Rect::from_center(br.center(), 12.0, 12.0),
+            Rect::from_center(br.center(), 13.0, 13.0),
             if resp.hovered { palette::TEXT } else { palette::TEXT_DIM },
         );
         if resp.clicked {

@@ -464,7 +464,7 @@ pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &
         let col = if is_sel { c.text } else { c.text2 };
         let w = if is_sel { Weight::Semibold } else { Weight::Regular };
         ui.c.text(label, r, &TextStyle::new(11.5).weight(w).color(col).center());
-        if resp.clicked && !is_sel {
+        if resp.clicked {
             out = Some(i);
         }
     }

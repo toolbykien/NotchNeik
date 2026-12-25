@@ -1,11 +1,12 @@
-//! Mục Cài đặt: Chụp màn hình, Phím tắt toàn cục và OCR cục bộ (PaddleOCR v5).
+//! Mục Cài đặt: Quay/Chụp màn hình (tách rõ 2 nhóm Chụp màn hình và Quay màn hình).
 
-use super::{dropdown, link_button, row, switch_row, toggle_switch, Ctl, Panel, RowKind, SWITCH_W};
+use super::{dropdown, link_button, row, segmented, switch_row, toggle_switch, Ctl, Panel, RowKind, SWITCH_W};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::services::capture_helper::CaptureHelperState;
 use crate::services::hotkey::{self, HotkeySlot};
 use crate::services::ocr::{self, OcrDownloadProgress, OcrLangPack};
+use crate::services::recorder;
 use crate::settings_window::SettingsAction;
 use crate::ui::{wid, wid_n, CursorKind, Ui};
 use notchneik_core::capture::hotkey::{format_combo_display, HotkeyStatus};
@@ -13,6 +14,36 @@ use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::settings::Settings;
 use notchneik_core::updater::format_bytes;
 use notchneik_core::{t, tf};
+
+fn group_banner(ui: &mut Ui, ctl: &Ctl, p: &mut Panel, icon: Icon, accent: Color, title: &str, with_divider: bool) {
+    let c = ctl.c();
+    let x = p.x + super::BENTO_PAD;
+    let w = p.w - 2.0 * super::BENTO_PAD;
+    if with_divider {
+        p.y += 10.0;
+        ui.c.fill_rect(Rect::new(x, p.y, w, 1.0), c.separator);
+        p.y += 16.0;
+    }
+    let badge = Rect::new(x, p.y, 26.0, 26.0);
+    ui.c.fill_rrect(badge, 7.5, accent.with_alpha(0.14));
+    ui.c.icon(icon, Rect::from_center(badge.center(), 14.0, 14.0), accent);
+    ui.c.text(
+        title,
+        Rect::new(badge.right() + 10.0, p.y + 3.0, (w - 36.0).max(40.0), 20.0),
+        &TextStyle::new(14.0).weight(Weight::Bold).color(c.text),
+    );
+    p.y += 34.0;
+    p.after_card = false;
+}
+
+fn shorten_path_start(path: &str, max_chars: usize) -> String {
+    let count = path.chars().count();
+    if count <= max_chars {
+        return path.to_string();
+    }
+    let tail: String = path.chars().skip(count.saturating_sub(max_chars.saturating_sub(1))).collect();
+    format!("…{tail}")
+}
 
 /// `recording`: `None` = không ghi; `Some(0)` = ghi phím chụp ẩn Notch; `Some(1)` = ghi phím chụp kèm Notch.
 #[allow(clippy::too_many_arguments)]
@@ -27,7 +58,12 @@ pub(super) fn capture_section(
 ) {
     let c = ctl.c();
 
-    // --- 1. Phím tắt toàn cục ---
+    // =========================================================================
+    // NHÓM 1: CHỤP MÀN HÌNH
+    // =========================================================================
+    group_banner(ui, ctl, p, Icon::Camera, c.selected, t!("Screenshot", "Chụp màn hình"), false);
+
+    // --- 1.1. Phím tắt toàn cục ---
     p.header(ui, ctl, t!("Global hotkeys", "Phím tắt toàn cục"));
     let hk_rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
 
@@ -134,7 +170,7 @@ pub(super) fn capture_section(
         ctl.action = Some(SettingsAction::StartCaptureNow);
     }
 
-    // --- 2. Hỗ trợ cửa sổ quyền Admin (tiến trình phụ qua Task Scheduler) ---
+    // --- 1.2. Hỗ trợ cửa sổ quyền Admin (tiến trình phụ qua Task Scheduler) ---
     let admin_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     let admin_sub = match helper_state {
         CaptureHelperState::Connected => t!("Active: elevated capture helper is connected", "Đã có quyền Admin"),
@@ -191,7 +227,7 @@ pub(super) fn capture_section(
         }
     }
 
-    // --- 3. Lưu ảnh ---
+    // --- 1.3. Lưu ảnh ---
     p.header(ui, ctl, t!("Saving", "Lưu ảnh"));
     let save_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     switch_row(
@@ -208,7 +244,7 @@ pub(super) fn capture_section(
         &mut s.capture.add_to_shelf,
     );
 
-    // --- 3. Nhận diện chữ (OCR cục bộ — PaddleOCR v5) ---
+    // --- 1.4. Nhận diện chữ (OCR cục bộ — PaddleOCR v5) ---
     p.header(ui, ctl, t!("Local OCR (PaddleOCR v5)", "Nhận diện chữ (OCR cục bộ)"));
     let mut kinds = vec![RowKind::Plain];
     for _ in OcrLangPack::ALL {
@@ -310,4 +346,178 @@ pub(super) fn capture_section(
             ),
         );
     }
+
+    // =========================================================================
+    // NHÓM 2: QUAY MÀN HÌNH
+    // =========================================================================
+    group_banner(ui, ctl, p, Icon::Video, palette::RED, t!("Screen recording", "Quay màn hình"), true);
+    let rec_rows = p.card(
+        ui,
+        ctl,
+        &[
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+            RowKind::TwoLine,
+        ],
+    );
+
+    // 1. Quay con trỏ chuột (mặc định bật)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[0],
+        "set.rec.cursor",
+        Some((Icon::Cursor, c.selected)),
+        t!("Record mouse cursor", "Quay con trỏ chuột"),
+        Some(t!(
+            "Show the mouse pointer in recorded videos",
+            "Hiển thị con trỏ chuột trong video xuất ra"
+        )),
+        &mut s.capture.record_cursor,
+    );
+
+    // 2. Khung đỏ báo vùng đang quay (mặc định bật)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[1],
+        "set.rec.border",
+        Some((Icon::Square, palette::RED)),
+        t!("Red recording border", "Khung đỏ báo vùng đang quay"),
+        Some(t!(
+            "Shown on screen for alignment only; hidden from the video",
+            "Chỉ hiện trên màn hình để dễ căn chỉnh, không xuất hiện trong video"
+        )),
+        &mut s.capture.record_border,
+    );
+
+    // 3. Hiện Notch khi quay video (mặc định bật)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[2],
+        "set.rec.shownotch",
+        Some((Icon::Monitor, c.selected)),
+        t!("Show Notch in video", "Hiện Notch khi quay video"),
+        Some(t!(
+            "Turn off to hide the notch from the recorded video (still visible on screen)",
+            "Tắt để ẩn Notch khỏi video xuất ra (vẫn hiển thị trên màn hình)"
+        )),
+        &mut s.capture.record_show_notch,
+    );
+
+    // 4. Ghi âm thanh hệ thống (mặc định bật)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[3],
+        "set.rec.sysaudio",
+        Some((Icon::Volume, c.selected)),
+        t!("Record system audio", "Ghi âm thanh hệ thống"),
+        Some(t!(
+            "Capture desktop audio via WASAPI Loopback (AAC)",
+            "Thu âm thanh đang phát trên máy qua WASAPI Loopback (AAC)"
+        )),
+        &mut s.capture.record_system_audio,
+    );
+
+    // 5. Ghi âm Micro mặc định (mặc định tắt)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[4],
+        "set.rec.micaudio",
+        Some((Icon::Mic, palette::AURORA_CYAN)),
+        t!("Record microphone", "Ghi âm Micro"),
+        Some(t!(
+            "Mix default microphone input into the recorded video",
+            "Thu và trộn giọng nói từ Micro mặc định vào video quay"
+        )),
+        &mut s.capture.record_mic_audio,
+    );
+
+    // 6. Chất lượng quay 30 / 60 fps
+    let fps_slot = row(
+        ui,
+        rec_rows[5],
+        Some((Icon::Video, c.selected)),
+        t!("Video quality (FPS)", "Chất lượng quay (FPS)"),
+        Some(t!(
+            "Higher frame rate looks smoother with larger files",
+            "60 fps mượt hơn nhưng dung lượng video lớn hơn"
+        )),
+        152.0,
+        c,
+    );
+    let cur_fps_idx = usize::from(s.capture.record_fps >= 60);
+    if let Some(idx) = segmented(ui, ctl, wid("set.rec.fps"), fps_slot, &["30 fps", "60 fps"], cur_fps_idx) {
+        s.capture.record_fps = if idx == 1 { 60 } else { 30 };
+    }
+
+    // 7. Đường dẫn lưu video sau khi quay
+    let has_custom_dir = !s.capture.record_save_dir.trim().is_empty();
+    let dir_sub = if has_custom_dir {
+        shorten_path_start(s.capture.record_save_dir.trim(), 44)
+    } else {
+        let def_str = recorder::default_record_dir().to_string_lossy().into_owned();
+        tf!("Default: {}", "Mặc định: {}", shorten_path_start(&def_str, 34))
+    };
+    let dir_ctrl_w = if has_custom_dir { 120.0 } else { 90.0 };
+    let dir_slot = row(
+        ui,
+        rec_rows[6],
+        Some((Icon::Folder, c.selected)),
+        t!("Video save folder", "Đường dẫn lưu video"),
+        Some(&dir_sub),
+        dir_ctrl_w,
+        c,
+    );
+    let browse_r = if has_custom_dir {
+        Rect::new(dir_slot.x, dir_slot.y, (dir_slot.w - 30.0).max(60.0), dir_slot.h)
+    } else {
+        dir_slot
+    };
+    if link_button(ui, ctl, wid("set.rec.folder"), browse_r, t!("Browse…", "Chọn…")) {
+        ctl.action = Some(SettingsAction::PickRecordFolder);
+    }
+    if has_custom_dir {
+        let clr_r = Rect::new(dir_slot.right() - 24.0, dir_slot.center().y - 12.0, 24.0, 24.0);
+        let clr_resp = ui.interact(wid("set.rec.folder.clr"), clr_r, CursorKind::Hand);
+        if clr_resp.hovered {
+            ui.c.fill_circle(clr_r.center(), 11.0, c.hover);
+        }
+        ui.c.icon(Icon::Close, Rect::from_center(clr_r.center(), 11.0, 11.0), c.text2);
+        if clr_resp.clicked {
+            s.capture.record_save_dir.clear();
+        }
+    }
+
+    // 8. Tự động đưa video lên kệ tệp (mặc định bật)
+    switch_row(
+        ui,
+        ctl,
+        rec_rows[7],
+        "set.rec.shelf",
+        Some((Icon::Tray, c.selected)),
+        t!("Add recorded videos to Shelf", "Tự động đưa video lên Kệ tệp"),
+        Some(t!(
+            "Automatically places saved MP4 videos onto the Shelf",
+            "Tự động thêm tệp MP4 sau khi quay vào Kệ tệp để chia sẻ nhanh"
+        )),
+        &mut s.capture.record_add_to_shelf,
+    );
+
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Videos are saved as MP4 (H.264 + AAC) via Windows Media Foundation.",
+            "Video được xuất định dạng MP4 (H.264 + AAC) bằng Windows Media Foundation. "
+        ),
+    );
 }

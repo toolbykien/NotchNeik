@@ -5,14 +5,14 @@
 use crate::geom::{Point, Rect};
 use std::ops::Range;
 
-/// Bộ đếm (hoặc tên thẻ dưới con trỏ) và các nút.
-pub const TOP_ROW: Rect = Rect::new(34.0, 38.0, 392.0, 18.0);
+/// Bộ đếm (đã xong hoặc tên thẻ dưới con trỏ) và các nút.
+pub const TOP_ROW: Rect = Rect::new(27.0, 38.0, 406.0, 22.0);
 /// Vùng đặt các thẻ.
-pub const STRIP: Rect = Rect::new(34.0, 62.0, 392.0, 74.0);
+pub const STRIP: Rect = Rect::new(27.0, 68.0, 406.0, 74.0);
 /// Chiều rộng mỗi thẻ (không khoảng cách riêng: ảnh thu nhỏ đã chừa lề).
-pub const CARD_PITCH: f32 = 56.0;
+pub const CARD_PITCH: f32 = 58.0;
 /// Cạnh ảnh thu nhỏ hoặc biểu tượng.
-pub const THUMB: f32 = 40.0;
+pub const THUMB: f32 = 44.0;
 /// Số thẻ vừa khung hình mà không cần cuộn.
 pub const VISIBLE: usize = 7;
 /// Cạnh nút ✕ xóa bỏ.
@@ -67,19 +67,19 @@ mod tests {
     #[test]
     fn seven_cards_fit_and_the_rest_scroll() {
         assert_eq!(max_scroll(7), 0.0);
-        assert_eq!(max_scroll(9), 112.0);
-        assert_eq!(scroll_by(0.0, -1.0, 9), 56.0);
-        assert_eq!(scroll_by(100.0, -1.0, 9), 112.0);
+        assert_eq!(max_scroll(9), 116.0);
+        assert_eq!(scroll_by(0.0, -1.0, 9), 58.0);
+        assert_eq!(scroll_by(100.0, -1.0, 9), 116.0);
         assert_eq!(scroll_by(0.0, 1.0, 9), 0.0);
-        assert_eq!(scroll_by(56.0, 1.0, 9), 0.0);
+        assert_eq!(scroll_by(58.0, 1.0, 9), 0.0);
         assert_eq!(scroll_by(0.0, -1.0, 7), 0.0);
     }
 
     #[test]
     fn visible_range_includes_cut_cards() {
         assert_eq!(visible_range(9, 0.0), 0..7);
-        assert_eq!(visible_range(9, 28.0), 0..8);
-        assert_eq!(visible_range(9, 112.0), 2..9);
+        assert_eq!(visible_range(9, 29.0), 0..8);
+        assert_eq!(visible_range(9, 116.0), 2..9);
         assert_eq!(visible_range(3, 0.0), 0..3);
         assert_eq!(visible_range(0, 0.0), 0..0);
     }
@@ -87,8 +87,8 @@ mod tests {
     #[test]
     fn cards_follow_the_scroll() {
         let c0 = card_rect(BODY, 0, 0.0);
-        assert_eq!((c0.x, c0.y, c0.w, c0.h), (134.0, 62.0, 56.0, 74.0));
-        assert_eq!(card_rect(BODY, 2, 56.0).x, 134.0 + 56.0);
+        assert_eq!((c0.x, c0.y, c0.w, c0.h), (127.0, 68.0, 58.0, 74.0));
+        assert_eq!(card_rect(BODY, 2, 58.0).x, 127.0 + 58.0);
         let t = thumb_rect(c0);
         assert_eq!((t.w, t.h, t.y), (THUMB, THUMB, c0.y));
         assert_eq!(t.center().x, c0.center().x);

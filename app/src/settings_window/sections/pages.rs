@@ -1,158 +1,52 @@
-//! Các mục Trang, Thiết bị, Thông báo và Linh vật.
+//! Các mục Tiện ích, Thiết bị, Thông báo và Linh vật.
 
 use super::*;
 
-pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let default_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    let mut choices = vec![DefaultPage::Remember];
-    let mut labels = vec![t!("Remember last tab", "Ghi nhớ trang cũ")];
-    for page in crate::pages::enabled_pages(&s.pages) {
-        if let Some(dp) = DefaultPage::from_page_key(page.key()) {
-            choices.push(dp);
-            labels.push(page.title());
-        }
-    }
-    let cur_dp = if s.pages.is_on(s.default_page) {
-        s.default_page
-    } else {
-        DefaultPage::Remember
-    };
-    let selected = choices.iter().position(|&c| c == cur_dp).unwrap_or(0);
-    let slot = row(
-        ui,
-        default_rows[0],
-        Some((Icon::Grid, Color::hex(0x0A84FF))),
-        t!("Default tab on open", "Trang mặc định khi mở"),
-        Some(t!(
-            "Remember the last tab or always open a fixed one",
-            "Ghi nhớ trang cũ hoặc luôn mở một trang cố định"
-        )),
-        196.0,
-        ctl.c(),
-    );
-    if let Some(i) = dropdown(ui, ctl, wid("set.page.default"), slot, &labels, selected) {
-        if let Some(&picked) = choices.get(i) {
-            s.default_page = picked;
-        }
-    }
-
-    let rows = p.card(ui, ctl, &[RowKind::Plain; 8]);
-    let on = [
-        s.pages.music,
-        s.pages.pomodoro,
-        s.pages.water,
-        s.pages.shelf,
-        s.pages.todo,
-        s.pages.devices,
-        s.pages.clipboard,
-        s.pages.dashboard,
-    ]
-    .iter()
-    .filter(|v| **v)
-    .count();
-    // Theo thứ tự của người dùng, có ↑ và ↓ để di chuyển (D128); trong
-    // `PAGE_KEYS` là vị trí của từng trang.
-    let order = s.pages.order;
-    let mut shift = None;
-    let c = ctl.c();
-    for (slot, (&page, r)) in order.0.iter().zip(rows).enumerate() {
-        let (key, title, icon, color) = match page {
-            0 => ("set.page.music", t!("Music & video", "Nhạc & video"), Icon::Music, 0xFF375F),
-            1 => ("set.page.pomodoro", "Pomodoro", Icon::Timer, 0xFF7A59),
-            2 => ("set.page.water", t!("Water", "Nước"), Icon::Drop, 0x4AB3FF),
-            3 => ("set.page.shelf", t!("Shelf", "Kệ tệp"), Icon::Tray, 0xFF9F0A),
-            4 => ("set.page.todo", t!("Tasks", "Công việc"), Icon::ListChecks, 0xA78BFA),
-            5 => ("set.page.devices", t!("Devices", "Thiết bị"), Icon::Battery, 0x30D158),
-            6 => ("set.page.clipboard", t!("Clipboard", "Bộ nhớ tạm"), Icon::Clipboard, 0x0A84FF),
-            _ => ("set.page.dashboard", t!("Dashboard", "Tổng quan"), Icon::Grid, 0x22D3EE),
-        };
-        let value = match page {
-            0 => &mut s.pages.music,
-            1 => &mut s.pages.pomodoro,
-            2 => &mut s.pages.water,
-            3 => &mut s.pages.shelf,
-            4 => &mut s.pages.todo,
-            5 => &mut s.pages.devices,
-            6 => &mut s.pages.clipboard,
-            _ => &mut s.pages.dashboard,
-        };
-        let slot_r = row(ui, r, Some((icon, Color::hex(color))), title, None, SWITCH_W + MOVE_W, c);
-        let mut v = *value;
-        if let Some(n) = toggle_switch(ui, ctl, wid(key), slot_r, v) {
-            v = n;
-        }
-        // Trang cuối cùng đang bật không thể tắt.
-        if v || on > 1 {
-            *value = v;
-        }
-        for (dx, by, arrow, enabled) in [
-            (0.0, -1, Icon::ChevronUp, slot > 0),
-            (22.0, 1, Icon::ChevronDown, slot + 1 < order.0.len()),
-        ] {
-            let b = Rect::new(slot_r.x + dx, slot_r.center().y - 10.0, 20.0, 20.0);
-            let color = if enabled { c.text2 } else { c.text2.with_alpha(0.25) };
-            let id = wid_n(if by < 0 { "set.page.up" } else { "set.page.down" }, slot as u64);
-            if ui.icon_button(id, b, arrow, color, 12.0).clicked && enabled {
-                shift = Some((slot, by));
-            }
-        }
-    }
-    if let Some((slot, by)) = shift {
-        s.pages.order.shift(slot, by);
-    }
-    if !s.pages.is_on(s.default_page) {
-        s.default_page = DefaultPage::Remember;
-    }
-    p.note(
-        ui,
-        ctl,
-        t!(
-            "The arrows change the order of the pages. At least one page always stays on.",
-            "Dùng mũi tên để đổi thứ tự các trang. Luôn giữ lại ít nhất một trang được bật."
-        ),
-    );
-    // Lịch sử bộ nhớ tạm (D142): mặc định chỉ lưu trong bộ nhớ.
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    switch_row(
-        ui,
-        ctl,
-        rows[0],
-        "set.clip.keep",
-        Some((Icon::Clipboard, Color::hex(0x0A84FF))),
-        t!("Save clipboard history", "Lưu lịch sử bộ nhớ tạm"),
-        Some(t!(
-            "Otherwise it's cleared when NotchNeik closes",
-            "Nếu tắt, lịch sử sẽ bị xóa khi đóng NotchNeik"
-        )),
-        &mut s.keep_clipboard,
-    );
-    p.note(
-        ui,
-        ctl,
-        t!(
-            "Anything password managers mark as private never enters the history, and nothing leaves your PC.",
-            "Mọi mục được trình quản lý mật khẩu đánh dấu riêng tư sẽ không bao giờ được lưu, và dữ liệu không rời khỏi máy tính."
-        ),
-    );
-}
-
 /// Cài đặt > Tiện ích & Lịch Âm.
 pub(super) fn widgets_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    p.header(ui, ctl, t!("Vietnamese Lunar Calendar", "Lịch Âm Việt Nam"));
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine]);
     switch_row(
         ui,
         ctl,
         rows[0],
-        "set.wx.lunar",
+        "set.wx.lunar.planner",
         Some((Icon::Calendar, palette::AURORA_VIOLET)),
-        t!("Vietnamese Lunar Calendar", "Lịch Âm Việt Nam"),
+        t!("In Planner calendar", "Trên Lịch biểu"),
         Some(t!(
-            "Shown in Planner, Dashboard and beside closed notch date",
-            "Hiển thị trên Lịch biểu, Tổng quan và cạnh ngày ở Notch đóng"
+            "Show lunar dates on calendar cells and selected day header",
+            "Hiển thị ngày âm trên từng ô lịch và tiêu đề ngày đang chọn"
         )),
-        &mut s.show_lunar,
+        &mut s.lunar_planner,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[1],
+        "set.wx.lunar.dashboard",
+        Some((Icon::Grid, palette::AURORA_SKY)),
+        t!("On Dashboard", "Trên Tổng quan"),
+        Some(t!(
+            "Show today's lunar date on the Dashboard calendar card",
+            "Hiển thị ngày âm hôm nay trên thẻ lịch ở trang Tổng quan"
+        )),
+        &mut s.lunar_dashboard,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[2],
+        "set.wx.lunar.closed",
+        Some((Icon::Clock, palette::AURORA_CYAN)),
+        t!("Beside closed notch date", "Cạnh ngày ở Notch đóng"),
+        Some(t!(
+            "Show lunar date beside the date when Show date is enabled",
+            "Hiển thị ngày âm cạnh ngày dương khi bật hiển thị ngày"
+        )),
+        &mut s.lunar_closed,
     );
 
+    p.header(ui, ctl, t!("Weather & System", "Thời tiết & Hệ thống"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
     switch_row(
         ui,
@@ -320,11 +214,7 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
 
 pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Notifications", "Thông báo"));
-    let rows = p.card(
-        ui,
-        ctl,
-        &[RowKind::Plain, RowKind::Plain, RowKind::Plain, RowKind::TwoLine, RowKind::TwoLine],
-    );
+    let rows = p.card(ui, ctl, &[RowKind::Plain, RowKind::Plain, RowKind::Plain, RowKind::TwoLine]);
     let n = &mut s.notices;
     switch_row(
         ui,
@@ -368,19 +258,6 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
             "Hiển thị nhanh các thông báo toast của Windows trên notch"
         )),
         &mut n.app_notifications,
-    );
-    switch_row(
-        ui,
-        ctl,
-        rows[4],
-        "set.n.discord",
-        Some((Icon::Mic, Color::hex(0x5865F2))),
-        t!("Discord voice controls", "Điều khiển giọng nói Discord"),
-        Some(t!(
-            "Live voice status, Mute & Deafen on Dashboard",
-            "Trạng thái thoại, Tắt mic & Tắt tai ngay trên Tổng quan"
-        )),
-        &mut s.discord_enabled,
     );
     p.header(ui, ctl, "HUD");
     let rows = p.card(ui, ctl, &[RowKind::Plain; 4]);

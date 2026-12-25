@@ -29,26 +29,28 @@ const SURE: Text = Text::new("Sure?", "Chắc chắn?");
 /// Khoảng cách kéo chuột (dp) để kích hoạt kéo-thả OLE ra ứng dụng khác.
 const DRAG_START: f32 = 4.0;
 /// Kích thước thumbnail ảnh nhỏ trên mỗi hàng lịch sử.
-const THUMB_W: f32 = 28.0;
-const THUMB_H: f32 = 18.0;
+const THUMB_W: f32 = 30.0;
+const THUMB_H: f32 = 19.0;
 
-/// Hàng trên cùng và danh sách, tương đối theo phần thân (giống Kệ tệp).
-const TOP_ROW: Rect = Rect::new(40.0, 38.0, 380.0, 20.0);
-const LIST: Rect = Rect::new(40.0, 62.0, 380.0, 74.0);
-const NOTE_INPUT_ROW: Rect = Rect::new(40.0, 62.0, 380.0, 22.0);
-const NOTE_LIST: Rect = Rect::new(40.0, 88.0, 380.0, 48.0);
-const ROW_H: f32 = 24.0;
+/// Hàng trên cùng và danh sách, tương đối theo phần thân 460×156 (lề đối xứng 24 dp).
+const TOP_ROW: Rect = Rect::new(24.0, 38.0, 412.0, 22.0);
+const LIST: Rect = Rect::new(24.0, 64.0, 412.0, 78.0);
+const NOTE_INPUT_ROW: Rect = Rect::new(24.0, 64.0, 412.0, 24.0);
+const NOTE_LIST: Rect = Rect::new(24.0, 91.0, 412.0, 51.0);
+const ROW_H: f32 = 25.0;
+const ROW_GAP: f32 = 1.5;
+const NOTE_ROW_GAP: f32 = 1.0;
 /// Số hàng vừa trong danh sách lịch sử và ghi chú.
 const VISIBLE: usize = 3;
 const NOTES_VISIBLE: usize = 2;
 const AGE_W: f32 = 40.0;
 const BTN: f32 = 18.0;
 const ICON: f32 = 11.0;
-const EMPTY_ICON: f32 = 18.0;
+const EMPTY_ICON: f32 = 20.0;
 const TEXT_SIZE: f32 = 11.5;
 const AGE_SIZE: f32 = 9.5;
-const PILL_H: f32 = 20.0;
-const ADD_W: f32 = 24.0;
+const PILL_H: f32 = 22.0;
+const ADD_W: f32 = 26.0;
 /// Thời gian chờ xác nhận Xóa tất cả và thời gian hiển thị "Đã sao chép".
 const CLEAR_ARM_S: f64 = 3.0;
 const COPIED_S: f64 = 1.5;
@@ -211,11 +213,11 @@ fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tab
     let first = cu.scroll;
 
     for (row_i, clip) in st.clips.ordered().skip(first).take(VISIBLE).enumerate() {
-        let r = Rect::new(list.x, list.y + row_i as f32 * ROW_H, list.w, ROW_H);
+        let r = Rect::new(list.x, list.y + row_i as f32 * (ROW_H + ROW_GAP), list.w, ROW_H);
         let id = clip.id;
         let resp = ui.interact(wid_n("clip.row", id), r, CursorKind::Hand);
-        let pin_r = Rect::new(r.x, r.center().y - BTN / 2.0, BTN, BTN);
-        let close_r = Rect::new(r.right() - BTN, r.center().y - BTN / 2.0, BTN, BTN);
+        let pin_r = Rect::new(r.x + 4.0, r.center().y - BTN / 2.0, BTN, BTN);
+        let close_r = Rect::new(r.right() - BTN - 4.0, r.center().y - BTN / 2.0, BTN, BTN);
         let over = resp.hovered || ui.hovered(pin_r) || ui.hovered(close_r);
         if over {
             ui.c.fill_rrect(r, 8.0, Color::white(0.08));
@@ -232,7 +234,7 @@ fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tab
             }
         }
         let text_x = pin_r.right() + 4.0;
-        let right = if over { close_r.x - 4.0 } else { r.right() };
+        let right = if over { close_r.x - 4.0 } else { r.right() - 6.0 };
         let age_r = Rect::new(right - AGE_W, r.y, AGE_W, r.h);
         if let Some(meta) = clip.image {
             let thumb_r = Rect::new(text_x, r.center().y - THUMB_H / 2.0, THUMB_W, THUMB_H);
@@ -382,12 +384,12 @@ fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_
         .cloned()
         .collect();
     for (row_i, item) in ordered.iter().enumerate() {
-        let r = Rect::new(list.x, list.y + row_i as f32 * ROW_H, list.w, ROW_H);
+        let r = Rect::new(list.x, list.y + row_i as f32 * (ROW_H + NOTE_ROW_GAP), list.w, ROW_H);
         let id = item.id;
         let is_url = item.is_url();
         let row_resp = ui.interact(wid_n("note.row", id), r, CursorKind::Hand);
-        let pin_r = Rect::new(r.x, r.center().y - BTN / 2.0, BTN, BTN);
-        let close_r = Rect::new(r.right() - BTN, r.center().y - BTN / 2.0, BTN, BTN);
+        let pin_r = Rect::new(r.x + 4.0, r.center().y - BTN / 2.0, BTN, BTN);
+        let close_r = Rect::new(r.right() - BTN - 4.0, r.center().y - BTN / 2.0, BTN, BTN);
         let copy_r = Rect::new(close_r.x - BTN - 2.0, r.center().y - BTN / 2.0, BTN, BTN);
         let over = row_resp.hovered || ui.hovered(pin_r) || ui.hovered(close_r) || (is_url && ui.hovered(copy_r));
 
@@ -424,7 +426,7 @@ fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_
                 close_r.x - 4.0
             }
         } else {
-            r.right() - 4.0
+            r.right() - 8.0
         };
         let text_r = Rect::new(text_x, r.y, (right - text_x).max(0.0), r.h);
         if copied_id == Some(id) {

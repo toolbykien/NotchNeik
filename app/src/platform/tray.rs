@@ -58,8 +58,10 @@ impl Tray {
 pub enum MenuCmd {
     /// Chụp ảnh màn hình ngay.
     Capture,
-    /// Quay GIF toàn màn hình ngay.
-    RecordGif,
+    /// Quay video MP4 toàn màn hình ngay.
+    RecordVideo,
+    /// Dừng và lưu phiên quay video MP4 hiện tại.
+    StopRecord,
     /// Mở cửa sổ cài đặt (D106).
     Settings,
     /// Khởi động cùng Windows: đặt sang giá trị này.
@@ -88,15 +90,24 @@ fn item(label: &str, cmd: MenuCmd, checked: bool) -> MenuItem {
 /// Menu (theo ngôn ngữ đang bật, D147): Cài đặt…, Khởi động cùng Windows
 /// (đánh dấu theo `autostart`, lấy từ khóa Run hoặc trong khi chờ đọc thì từ
 /// thiết lập), Linh vật, Tối giản và Thoát (D102, D111).
-pub fn menu_items(s: &Settings, autostart: Option<bool>) -> Vec<MenuItem> {
+pub fn menu_items(s: &Settings, autostart: Option<bool>, recording: bool) -> Vec<MenuItem> {
     let on = autostart.unwrap_or(s.autostart);
+    let rec_item = if recording {
+        item(
+            notchneik_core::t!("Stop recording", "Dừng quay màn hình"),
+            MenuCmd::StopRecord,
+            false,
+        )
+    } else {
+        item(
+            notchneik_core::t!("Record screen video", "Quay video màn hình"),
+            MenuCmd::RecordVideo,
+            false,
+        )
+    };
     vec![
         item(notchneik_core::t!("Take screenshot", "Chụp màn hình"), MenuCmd::Capture, false),
-        item(
-            notchneik_core::t!("Record screen GIF", "Quay GIF màn hình"),
-            MenuCmd::RecordGif,
-            false,
-        ),
+        rec_item,
         item(notchneik_core::t!("Settings\u{2026}", "Cài đặt\u{2026}"), MenuCmd::Settings, false),
         MenuItem::Separator,
         item(
@@ -158,9 +169,9 @@ mod tests {
 
     #[test]
     fn menu_starts_with_settings() {
-        let items = menu_items(&Settings::default(), None);
+        let items = menu_items(&Settings::default(), None, false);
         assert_eq!(items[0], item("Take screenshot", MenuCmd::Capture, false));
-        assert_eq!(items[1], item("Record screen GIF", MenuCmd::RecordGif, false));
+        assert_eq!(items[1], item("Record screen video", MenuCmd::RecordVideo, false));
         assert_eq!(items[2], item("Settings\u{2026}", MenuCmd::Settings, false));
         assert_eq!(items[3], MenuItem::Separator);
         assert_eq!(items.len(), 9);
@@ -169,7 +180,7 @@ mod tests {
     #[test]
     fn menu_has_autostart_mascot_minimal_then_exit() {
         let s = Settings::default();
-        let items = &menu_items(&s, None)[4..];
+        let items = &menu_items(&s, None, false)[4..];
         assert_eq!(items.len(), 5);
         assert_eq!(
             items[0],
@@ -185,7 +196,7 @@ mod tests {
     #[test]
     fn the_menu_speaks_english_too() {
         let _en = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::En);
-        let labels: Vec<String> = menu_items(&Settings::default(), None)
+        let labels: Vec<String> = menu_items(&Settings::default(), None, false)
             .into_iter()
             .filter_map(|i| match i {
                 MenuItem::Item { label, .. } => Some(label),
@@ -196,7 +207,7 @@ mod tests {
             labels,
             [
                 "Take screenshot",
-                "Record screen GIF",
+                "Record screen video",
                 "Settings\u{2026}",
                 "Start with Windows",
                 "Mascot",
@@ -209,7 +220,7 @@ mod tests {
     #[test]
     fn the_menu_speaks_vietnamese_too() {
         let _vi = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::Vi);
-        let labels: Vec<String> = menu_items(&Settings::default(), None)
+        let labels: Vec<String> = menu_items(&Settings::default(), None, false)
             .into_iter()
             .filter_map(|i| match i {
                 MenuItem::Item { label, .. } => Some(label),
@@ -220,7 +231,7 @@ mod tests {
             labels,
             [
                 "Chụp màn hình",
-                "Quay GIF màn hình",
+                "Quay video màn hình",
                 "Cài đặt\u{2026}",
                 "Khởi động cùng Windows",
                 "Linh vật",
@@ -233,7 +244,21 @@ mod tests {
     #[test]
     fn the_run_key_wins_over_the_settings() {
         let s = Settings::default();
-        let items = menu_items(&s, Some(false));
+        let items = menu_items(&s, Some(false), false);
         assert_eq!(items[4], item("Start with Windows", MenuCmd::Autostart(true), false));
+    }
+
+    #[test]
+    fn menu_switches_record_item_to_stop_while_recording() {
+        {
+            let _en = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::En);
+            let items = menu_items(&Settings::default(), None, true);
+            assert_eq!(items[1], item("Stop recording", MenuCmd::StopRecord, false));
+        }
+        {
+            let _vi = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::Vi);
+            let items = menu_items(&Settings::default(), None, true);
+            assert_eq!(items[1], item("Dừng quay màn hình", MenuCmd::StopRecord, false));
+        }
     }
 }

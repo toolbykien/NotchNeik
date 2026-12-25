@@ -7,7 +7,7 @@
 use crate::commands::{Command, MediaCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
-use crate::state::{AppState, RecognizeState};
+use crate::state::{AppState, LyricsState, LyricsStatus, RecognizeState};
 use crate::ui::{wid, PillStyle, Ui};
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
@@ -215,11 +215,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     }
 
     // --- lời bài hát
-    let lyrics_style = if st.settings.lyrics_mode {
-        PillStyle::UtilityAccent(palette::BLUE)
-    } else {
-        PillStyle::Utility
-    };
+    let lyrics_style = lyrics_button_style(st.settings.lyrics_mode, &st.lyrics, &m.track_key);
     if ui
         .pill(wid("music.lyrics"), l.lyrics_btn, "", Some(Icon::Lyrics), lyrics_style)
         .clicked
@@ -434,6 +430,15 @@ fn draw_recognize_strip(ui: &mut Ui, rec: &RecognizeState, now: f64, r: Rect, cm
     }
 }
 
+fn lyrics_button_style(lyrics_mode: bool, lyrics: &LyricsState, track_key: &str) -> PillStyle {
+    let found = lyrics.status == LyricsStatus::Found && lyrics.track_key == track_key && lyrics.lyrics.is_some();
+    if lyrics_mode || found {
+        PillStyle::UtilityAccent(palette::BLUE)
+    } else {
+        PillStyle::Utility
+    }
+}
+
 /// Khi không có trình phát: biểu tượng và "Nothing playing".
 fn draw_nothing(ui: &mut Ui, body: Rect, lyrics_mode: bool) {
     let w = if lyrics_mode {
@@ -453,4 +458,44 @@ fn draw_nothing(ui: &mut Ui, body: Rect, lyrics_mode: bool) {
         Rect::new(area.x, c.y + 2.0, area.w, 24.0),
         &TextStyle::headline().weight(Weight::Regular).color(palette::TEXT_DIM).center(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notchneik_core::lrc::Lyrics;
+
+    #[test]
+    fn lyrics_button_turns_blue_when_open_or_when_lrc_is_found() {
+        let is_blue = |s: PillStyle| matches!(s, PillStyle::UtilityAccent(c) if c == palette::BLUE);
+        let is_plain = |s: PillStyle| matches!(s, PillStyle::Utility);
+
+        let empty = LyricsState::default();
+        assert!(is_blue(lyrics_button_style(true, &empty, "a")));
+        assert!(is_plain(lyrics_button_style(false, &empty, "a")));
+
+        let found = LyricsState {
+            track_key: "a".into(),
+            status: LyricsStatus::Found,
+            lyrics: Some(Lyrics::plain("hello")),
+            source: "LRCLIB".into(),
+        };
+        assert!(is_blue(lyrics_button_style(false, &found, "a")));
+        assert!(is_plain(lyrics_button_style(false, &found, "b")));
+
+        for status in [
+            LyricsStatus::Idle,
+            LyricsStatus::Loading,
+            LyricsStatus::Instrumental,
+            LyricsStatus::NotFound,
+        ] {
+            let st = LyricsState {
+                track_key: "a".into(),
+                status,
+                lyrics: None,
+                source: String::new(),
+            };
+            assert!(is_plain(lyrics_button_style(false, &st, "a")));
+        }
+    }
 }

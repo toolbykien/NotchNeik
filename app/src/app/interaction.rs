@@ -109,6 +109,9 @@ impl App {
         if !self.expanded {
             if let Some(p) = pages::default_open_page(&self.st.settings) {
                 self.set_page(p);
+            } else if self.st.page == PageKind::Recorder {
+                let back = PageKind::from_key(&self.st.store.last_page).unwrap_or(PageKind::Music);
+                self.set_page(pages::next_enabled_page(back, &self.st.settings.pages));
             }
         }
         self.expand();
@@ -272,6 +275,11 @@ impl App {
         if restore_pinned && self.st.pinned {
             self.expand();
         } else {
+            if self.expanded && self.cursor_over_notch() {
+                self.hovering = true;
+                self.track_leave();
+                self.sync_leave_check_timer();
+            }
             self.request_frame();
         }
     }

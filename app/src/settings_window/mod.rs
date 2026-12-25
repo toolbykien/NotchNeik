@@ -50,9 +50,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     General,
-    Display,
     Appearance,
-    Pages,
     Widgets,
     Notices,
     /// Pin của các thiết bị (đặc tả thiết bị, 6.3).
@@ -67,11 +65,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 14] = [
+    pub const ALL: [Section; 12] = [
         Section::General,
-        Section::Display,
         Section::Appearance,
-        Section::Pages,
         Section::Widgets,
         Section::Notices,
         Section::Devices,
@@ -87,9 +83,7 @@ impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Section::General => t!("General", "Chung"),
-            Section::Display => t!("Display", "Màn hình"),
             Section::Appearance => t!("Appearance", "Giao diện"),
-            Section::Pages => t!("Pages", "Trang"),
             Section::Widgets => t!("Widgets & Lunar", "Tiện ích & Lịch Âm"),
             Section::Notices => t!("Notifications and HUD", "Thông báo và HUD"),
             Section::Devices => t!("Devices", "Thiết bị"),
@@ -98,7 +92,7 @@ impl Section {
             Section::Pomodoro => "Pomodoro",
             Section::Water => t!("Water", "Uống nước"),
             Section::Todo => t!("Tasks", "Công việc"),
-            Section::Capture => t!("Capture & OCR", "Chụp màn hình"),
+            Section::Capture => t!("Screen Capture & Record", "Quay/Chụp màn hình"),
             Section::About => t!("About", "Giới thiệu"),
         }
     }
@@ -106,9 +100,7 @@ impl Section {
     pub fn icon(self) -> Icon {
         match self {
             Section::General => Icon::Gear,
-            Section::Display => Icon::Monitor,
             Section::Appearance => Icon::Palette,
-            Section::Pages => Icon::Copy,
             Section::Widgets => Icon::Cloud,
             Section::Notices => Icon::Bell,
             Section::Devices => Icon::Battery,
@@ -184,6 +176,7 @@ pub enum SettingsAction {
     SetCaptureAdminHelper(bool),
     DownloadOcrPack(crate::services::ocr::OcrLangPack),
     DeleteOcrPack(crate::services::ocr::OcrLangPack),
+    PickRecordFolder,
     RefreshWeather,
 }
 
@@ -918,10 +911,10 @@ fn draw_window(
 
     // Các mục được phân nhóm giữ nguyên chính xác thứ tự của `Section::ALL`.
     let groups: [(Option<&str>, std::ops::Range<usize>); 4] = [
-        (Some(t!("System", "Hệ thống")), 0..3),
-        (Some("Notch"), 3..8),
-        (Some(t!("Utilities", "Tiện ích")), 8..13),
-        (None, 13..14),
+        (Some(t!("System", "Hệ thống")), 0..2),
+        (Some("Notch"), 2..6),
+        (Some(t!("Utilities", "Tiện ích")), 6..11),
+        (None, 11..12),
     ];
     let item_x = 8.0;
     let item_w = RAIL_W - 16.0;
@@ -1050,31 +1043,18 @@ const SEARCH_INDEX: &[SearchEntry] = &[
     SearchEntry {
         section: Section::General,
         desc: notchneik_core::i18n::Text::new(
-            "Start with Windows, language, hover speed, right click",
-            "Khởi động cùng Windows, ngôn ngữ, tốc độ mở, chuột phải",
+            "Startup, language, interaction, notch pages & clipboard history",
+            "Khởi động, ngôn ngữ, tương tác, trang trên Notch & lưu bộ nhớ tạm",
         ),
-        keywords: "autostart startup language english vietnamese hover click minimal",
-    },
-    SearchEntry {
-        section: Section::Display,
-        desc: notchneik_core::i18n::Text::new("Monitor selection & Notch scale", "Chọn màn hình & tỷ lệ kích thước Notch"),
-        keywords: "display monitor screen scale size zoom dpi",
+        keywords: "autostart startup language english vietnamese hover click minimal pages tabs order default remember clipboard history dashboard",
     },
     SearchEntry {
         section: Section::Appearance,
         desc: notchneik_core::i18n::Text::new(
-            "Shape, Classic / Floating Pill, Frost / Liquid Glass, blur, hide fullscreen",
-            "Hình dáng viên thuốc, Kính mờ / Kính lỏng, độ mờ, ẩn toàn màn hình",
+            "Shape, style, glass, monitor, scale, position, clock & hide rules",
+            "Hình dáng, kiểu dáng, kính mờ, màn hình, tỷ lệ, vị trí, đồng hồ & ẩn notch",
         ),
-        keywords: "style theme shape floating classic smoke frost liquid light glass blur opacity capture",
-    },
-    SearchEntry {
-        section: Section::Pages,
-        desc: notchneik_core::i18n::Text::new(
-            "Enable, reorder pages, default tab & clipboard history",
-            "Bật/tắt, sắp xếp trang, trang mặc định & lưu bộ nhớ tạm",
-        ),
-        keywords: "pages tabs order default remember clipboard history dashboard",
+        keywords: "appearance display monitor screen scale size zoom dpi anchor position offset drag style theme shape pill floating classic smoke frost liquid light glass blur opacity minimal clock date time hide capture fullscreen",
     },
     SearchEntry {
         section: Section::Widgets,
@@ -1087,10 +1067,10 @@ const SEARCH_INDEX: &[SearchEntry] = &[
     SearchEntry {
         section: Section::Notices,
         desc: notchneik_core::i18n::Text::new(
-            "Charger, headphones, internet, Windows app notifications, Discord voice & HUD",
-            "Thông báo sạc, tai nghe, mạng, ứng dụng Windows, giọng nói Discord & HUD",
+            "Charger, headphones, internet, Windows app notifications & HUD",
+            "Thông báo sạc, tai nghe, mạng, ứng dụng Windows & HUD",
         ),
-        keywords: "notifications notice toast banner apps discord voice mute deafen hud volume brightness caps lock keyboard language charger wifi bluetooth",
+        keywords: "notifications notice toast banner apps hud volume brightness caps lock keyboard language charger wifi bluetooth",
     },
     SearchEntry {
         section: Section::Devices,
@@ -1137,10 +1117,10 @@ const SEARCH_INDEX: &[SearchEntry] = &[
     SearchEntry {
         section: Section::Capture,
         desc: notchneik_core::i18n::Text::new(
-            "Screenshot hotkeys, admin helper & offline OCR language packs",
-            "Phím tắt chụp màn hình, tiến trình phụ & gói mô hình OCR",
+            "Screenshot hotkeys, admin helper, OCR & screen recording (FPS, cursor, border, audio, mic, folder)",
+            "Phím tắt chụp màn hình, OCR & quay video (30/60 fps, con trỏ, khung đỏ, âm thanh, micro, thư mục lưu)",
         ),
-        keywords: "capture screenshot hotkey prtsc ocr language onnx shelf",
+        keywords: "capture screenshot record video mp4 aac audio system loopback mic microphone fps 30 60 cursor border notch hide show folder save path hotkey prtsc ocr language onnx shelf",
     },
     SearchEntry {
         section: Section::About,
@@ -1243,9 +1223,7 @@ mod tests {
             t,
             [
                 "General",
-                "Display",
                 "Appearance",
-                "Pages",
                 "Widgets & Lunar",
                 "Notifications and HUD",
                 "Devices",
@@ -1254,7 +1232,7 @@ mod tests {
                 "Pomodoro",
                 "Water",
                 "Tasks",
-                "Capture & OCR",
+                "Screen Capture & Record",
                 "About"
             ]
         );
@@ -1262,7 +1240,7 @@ mod tests {
 
     #[test]
     fn sections_have_a_title_and_an_icon() {
-        assert_eq!(Section::Display.title(), "Display");
+        assert_eq!(Section::Appearance.title(), "Appearance");
         assert_eq!(Section::Todo.title(), "Tasks");
         assert_eq!(Section::About.title(), "About");
         assert!(

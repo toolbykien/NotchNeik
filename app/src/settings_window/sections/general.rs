@@ -1,4 +1,4 @@
-//! Mục Chung, Khu vực Màn hình và thẻ Giới thiệu dạng Bento + lưới 2×2.
+//! Mục Chung và thẻ Giới thiệu dạng Bento + lưới 2×2.
 
 use super::*;
 
@@ -78,199 +78,154 @@ pub(super) fn general(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         Some((Icon::Mouse, palette::AURORA_VIOLET)),
         t!("Right-click on the notch", "Nhấp chuột phải vào notch"),
         Some(t!(
-            "Minimal, or move it to the next display",
-            "Chuyển tối giản hoặc dời sang màn hình tiếp theo"
+            "Minimal, or switch to the next tab",
+            "Chuyển tối giản hoặc chuyển sang tab tiếp theo"
         )),
         SEGMENTED_W,
         ctl.c(),
     );
-    const CLICKS: [RightClick; 2] = [RightClick::Minimal, RightClick::NextMonitor];
+    const CLICKS: [RightClick; 2] = [RightClick::Minimal, RightClick::NextTab];
     let at = CLICKS.iter().position(|c| *c == s.right_click).unwrap_or(0);
     if let Some(i) = segmented(
         ui,
         ctl,
         wid("set.right_click"),
         slot,
-        &[t!("Minimal", "Tối giản"), t!("Next display", "Màn hình kế")],
+        &[t!("Minimal", "Tối giản"), t!("Next tab", "Tab tiếp theo")],
         at,
     ) {
         s.right_click = CLICKS[i];
     }
-}
 
-pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
+    p.header(ui, ctl, t!("Notch pages", "Trang trên Notch"));
+    let default_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let mut choices = vec![DefaultPage::Remember];
+    let mut labels = vec![t!("Remember last tab", "Ghi nhớ trang cũ")];
+    for page in crate::pages::enabled_pages(&s.pages) {
+        if let Some(dp) = DefaultPage::from_page_key(page.key()) {
+            choices.push(dp);
+            labels.push(page.title());
+        }
+    }
+    let cur_dp = if s.pages.is_on(s.default_page) {
+        s.default_page
+    } else {
+        DefaultPage::Remember
+    };
+    let selected = choices.iter().position(|&c| c == cur_dp).unwrap_or(0);
+    let slot = row(
+        ui,
+        default_rows[0],
+        Some((Icon::Grid, Color::hex(0x0A84FF))),
+        t!("Default tab on open", "Trang mặc định khi mở"),
+        Some(t!(
+            "Remember the last tab or always open a fixed one",
+            "Ghi nhớ trang cũ hoặc luôn mở một trang cố định"
+        )),
+        196.0,
+        ctl.c(),
+    );
+    if let Some(i) = dropdown(ui, ctl, wid("set.page.default"), slot, &labels, selected) {
+        if let Some(&picked) = choices.get(i) {
+            s.default_page = picked;
+        }
+    }
+
+    let rows = p.card(ui, ctl, &[RowKind::Plain; 8]);
+    let on = [
+        s.pages.music,
+        s.pages.pomodoro,
+        s.pages.water,
+        s.pages.shelf,
+        s.pages.todo,
+        s.pages.devices,
+        s.pages.clipboard,
+        s.pages.dashboard,
+    ]
+    .iter()
+    .filter(|v| **v)
+    .count();
+    let order = s.pages.order;
+    let mut shift = None;
     let c = ctl.c();
-    p.header(ui, ctl, t!("Display stage", "Sân khấu màn hình"));
-    let list: Vec<(String, String, bool)> = displays.iter().map(|d| (d.id.clone(), d.name.clone(), d.primary)).collect();
-    let chosen = choose_monitor(&s.monitor, &list).map(|d| d.0.clone());
-    let area = p.free_card(ui, ctl, MONITORS_H);
-
-    // Ánh sáng nền dịu phía sau các màn hình
-    ui.c.fill_circle_glow(area.center(), area.h * 0.85, c.selected.with_alpha(0.06));
-
-    let rects: Vec<(i32, i32, i32, i32)> = displays
-        .iter()
-        .map(|d| (d.rect.left, d.rect.top, d.rect.right, d.rect.bottom))
-        .collect();
-    for (i, (m, d)) in fit_monitors(&rects, area.inset(24.0, 20.0)).iter().zip(displays).enumerate() {
-        let screen = m.inset(5.0, 5.0);
-        let resp = ui.interact(wid_n("set.monitor", i as u64), screen, CursorKind::Hand);
-        let on = chosen.as_deref() == Some(d.id.as_str());
-
-        // Chân đế và cổ màn hình tối giản phía dưới
-        let neck_w = (screen.w * 0.14).clamp(10.0, 22.0);
-        let neck = Rect::new(screen.center().x - neck_w / 2.0, screen.bottom(), neck_w, 6.0);
-        let base_w = (screen.w * 0.34).clamp(24.0, 54.0);
-        let base = Rect::new(screen.center().x - base_w / 2.0, neck.bottom(), base_w, 3.0);
-        let stand_col = if on { c.selected.with_alpha(0.65) } else { c.off.with_alpha(0.45) };
-        ui.c.fill_rect(neck, stand_col);
-        ui.c.fill_rrect(base, 1.5, stand_col);
-
-        // Viền màn hình và bề mặt hiển thị
-        if on {
-            ui.c.stroke_rrect(screen.inset(-3.5, -3.5), 11.5, c.selected.with_alpha(0.16), 2.5);
-            ui.c.fill_rrect_gradient(screen, 8.0, Color::hex(0x1E2533), Color::hex(0x171C28), true);
-            ui.c.stroke_rrect(screen, 8.0, c.selected, 1.8);
-        } else {
-            let fill = if resp.hovered { c.hover } else { c.window };
-            ui.c.fill_rrect(screen, 8.0, fill);
-            ui.c.stroke_rrect(screen.inset(0.5, 0.5), 7.5, c.border, 1.2);
+    for (slot, (&page, r)) in order.0.iter().zip(rows).enumerate() {
+        let (key, title, icon, color) = match page {
+            0 => ("set.page.music", t!("Music & video", "Nhạc & video"), Icon::Music, 0xFF375F),
+            1 => ("set.page.pomodoro", "Pomodoro", Icon::Timer, 0xFF7A59),
+            2 => ("set.page.water", t!("Water", "Nước"), Icon::Drop, 0x4AB3FF),
+            3 => ("set.page.shelf", t!("Shelf", "Kệ tệp"), Icon::Tray, 0xFF9F0A),
+            4 => ("set.page.todo", t!("Tasks", "Công việc"), Icon::ListChecks, 0xA78BFA),
+            5 => ("set.page.devices", t!("Devices", "Thiết bị"), Icon::Battery, 0x30D158),
+            6 => ("set.page.clipboard", t!("Clipboard", "Bộ nhớ tạm"), Icon::Clipboard, 0x0A84FF),
+            _ => ("set.page.dashboard", t!("Dashboard", "Tổng quan"), Icon::Grid, 0x22D3EE),
+        };
+        let value = match page {
+            0 => &mut s.pages.music,
+            1 => &mut s.pages.pomodoro,
+            2 => &mut s.pages.water,
+            3 => &mut s.pages.shelf,
+            4 => &mut s.pages.todo,
+            5 => &mut s.pages.devices,
+            6 => &mut s.pages.clipboard,
+            _ => &mut s.pages.dashboard,
+        };
+        let slot_r = row(ui, r, Some((icon, Color::hex(color))), title, None, SWITCH_W + MOVE_W, c);
+        let mut v = *value;
+        if let Some(n) = toggle_switch(ui, ctl, wid(key), slot_r, v) {
+            v = n;
         }
-
-        // Viên notch NotchNeik phát sáng ở chính giữa cạnh trên màn hình đang chọn
-        let nw = (screen.w * 0.36).clamp(22.0, 48.0);
-        let notch = Rect::new(screen.center().x - nw / 2.0, screen.y + 1.0, nw, 6.0);
-        if on {
-            ui.c.fill_rrect(notch, 3.0, c.selected);
-        } else {
-            ui.c.fill_rrect(notch, 3.0, c.off.with_alpha(0.35));
+        // Trang cuối cùng đang bật không thể tắt.
+        if v || on > 1 {
+            *value = v;
         }
-
-        let txt_col = if on { Color::hex(0xFFFFFF) } else { c.text };
-        let num = TextStyle::new(18.0).weight(Weight::Bold).color(txt_col).center();
-        ui.c.text(
-            &(i + 1).to_string(),
-            Rect::new(screen.x, screen.center().y - 14.0, screen.w, 22.0),
-            &num,
-        );
-        if d.primary {
-            let pill_w = 48.0;
-            let badge = Rect::new(screen.center().x - pill_w / 2.0, screen.center().y + 9.0, pill_w, 14.0);
-            ui.c.fill_rrect(badge, 7.0, if on { Color::white(0.18) } else { c.hover });
-            let st = TextStyle::new(9.5).weight(Weight::Semibold).color(txt_col).center();
-            ui.c.text(t!("Main", "Chính"), badge, &st);
+        for (dx, by, arrow, enabled) in [
+            (0.0, -1, Icon::ChevronUp, slot > 0),
+            (22.0, 1, Icon::ChevronDown, slot + 1 < order.0.len()),
+        ] {
+            let b = Rect::new(slot_r.x + dx, slot_r.center().y - 10.0, 20.0, 20.0);
+            let color = if enabled { c.text2 } else { c.text2.with_alpha(0.25) };
+            let id = wid_n(if by < 0 { "set.page.up" } else { "set.page.down" }, slot as u64);
+            if ui.icon_button(id, b, arrow, color, 12.0).clicked && enabled {
+                shift = Some((slot, by));
+            }
         }
-        if resp.clicked {
-            s.monitor = MonitorChoice::Device {
-                id: d.id.clone(),
-                name: d.name.clone(),
-            };
-        }
+    }
+    if let Some((slot, by)) = shift {
+        s.pages.order.shift(slot, by);
+    }
+    if !s.pages.is_on(s.default_page) {
+        s.default_page = DefaultPage::Remember;
     }
     p.note(
         ui,
         ctl,
         t!(
-            "Click a display to put the notch on it.",
-            "Nhấn vào một màn hình để đặt notch trên đó."
+            "The arrows change the order of the pages. At least one page always stays on.",
+            "Dùng mũi tên để đổi thứ tự các trang. Luôn giữ lại ít nhất một trang được bật."
         ),
     );
 
-    p.header(ui, ctl, t!("Behavior & scale", "Hành vi & tỷ lệ"));
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine]);
-    let mut main = s.monitor == MonitorChoice::Primary;
+    p.header(ui, ctl, t!("Clipboard", "Bộ nhớ tạm"));
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     switch_row(
         ui,
         ctl,
         rows[0],
-        "set.monitor.main",
-        Some((Icon::Monitor, palette::AURORA_SKY)),
-        t!("Follow the main display", "Theo màn hình chính"),
+        "set.clip.keep",
+        Some((Icon::Clipboard, Color::hex(0x0A84FF))),
+        t!("Save clipboard history", "Lưu lịch sử bộ nhớ tạm"),
         Some(t!(
-            "If the main display changes, the notch moves with it",
-            "Khi đổi màn hình chính, notch sẽ tự chuyển theo"
+            "Otherwise it's cleared when NotchNeik closes",
+            "Nếu tắt, lịch sử sẽ bị xóa khi đóng NotchNeik"
         )),
-        &mut main,
+        &mut s.keep_clipboard,
     );
-    if main != (s.monitor == MonitorChoice::Primary) {
-        s.monitor = if main {
-            MonitorChoice::Primary
-        } else {
-            displays
-                .iter()
-                .find(|d| Some(d.id.as_str()) == chosen.as_deref())
-                .map_or(MonitorChoice::Primary, |d| MonitorChoice::Device {
-                    id: d.id.clone(),
-                    name: d.name.clone(),
-                })
-        };
-    }
-
-    let pct = notchneik_core::i18n::percent((s.scale * 100.0).round() as u32);
-    let slot = row(
-        ui,
-        rows[1],
-        Some((Icon::Palette, palette::AURORA_VIOLET)),
-        t!("Notch size", "Kích thước notch"),
-        Some(&pct),
-        SLIDER_W,
-        ctl.c(),
-    );
-    if let Some(v) = slider(ui, ctl, wid("set.scale"), slot, s.scale, (0.8, 1.6, 0.05)) {
-        s.scale = (v * 100.0).round() / 100.0;
-    }
-
-    p.header(ui, ctl, t!("Notch position", "Vị trí Notch"));
-    let pos_rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::Plain]);
-    let pos_slot = row(
-        ui,
-        pos_rows[0],
-        Some((Icon::Monitor, palette::AURORA_CYAN)),
-        t!("Anchor edge", "Vị trí neo"),
-        Some(t!(
-            "Snap Notch to top corners, center or bottom",
-            "Neo Notch ở cạnh trên, góc hoặc cạnh dưới"
-        )),
-        SEGMENTED_W,
-        ctl.c(),
-    );
-    const ANCHORS: [notchneik_core::settings::NotchAnchor; 4] = [
-        notchneik_core::settings::NotchAnchor::TopCenter,
-        notchneik_core::settings::NotchAnchor::TopLeft,
-        notchneik_core::settings::NotchAnchor::TopRight,
-        notchneik_core::settings::NotchAnchor::BottomCenter,
-    ];
-    let cur_a = ANCHORS.iter().position(|a| *a == s.anchor).unwrap_or(0);
-    if let Some(i) = segmented(
-        ui,
-        ctl,
-        wid("set.anchor"),
-        pos_slot,
-        &[t!("Center", "Giữa"), t!("Left", "Trái"), t!("Right", "Phải"), t!("Bottom", "Dưới")],
-        cur_a,
-    ) {
-        s.anchor = ANCHORS[i];
-    }
-    let off_sub = format!("X: {} dp · Y: {} dp", s.offset_x, s.offset_y);
-    let reset_slot = row(
-        ui,
-        pos_rows[1],
-        None,
-        t!("Reset drag offset", "Đặt lại vị trí kéo thả"),
-        Some(&off_sub),
-        110.0,
-        ctl.c(),
-    );
-    if link_button(ui, ctl, wid("set.anchor.reset"), reset_slot, t!("Reset", "Đặt lại")) {
-        s.offset_x = 0;
-        s.offset_y = 0;
-    }
     p.note(
         ui,
         ctl,
         t!(
-            "Tip: Hold Alt and drag the Notch to reposition it freely on screen.",
-            "Mẹo: Giữ phím Alt và kéo Notch để di chuyển tự do trên màn hình."
+            "Anything password managers mark as private never enters the history, and nothing leaves your PC.",
+            "Mọi mục được trình quản lý mật khẩu đánh dấu riêng tư sẽ không bao giờ được lưu, và dữ liệu không rời khỏi máy tính."
         ),
     );
 }

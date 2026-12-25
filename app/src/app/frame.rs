@@ -55,8 +55,7 @@ impl App {
         }
         self.shelf_visible = shelf_visible;
         let target = self.target_mode();
-        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
-            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
+        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating;
         self.island.set_floating(floating, top_gap_for(&target, &self.st));
         // Cửa sổ phóng to hoặc thu nhỏ ngay trước một khung hình hoàn chỉnh,
         // không bao giờ giữa chừng hai khung hình (D62).
@@ -433,8 +432,28 @@ impl App {
         if drawn {
             renderer_changed = self.gfx.take_renderer_changed();
             let (x, y) = (self.surface.x, self.surface.y);
+            let rec_need_overlay = self.need_record_notch_overlay();
+            let rec_requested_snap = rec_need_overlay && !self.gfx.has_pending_snapshot();
+            if rec_requested_snap {
+                self.gfx.request_snapshot();
+            }
             if let Err(e) = self.gfx.present(x, y) {
                 pwarn!("present failed: {e}");
+            }
+            if let Some(rec) = &self.recorder {
+                if rec_requested_snap {
+                    if let Some((nw, nh, px)) = self.gfx.take_snapshot() {
+                        rec.set_notch_overlay(Some(services::recorder::NotchOverlayFrame {
+                            x,
+                            y,
+                            w: nw,
+                            h: nh,
+                            bgra: px,
+                        }));
+                    }
+                } else if !rec_need_overlay {
+                    rec.set_notch_overlay(None);
+                }
             }
             renderer_changed |= self.gfx.take_renderer_changed();
             if renderer_changed {
@@ -953,17 +972,8 @@ impl App {
             ),
             None => pinfo!("skin: NotchNeik's own"),
         }
-        let old_style = self.style();
         self.skin = skin;
         self.gfx.set_accent(skin.map(|s| Color::hex(s.notch_accent)));
-        // Chuyển sang kính sẽ ẩn notch khỏi ảnh chụp màn hình giống như khi chọn
-        // thủ công (D118): nếu không, kính sẽ tự chụp chính mình.
-        if self.style() != old_style && self.style().is_glass() && !self.st.settings.hide_in_capture {
-            pinfo!("skin: glass backdrop, hiding the notch from captures");
-            self.st.settings.hide_in_capture = true;
-            window::hide_in_capture(self.hwnd, true);
-            self.st.cmd(Command::SaveSettings);
-        }
         if !self.glass_wanted() {
             self.glass.stop(self.hwnd, &mut self.gfx);
         }
@@ -1180,7 +1190,7 @@ impl App {
                     if let Some(img) = self.st.clip_images.get(&id) {
                         let dir = paths::clip_drag_dir();
                         if std::fs::create_dir_all(&dir).is_ok() {
-                            let path = dir.join(format!("clip_{id}.png"));
+                            let path = dir.join(format!("clip_{}_{id}.png", self.st.wall));
                             if std::fs::write(&path, &img.png).is_ok() {
                                 self.pending_deferred.push(Deferred::DragOutImage {
                                     path: path.to_string_lossy().to_string(),
@@ -1280,6 +1290,27 @@ impl App {
             self.capture_restore_notch = false;
             self.finish_begin_capture();
         }
+    }
+
+    fn need_record_notch_overlay(&self) -> bool {
+        let Some(region) = self.recording_region else {
+            return false;
+        };
+        if !self.st.settings.capture.record_show_notch || !self.shown || self.fullscreen {
+            return false;
+        }
+        if self.gfx.renderer() == Renderer::Software && !window::is_excluded_from_capture() {
+            return false;
+        }
+        let sx1 = self.surface.x;
+        let sy1 = self.surface.y;
+        let sx2 = sx1 + self.surface.w;
+        let sy2 = sy1 + self.surface.h;
+        let rx1 = region.x;
+        let ry1 = region.y;
+        let rx2 = rx1 + region.w as i32;
+        let ry2 = ry1 + region.h as i32;
+        sx1 < rx2 && sx2 > rx1 && sy1 < ry2 && sy2 > ry1
     }
 
     pub(super) fn finish_begin_capture(&mut self) {
@@ -1502,6 +1533,10 @@ impl App {
                     SettingsAction::DeleteOcrPack(pack) => {
                         let _ = services::ocr::delete_pack(pack);
                         self.refresh_settings_window();
+                    }
+                    SettingsAction::PickRecordFolder => {
+                        let cur = services::recorder::resolved_record_dir(&self.st.settings.capture.record_save_dir);
+                        services::recorder::pick_record_folder_async(cur, self.sink.clone());
                     }
                     SettingsAction::RefreshWeather => {
                         if let Some(s) = &self.services {

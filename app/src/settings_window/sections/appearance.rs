@@ -4,10 +4,10 @@ use super::*;
 
 fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let c = ctl.c();
-    p.header(ui, ctl, t!("Notch shape", "Hình dáng notch"));
-    let area = p.free_card(ui, ctl, 122.0);
-    let inner = area.inset(14.0, 12.0);
-    let gap = 12.0;
+    p.header(ui, ctl, t!("Shape & style", "Hình dáng & kiểu dáng"));
+    let area = p.free_card(ui, ctl, 96.0);
+    let inner = area.inset(12.0, 10.0);
+    let gap = 10.0;
     let cw = (inner.w - gap) / 2.0;
     let tiles = [
         (
@@ -29,17 +29,17 @@ fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         if choice_tile(ui, ctl, *id, r, chosen) {
             s.shape = *shape;
         }
-        // Xem trước màn hình thu nhỏ ở bên trái thẻ
-        let screen = Rect::new(r.x + 10.0, r.y + 10.0, 108.0, r.h - 20.0);
+        // Xem trước màn hình thu nhỏ gọn ở bên trái thẻ
+        let screen = Rect::new(r.x + 8.0, r.y + 8.0, 92.0, r.h - 16.0);
         draw_shape_preview(ui, screen, *shape);
 
-        let tx = screen.right() + 12.0;
-        let tw = (r.right() - tx - 16.0).max(40.0);
+        let tx = screen.right() + 10.0;
+        let tw = (r.right() - tx - 14.0).max(40.0);
         let title_col = if chosen { c.text } else { c.text.with_alpha(0.92) };
         let title_st = TextStyle::new(12.5).weight(Weight::Semibold).color(title_col);
         let desc_st = TextStyle::new(10.5).color(c.text2).wrap().top();
-        ui.c.text(title, Rect::new(tx, r.y + 22.0, tw, 18.0), &title_st);
-        ui.c.text(desc, Rect::new(tx, r.y + 42.0, tw, 36.0), &desc_st);
+        ui.c.text(title, Rect::new(tx, r.y + 18.0, tw, 18.0), &title_st);
+        ui.c.text(desc, Rect::new(tx, r.y + 37.0, tw, 30.0), &desc_st);
         if chosen {
             draw_selected_badge(ui, r, c);
         }
@@ -104,7 +104,6 @@ fn draw_shape_preview(ui: &mut Ui, r: Rect, shape: NotchShape) {
 
 fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let c = ctl.c();
-    p.header(ui, ctl, t!("Style", "Kiểu dáng"));
     let area = p.free_card(ui, ctl, STYLE_H);
     const STYLES: [(Style, Text); 5] = [
         (Style::Classic, Text::new("Classic", "Cổ điển")),
@@ -118,9 +117,9 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let n = STYLES.len() + usize::from(addon);
     let gap = 10.0;
     let w = ((area.w - 28.0 - gap * (n - 1) as f32) / n as f32).min(104.0);
-    let h = (w * 0.60).clamp(50.0, 62.0);
+    let h = (w * 0.56).clamp(46.0, 58.0);
     let x0 = area.x + (area.w - (w * n as f32 + gap * (n - 1) as f32)) / 2.0;
-    let tile = |i: usize| Rect::new(x0 + i as f32 * (w + gap), area.y + 13.0, w, h);
+    let tile = |i: usize| Rect::new(x0 + i as f32 * (w + gap), area.y + 11.0, w, h);
     let name_at = |ui: &mut Ui, r: Rect, name: &str, chosen: bool| {
         let weight = if chosen { Weight::Bold } else { Weight::Medium };
         let col = if chosen { c.text } else { c.text2 };
@@ -303,7 +302,172 @@ fn follows_rusty_skin(s: &Settings) -> bool {
     s.follow_rusty_skin && crate::addon::layout().is_addon()
 }
 
-pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+fn display_and_position(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
+    let c = ctl.c();
+    p.header(ui, ctl, t!("Display & position", "Màn hình & vị trí"));
+    let list: Vec<(String, String, bool)> = displays.iter().map(|d| (d.id.clone(), d.name.clone(), d.primary)).collect();
+    let chosen = choose_monitor(&s.monitor, &list).map(|d| d.0.clone());
+    let area = p.free_card(ui, ctl, MONITORS_H);
+
+    // Ánh sáng nền dịu phía sau các màn hình
+    ui.c.fill_circle_glow(area.center(), area.h * 0.85, c.selected.with_alpha(0.06));
+
+    let rects: Vec<(i32, i32, i32, i32)> = displays
+        .iter()
+        .map(|d| (d.rect.left, d.rect.top, d.rect.right, d.rect.bottom))
+        .collect();
+    for (i, (m, d)) in fit_monitors(&rects, area.inset(24.0, 14.0)).iter().zip(displays).enumerate() {
+        let screen = m.inset(4.0, 4.0);
+        let resp = ui.interact(wid_n("set.monitor", i as u64), screen, CursorKind::Hand);
+        let on = chosen.as_deref() == Some(d.id.as_str());
+
+        // Chân đế và cổ màn hình tối giản phía dưới
+        let neck_w = (screen.w * 0.14).clamp(10.0, 22.0);
+        let neck = Rect::new(screen.center().x - neck_w / 2.0, screen.bottom(), neck_w, 5.0);
+        let base_w = (screen.w * 0.34).clamp(24.0, 50.0);
+        let base = Rect::new(screen.center().x - base_w / 2.0, neck.bottom(), base_w, 2.5);
+        let stand_col = if on { c.selected.with_alpha(0.65) } else { c.off.with_alpha(0.45) };
+        ui.c.fill_rect(neck, stand_col);
+        ui.c.fill_rrect(base, 1.25, stand_col);
+
+        // Viền màn hình và bề mặt hiển thị
+        if on {
+            ui.c.stroke_rrect(screen.inset(-3.0, -3.0), 11.0, c.selected.with_alpha(0.16), 2.5);
+            ui.c.fill_rrect_gradient(screen, 8.0, Color::hex(0x1E2533), Color::hex(0x171C28), true);
+            ui.c.stroke_rrect(screen, 8.0, c.selected, 1.8);
+        } else {
+            let fill = if resp.hovered { c.hover } else { c.window };
+            ui.c.fill_rrect(screen, 8.0, fill);
+            ui.c.stroke_rrect(screen.inset(0.5, 0.5), 7.5, c.border, 1.2);
+        }
+
+        // Viên notch NotchNeik phát sáng ở chính giữa cạnh trên màn hình đang chọn
+        let nw = (screen.w * 0.36).clamp(22.0, 44.0);
+        let notch = Rect::new(screen.center().x - nw / 2.0, screen.y + 1.0, nw, 5.5);
+        ui.c.fill_rrect(notch, 2.75, if on { c.selected } else { c.off.with_alpha(0.35) });
+
+        let txt_col = if on { Color::hex(0xFFFFFF) } else { c.text };
+        let num = TextStyle::new(16.0).weight(Weight::Bold).color(txt_col).center();
+        ui.c.text(
+            &(i + 1).to_string(),
+            Rect::new(screen.x, screen.center().y - 13.0, screen.w, 20.0),
+            &num,
+        );
+        if d.primary {
+            let pill_w = 46.0;
+            let badge = Rect::new(screen.center().x - pill_w / 2.0, screen.center().y + 7.0, pill_w, 13.0);
+            ui.c.fill_rrect(badge, 6.5, if on { Color::white(0.18) } else { c.hover });
+            let st = TextStyle::new(9.5).weight(Weight::Semibold).color(txt_col).center();
+            ui.c.text(t!("Main", "Chính"), badge, &st);
+        }
+        if resp.clicked {
+            s.monitor = MonitorChoice::Device {
+                id: d.id.clone(),
+                name: d.name.clone(),
+            };
+        }
+    }
+
+    // Một thẻ Bento gọn duy nhất cho 4 thiết lập màn hình & vị trí.
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine]);
+    let mut main = s.monitor == MonitorChoice::Primary;
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.monitor.main",
+        Some((Icon::Monitor, palette::AURORA_SKY)),
+        t!("Follow the main display", "Theo màn hình chính"),
+        Some(t!(
+            "If the main display changes, the notch moves with it",
+            "Khi đổi màn hình chính, notch sẽ tự chuyển theo"
+        )),
+        &mut main,
+    );
+    if main != (s.monitor == MonitorChoice::Primary) {
+        s.monitor = if main {
+            MonitorChoice::Primary
+        } else {
+            displays
+                .iter()
+                .find(|d| Some(d.id.as_str()) == chosen.as_deref())
+                .map_or(MonitorChoice::Primary, |d| MonitorChoice::Device {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                })
+        };
+    }
+
+    let pct = notchneik_core::i18n::percent((s.scale * 100.0).round() as u32);
+    let scale_slot = row(
+        ui,
+        rows[1],
+        Some((Icon::Sliders, palette::AURORA_VIOLET)),
+        t!("Notch size", "Kích thước notch"),
+        Some(&pct),
+        SLIDER_W,
+        ctl.c(),
+    );
+    if let Some(v) = slider(ui, ctl, wid("set.scale"), scale_slot, s.scale, (0.8, 1.6, 0.05)) {
+        s.scale = (v * 100.0).round() / 100.0;
+    }
+
+    let pos_slot = row(
+        ui,
+        rows[2],
+        Some((Icon::Grid, palette::AURORA_CYAN)),
+        t!("Anchor edge", "Vị trí neo"),
+        Some(t!(
+            "Snap Notch to the left, center or right of the top edge",
+            "Neo Notch ở bên trái, giữa hoặc bên phải cạnh trên"
+        )),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    const ANCHORS: [notchneik_core::settings::NotchAnchor; 3] = [
+        notchneik_core::settings::NotchAnchor::TopLeft,
+        notchneik_core::settings::NotchAnchor::TopCenter,
+        notchneik_core::settings::NotchAnchor::TopRight,
+    ];
+    let cur_a = ANCHORS.iter().position(|a| *a == s.anchor).unwrap_or(1);
+    if let Some(i) = segmented(
+        ui,
+        ctl,
+        wid("set.anchor"),
+        pos_slot,
+        &[t!("Left", "Trái"), t!("Center", "Giữa"), t!("Right", "Phải")],
+        cur_a,
+    ) {
+        s.anchor = ANCHORS[i];
+        s.offset_x = 0;
+        s.offset_y = 0;
+    }
+
+    let off_sub = format!("X: {} dp · Y: {} dp", s.offset_x, s.offset_y);
+    let reset_slot = row(
+        ui,
+        rows[3],
+        Some((Icon::Reset, palette::AURORA_INDIGO)),
+        t!("Reset drag offset", "Đặt lại vị trí kéo thả"),
+        Some(&off_sub),
+        110.0,
+        ctl.c(),
+    );
+    if link_button(ui, ctl, wid("set.anchor.reset"), reset_slot, t!("Reset", "Đặt lại")) {
+        s.offset_x = 0;
+        s.offset_y = 0;
+    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Click a display above to move the notch, or hold Alt and drag it freely.",
+            "Nhấn vào một màn hình ở trên để đặt notch, hoặc giữ phím Alt và kéo để di chuyển tự do."
+        ),
+    );
+}
+
+pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
     shape_section(ui, ctl, p, s);
     styles(ui, ctl, p, s);
     if !follows_rusty_skin(s) {
@@ -325,6 +489,7 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
             &mut s.frost_native_backdrop,
         );
     }
+    display_and_position(ui, ctl, p, s, displays);
     p.header(ui, ctl, t!("Closed notch & clock", "Notch đóng & đồng hồ"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);
     switch_row(

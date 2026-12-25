@@ -7,7 +7,6 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod capture_helper;
 pub mod clipboard;
-pub mod discord;
 pub mod fullscreen;
 pub mod gamepad;
 pub mod hid_battery;
@@ -68,8 +67,6 @@ pub struct Services {
     telemetry: Option<telemetry::TelemetryService>,
     /// Theo dõi toast thông báo ứng dụng Windows qua UI Automation.
     notifications: Option<notifications::NotificationService>,
-    /// Theo dõi trạng thái & điều khiển nhanh giọng nói Discord qua WASAPI.
-    discord: Option<discord::DiscordService>,
 }
 
 /// Luồng hiện tại làm việc nền không gấp (lời bài hát, ảnh thu nhỏ, khóa Run,
@@ -195,9 +192,6 @@ impl Services {
                 notifications::NotificationService::start(sink.clone()),
             )
         });
-        toggle(&mut self.discord, needs.discord, "discord", || {
-            try_start("discord", "discord voice disabled", discord::DiscordService::start(sink.clone()))
-        });
         if let Some(l) = &self.lyrics {
             l.set_online(needs.lyrics);
         }
@@ -238,20 +232,6 @@ impl Services {
     pub fn refresh_weather(&self) {
         if let Some(w) = &self.weather {
             w.refresh();
-        }
-    }
-
-    /// Đảo trạng thái tắt mic mặc định cho Discord.
-    pub fn discord_toggle_mute(&self) {
-        if let Some(d) = &self.discord {
-            d.toggle_mute();
-        }
-    }
-
-    /// Đảo trạng thái tắt tiếng Discord + tắt mic.
-    pub fn discord_toggle_deafen(&self) {
-        if let Some(d) = &self.discord {
-            d.toggle_deafen();
         }
     }
 

@@ -36,15 +36,8 @@ impl App {
                         let dx = ((cur.x - start.x) as f32 / s).round() as i32;
                         let dy = ((cur.y - start.y) as f32 / s).round() as i32;
                         self.st.settings.offset_x = (orig_x + dx).clamp(-2000, 2000);
-                        let is_floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
-                            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
-                        if is_floating {
-                            let signed_dy = if self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter {
-                                orig_y - dy
-                            } else {
-                                orig_y + dy
-                            };
-                            self.st.settings.offset_y = signed_dy.clamp(0, 1200);
+                        if self.st.settings.shape == notchneik_core::settings::NotchShape::Floating {
+                            self.st.settings.offset_y = (orig_y + dy).clamp(0, 1200);
                         }
                         self.layout_surface();
                         self.request_frame();
@@ -135,8 +128,8 @@ impl App {
                     self.cancel_empty_click();
                 }
                 unsafe { SetCapture(self.hwnd) };
-                if !self.expanded && (self.peek.is_some() || self.st.recording.active) && self.input.pressed_id.is_some() {
-                    // Nút trên thông báo (Drink) hoặc viên thuốc quay GIF: giao diện xử lý lúc nhả chuột.
+                if !self.expanded && self.peek.is_some() && self.input.pressed_id.is_some() {
+                    // Nút trên thông báo (Drink): giao diện xử lý lúc nhả chuột.
                 } else if !self.expanded && !self.dbl_press {
                     if self.peek.is_none()
                         && self.st.mascot.is_some()
@@ -857,14 +850,17 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_GPU_IDLE);
                 }
                 self.gpu_idle_armed = false;
-                // Khung hình tiếp theo vẽ lại notch bằng phần mềm; GPU sẽ quay lại
-                // ở lần hoạt ảnh (`frame`) hoặc lần mở tiếp theo.
-                if gpu_idle_due(&self.mode, !self.last_motion, self.glass_live()) {
-                    self.gfx.release_gpu_for_idle();
+                // Vẽ đồng bộ khung hình phần mềm lên `hwnd` TRƯỚC khi ẩn cửa sổ visual
+                // và giải phóng GPU để tránh lộ 1 khung trống gây chớp nháy.
+                if gpu_idle_due(&self.mode, !self.last_motion, self.glass_live()) && self.gfx.begin_idle_gpu_release() {
                     // Ảnh thu nhỏ của Shelf sẽ được yêu cầu lại khi mở; worker cũng
                     // giải phóng bộ nhớ đệm của nó (D84, D86).
                     self.st.shelf_thumbs.clear();
                     shelf_worker::forget();
+                    self.frame(None);
+                    // Đảm bảo luôn giải phóng dù `frame` không present (ví dụ đang ẩn/toàn màn hình).
+                    self.gfx.finish_idle_gpu_release();
+                    return;
                 }
             }
             _ => {}
@@ -1007,23 +1003,66 @@ impl App {
                 self.st.recording.active = true;
                 self.st.recording.elapsed_s = elapsed_s;
                 self.st.recording.paused = paused;
+                if let Some(b) = &self.record_border {
+                    b.set_paused(paused);
+                }
             }
             AppEvent::RecordSaved(res) => {
                 self.recorder = None;
+                self.record_border = None;
+                self.recording_region = None;
+                window::hide_in_recording(self.hwnd, false);
+                if window::layered_reset_pending() && self.shown && !self.fullscreen {
+                    self.frame(None);
+                }
                 self.st.recording = Default::default();
+                let saved_ok = res.is_ok();
+                let mut added_to_shelf = false;
                 match res {
                     Ok(path) => {
                         pinfo!("recorder: saved {path}");
-                        let n = self.st.store.shelf.add(&[path], clock::local_now());
-                        if n > 0 {
-                            self.sync_landrop_files();
-                            self.refresh_shelf();
-                            self.store_changed();
-                            self.island.gulp();
+                        if self.st.settings.capture.record_add_to_shelf && self.st.settings.pages.shelf {
+                            let n = self.st.store.shelf.add(&[path], clock::local_now());
+                            if n > 0 {
+                                added_to_shelf = true;
+                                self.sync_landrop_files();
+                                self.refresh_shelf();
+                                self.store_changed();
+                                self.island.gulp();
+                            }
                         }
                     }
                     Err(e) => pwarn!("recorder: failed ({e})"),
                 }
+                if self.st.page == PageKind::Recorder {
+                    let next = if saved_ok && added_to_shelf && self.st.settings.pages.shelf {
+                        PageKind::Shelf
+                    } else {
+                        pages::next_enabled_page(PageKind::Music, &self.st.settings.pages)
+                    };
+                    self.set_page(next);
+                }
+            }
+            AppEvent::RecordCancelled => {
+                self.recorder = None;
+                self.record_border = None;
+                self.recording_region = None;
+                window::hide_in_recording(self.hwnd, false);
+                if window::layered_reset_pending() && self.shown && !self.fullscreen {
+                    self.frame(None);
+                }
+                self.st.recording = Default::default();
+                pinfo!("recorder: cancelled");
+                if self.st.page == PageKind::Recorder {
+                    let next = pages::next_enabled_page(PageKind::Music, &self.st.settings.pages);
+                    self.set_page(next);
+                }
+            }
+            AppEvent::RecordFolderPicked(dir) => {
+                let mut next = self.st.settings.clone();
+                next.capture.record_save_dir = dir;
+                self.apply_settings(next);
+                self.refresh_settings_window();
             }
             AppEvent::AppNotice(n) => {
                 self.offer_system(PeekKind::AppNotice {
@@ -1031,9 +1070,6 @@ impl App {
                     title: n.title,
                     body: n.body,
                 });
-            }
-            AppEvent::DiscordVoice(d) => {
-                self.st.discord = d;
             }
             AppEvent::SongRecognized(res) => {
                 self.st.recognize = match res {
@@ -1185,7 +1221,7 @@ impl App {
     /// (chưa khởi chạy) thì báo "không có lời" thay vì kẹt ở trạng thái đang tải.
     pub(super) fn request_lyrics(&mut self) {
         // Không có trang Nhạc (và không bật lời trên notch đóng) thì không cần tải lời (D105, O3, D121).
-        if !((self.st.settings.pages.music && self.st.settings.lyrics_mode) || self.st.settings.closed_lyrics) {
+        if !(self.st.settings.pages.music || self.st.settings.closed_lyrics) {
             return;
         }
         let Some(m) = self.st.media.as_ref().filter(|m| !m.title.trim().is_empty()) else {

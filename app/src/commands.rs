@@ -92,14 +92,12 @@ pub enum Command {
     RefreshDevices,
     /// Làm mới dữ liệu Thời tiết ngay lập tức.
     RefreshWeather,
-    /// Tạm dừng / tiếp tục quay GIF màn hình.
+    /// Tạm dừng / tiếp tục quay video màn hình.
     RecordTogglePause,
-    /// Dừng quay GIF và lưu lên Kệ tệp.
+    /// Dừng quay video và lưu lên Kệ tệp.
     RecordStop,
-    /// Đảo trạng thái tắt mic cho Discord.
-    DiscordToggleMute,
-    /// Đảo trạng thái tắt tiếng Discord + mic.
-    DiscordToggleDeafen,
+    /// Hủy bản quay video đang chạy và xóa tệp tạm.
+    RecordCancel,
     /// Bắt đầu thu 5s âm thanh hệ thống để nhận diện bài hát.
     RecognizeSong,
     /// Đóng thẻ kết quả nhận diện bài hát.

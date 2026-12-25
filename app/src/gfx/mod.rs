@@ -224,6 +224,8 @@ pub struct Gfx {
     /// Render target của khung hình chính; brush và bitmap được tạo trên nó.
     pub(super) main: ID2D1RenderTarget,
     gpu: Option<GpuTarget>,
+    /// Thiết bị GPU đang chờ khung hình phần mềm vẽ xong rồi mới ẩn visual & giải phóng (tránh chớp nháy).
+    retiring_gpu: Option<GpuTarget>,
     soft: SoftTarget,
     /// Brush dành cho mặt nạ hit-test, tạo trên đích vẽ phần mềm.
     pub(super) mask_brush: ID2D1SolidColorBrush,
@@ -385,6 +387,7 @@ impl Gfx {
                 rt: main.clone(),
                 main,
                 gpu: None,
+                retiring_gpu: None,
                 soft,
                 mask_brush,
                 hwnd,
@@ -567,6 +570,9 @@ impl Gfx {
         if self.gpu.is_some() || !self.gpu_allowed || self.gpu_parked || self.surf_w <= 0 {
             return;
         }
+        if self.retiring_gpu.is_some() {
+            self.finish_idle_gpu_release();
+        }
         // Phần tốn kém (nạp driver, 50-100 ms) chạy trên một luồng ngắn; trong
         // lúc đó, các khung hình vẫn tiếp tục vẽ bằng phần mềm (O30).
         let dev = match self.gpu_pending.as_ref().map(|(rx, _)| rx.try_recv()) {
@@ -680,6 +686,7 @@ impl Gfx {
         // Lớp kính nằm trên thiết bị: đi cùng với nó.
         self.glass = None;
         self.gpu = None;
+        self.retiring_gpu = None;
         // Trình kết xuất phần mềm vẽ trực tiếp trên cửa sổ riêng của island.
         if let Some(v) = self.visual {
             unsafe {
@@ -695,21 +702,51 @@ impl Gfx {
         }
     }
 
-    /// Nghỉ một lúc: giải phóng thiết bị GPU và các cache khung hình để bộ nhớ
-    /// tiến trình gần với trình kết xuất phần mềm. `wake` sẽ bật lại.
-    pub fn release_gpu_for_idle(&mut self) {
+    /// Pha 1 giải phóng GPU khi nghỉ: chuyển `main` về phần mềm nhưng vẫn giữ
+    /// `visual` và `retiring_gpu` hiển thị cho tới khi khung hình phần mềm đã
+    /// được đẩy lên `hwnd`, tránh chớp nháy 1–2 khung trống.
+    pub fn begin_idle_gpu_release(&mut self) -> bool {
         // Thiết bị đang tạo dở sẽ tự được giải phóng trên luồng của nó khi không thể bàn giao.
         self.gpu_pending = None;
-        if self.gpu.is_none() {
+        self.gpu_parked = true;
+        let Some(g) = self.gpu.take() else {
+            return false;
+        };
+        self.glass = None;
+        self.retiring_gpu = Some(g);
+        self.gpu_frames = 0;
+        self.renderer_changed = true;
+        self.soft_full = true;
+        if let Ok(m) = self.soft.rt.cast::<ID2D1RenderTarget>() {
+            let _ = self.use_main(m);
+        }
+        true
+    }
+
+    /// Pha 2 giải phóng GPU khi nghỉ: ẩn `visual`, hủy `retiring_gpu` và dọn cache.
+    pub fn finish_idle_gpu_release(&mut self) {
+        if self.retiring_gpu.take().is_none() {
             return;
         }
-        self.drop_gpu();
+        if let Some(v) = self.visual {
+            unsafe {
+                let _ = ShowWindow(v, SW_HIDE);
+            }
+        }
+        self.visual_at = None;
         self.layouts.clear();
         self.layout_count = 0;
         self.formats.clear();
         // Biểu tượng và hình khối thuộc về factory: giữ lại chúng (O37).
-        self.gpu_parked = true;
         crate::pinfo!("renderer: GPU released while idle");
+    }
+
+    /// Nghỉ một lúc: giải phóng thiết bị GPU và các cache khung hình để bộ nhớ
+    /// tiến trình gần với trình kết xuất phần mềm. `wake` sẽ bật lại.
+    pub fn release_gpu_for_idle(&mut self) {
+        if self.begin_idle_gpu_release() {
+            self.finish_idle_gpu_release();
+        }
     }
 
     /// Sắp có chuyển động: cho phép khởi động lại trình kết xuất GPU ở khung tiếp theo.
@@ -958,6 +995,10 @@ impl Gfx {
         self.snapshot = None;
     }
 
+    pub fn has_pending_snapshot(&self) -> bool {
+        self.capture_snapshot
+    }
+
     /// Lấy bitmap BGRA premultiplied vừa chụp được (nếu có).
     pub fn take_snapshot(&mut self) -> Option<(u32, u32, Vec<u8>)> {
         self.snapshot.take()
@@ -967,9 +1008,7 @@ impl Gfx {
     pub fn present(&mut self, x: i32, y: i32) -> Result<()> {
         self.sync_layered_reset();
         let want_snap = std::mem::take(&mut self.capture_snapshot);
-        if self.gpu.is_some() {
-            self.place_visual(x, y);
-        }
+        let show_visual = if self.gpu.is_some() { self.place_visual(x, y) } else { false };
         if let Some(g) = self.gpu.as_ref() {
             if want_snap {
                 self.snapshot = unsafe { Self::readback_gpu_bgra(g) };
@@ -977,6 +1016,13 @@ impl Gfx {
             if let Err(e) = unsafe { g.swap.Present(1, DXGI_PRESENT(0)) }.ok() {
                 self.gpu_lost("present", e.clone());
                 return Err(e);
+            }
+            if show_visual && self.shown {
+                if let Some(v) = self.visual {
+                    unsafe {
+                        let _ = ShowWindow(v, SW_SHOWNOACTIVATE);
+                    }
+                }
             }
             self.gpu_frames = self.gpu_frames.saturating_add(1);
             if self.gpu_frames > 600 {
@@ -1003,28 +1049,29 @@ impl Gfx {
         };
         if r.is_ok() {
             self.soft_full = false;
+            self.finish_idle_gpu_release();
         }
         r
     }
 
     /// Trình kết xuất GPU: đặt cửa sổ visual đúng vị trí cửa sổ island (`x`, `y`)
-    /// với kích thước bề mặt trước khi hiển thị khung hình trong đó.
-    pub(super) fn place_visual(&mut self, x: i32, y: i32) {
-        let Some(v) = self.visual else { return };
+    /// với kích thước bề mặt trước khi hiển thị khung hình trong đó. Trả về `true`
+    /// nếu cần hiện cửa sổ visual sau khi `Present` hoàn tất.
+    pub(super) fn place_visual(&mut self, x: i32, y: i32) -> bool {
+        let Some(v) = self.visual else { return false };
         let at = (x, y, self.surf_w, self.surf_h);
         if self.visual_at == Some(at) {
-            return;
+            return false;
         }
         match unsafe { self.soft.push_clear(v, x, y, self.surf_w, self.surf_h) } {
             Ok(()) => {
                 self.visual_at = Some(at);
-                if self.shown {
-                    unsafe {
-                        let _ = ShowWindow(v, SW_SHOWNOACTIVATE);
-                    }
-                }
+                true
             }
-            Err(e) => crate::pwarn!("visual window: placing it failed ({e})"),
+            Err(e) => {
+                crate::pwarn!("visual window: placing it failed ({e})");
+                false
+            }
         }
     }
 
@@ -1037,6 +1084,9 @@ impl Gfx {
 
     pub fn set_shown(&mut self, on: bool) {
         self.shown = on;
+        if !on && self.retiring_gpu.is_some() {
+            self.finish_idle_gpu_release();
+        }
         if let Some(v) = self.visual.filter(|_| self.gpu.is_some() && self.visual_at.is_some()) {
             unsafe {
                 let _ = ShowWindow(v, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });

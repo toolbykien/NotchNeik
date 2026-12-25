@@ -45,17 +45,17 @@ const CLEAR_ARM_S: f64 = 3.0;
 const MISSING_ALPHA: f32 = 0.38;
 
 const ROW_SIZE: f32 = 11.5;
-const NAME_SIZE: f32 = 10.0;
+const NAME_SIZE: f32 = 10.5;
 const META_SIZE: f32 = 9.0;
 const PILL_H: f32 = 20.0;
 const PILL_GAP: f32 = 6.0;
-const THUMB_RADIUS: f32 = 8.0;
-const ICON_SIZE: f32 = 20.0;
+const THUMB_RADIUS: f32 = 9.0;
+const ICON_SIZE: f32 = 22.0;
 const CLOSE_ICON: f32 = 8.0;
-const EMPTY_ICON: f32 = 18.0;
+const EMPTY_ICON: f32 = 20.0;
 
 /// Vùng thả, tính tương đối theo phần thân (D83).
-const DROP_ZONE: Rect = Rect::new(30.0, 36.0, 400.0, 104.0);
+const DROP_ZONE: Rect = Rect::new(24.0, 40.0, 412.0, 102.0);
 const DROP_RADIUS: f32 = 14.0;
 const DROP_SIZE: f32 = 12.0;
 
@@ -93,7 +93,7 @@ fn card_face(c: &mut Canvas, card: Rect, name: &str, meta: &str, folder: bool, t
         }
     }
     c.stroke_rrect(t.inset(0.5, 0.5), THUMB_RADIUS - 0.5, Color::white(0.12), 1.0);
-    let name_r = Rect::new(card.x + 2.0, t.bottom() + 3.0, card.w - 4.0, 13.0);
+    let name_r = Rect::new(card.x + 2.0, t.bottom() + 3.0, card.w - 4.0, 14.0);
     c.text(name, name_r, &TextStyle::new(NAME_SIZE).color(palette::TEXT).center());
     let meta_r = Rect::new(card.x + 2.0, name_r.bottom(), card.w - 4.0, 12.0);
     c.text(meta, meta_r, &TextStyle::new(META_SIZE).color(palette::TEXT_FAINT).center());
@@ -179,7 +179,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         {
             cmds.push(Command::Shelf(ShelfCmd::ToggleLanDrop));
         }
-        let content = Rect::new(strip.x, row.y, strip.w, strip.bottom() - row.y);
+        let content = Rect::new(strip.x, row.bottom(), strip.w, strip.bottom() - row.bottom());
         let icon = Rect::new(
             content.center().x - EMPTY_ICON / 2.0,
             content.center().y - EMPTY_ICON + 4.0,
@@ -222,7 +222,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let missing = matches!(info, Some(PathInfo::Missing));
         let selected = st.ui.shelf.selection.contains(id);
         if resp.hovered {
-            ui.c.fill_rrect(card.inset(1.0, -1.0), 8.0, Color::white(0.06));
+            ui.c.fill_rrect(card.inset(1.0, 0.0), 8.0, Color::white(0.06));
         }
         let alpha = if missing { MISSING_ALPHA } else { 1.0 };
         let name = path_name(&item.path);
@@ -399,7 +399,7 @@ fn draw_landrop_panel(ui: &mut Ui, row: Rect, strip: Rect, ld: &crate::state::La
     ui.c.text("LAN Drop", title_r, &TextStyle::new(ROW_SIZE).color(palette::AURORA_CYAN));
 
     // Khung mã QR nền trắng + vùng đệm trắng 2 mô-đun xung quanh.
-    let qr_card = Rect::new(strip.x + 2.0, strip.y - 1.0, 68.0, 68.0);
+    let qr_card = Rect::new(strip.x + 2.0, strip.y + 1.0, 72.0, 72.0);
     ui.c.fill_rrect(qr_card, 6.0, Color::hex(0xFFFFFF));
     let n = ld.qr.size();
     let quiet = 2usize;
@@ -421,7 +421,7 @@ fn draw_landrop_panel(ui: &mut Ui, row: Rect, strip: Rect, ld: &crate::state::La
 
     let info_x = qr_card.right() + 14.0;
     let info_w = (strip.right() - info_x).max(0.0);
-    let hint_r = Rect::new(info_x, qr_card.y + 4.0, info_w, 16.0);
+    let hint_r = Rect::new(info_x, qr_card.y + 6.0, info_w, 16.0);
     ui.c.text(&LAN_HINT, hint_r, &TextStyle::new(10.5).color(palette::TEXT));
 
     let url_r = Rect::new(info_x, hint_r.bottom() + 4.0, info_w, 22.0);

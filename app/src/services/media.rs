@@ -1388,7 +1388,7 @@ fn read_stream_bytes(r: &IRandomAccessStreamReference) -> Result<Vec<u8>, OpErr>
 }
 
 /// Tên hiển thị của ứng dụng đã cài từ thư mục Apps của shell.
-fn shell_display_name(aumid: &str) -> Option<String> {
+pub(crate) fn shell_display_name(aumid: &str) -> Option<String> {
     if aumid.is_empty() {
         return None;
     }

@@ -9,6 +9,7 @@ pub mod lyrics;
 pub mod music;
 pub mod planner;
 pub mod pomodoro;
+pub mod recorder;
 pub mod shelf;
 pub mod todo;
 pub mod water;
@@ -31,6 +32,8 @@ pub enum PageKind {
     Clipboard,
     /// Tổng quan lưới 2 cột Carousel (Widgets).
     Dashboard,
+    /// Tab tạm thời điều khiển trình quay màn hình khi đang quay (không nằm trong `ALL`).
+    Recorder,
 }
 
 impl PageKind {
@@ -45,8 +48,15 @@ impl PageKind {
         PageKind::Dashboard,
     ];
 
+    /// Tổng số biến thể `PageKind` kể cả tab tạm thời `Recorder`.
+    pub const COUNT: usize = Self::ALL.len() + 1;
+
     pub fn index(self) -> usize {
-        Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
+        if self == PageKind::Recorder {
+            Self::ALL.len()
+        } else {
+            Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
+        }
     }
 
     #[cfg(test)]
@@ -90,6 +100,7 @@ impl PageKind {
             PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
             PageKind::Clipboard => notchneik_core::t!("Clipboard", "Bộ nhớ tạm"),
             PageKind::Dashboard => notchneik_core::t!("Dashboard", "Tổng quan"),
+            PageKind::Recorder => notchneik_core::t!("Screen recording", "Quay màn hình"),
         }
     }
 
@@ -104,6 +115,7 @@ impl PageKind {
             PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
             PageKind::Clipboard => notchneik_core::t!("Clips", "Nhớ tạm"),
             PageKind::Dashboard => notchneik_core::t!("Widgets", "Tiện ích"),
+            PageKind::Recorder => notchneik_core::t!("REC", "Đang quay"),
         }
     }
 
@@ -118,6 +130,7 @@ impl PageKind {
             PageKind::Devices => "devices",
             PageKind::Clipboard => "clipboard",
             PageKind::Dashboard => "dashboard",
+            PageKind::Recorder => "recorder",
         }
     }
 
@@ -161,6 +174,7 @@ pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
         PageKind::Devices => devices::draw(ui, st, body),
         PageKind::Clipboard => clipboard::draw(ui, st, body),
         PageKind::Dashboard => dashboard::draw(ui, st, body),
+        PageKind::Recorder => recorder::draw(ui, st, body),
     }
 }
 
@@ -207,6 +221,7 @@ fn page_on(k: PageKind, p: &notchneik_core::settings::PageToggles) -> bool {
         PageKind::Devices => p.devices,
         PageKind::Clipboard => p.clipboard,
         PageKind::Dashboard => p.dashboard,
+        PageKind::Recorder => false,
     }
 }
 

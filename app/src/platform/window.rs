@@ -192,9 +192,10 @@ thread_local! {
     // Trạng thái Windows đang áp dụng hiện tại: notch có đang ẩn khỏi ảnh chụp
     // không. Chỉ dùng trên luồng UI.
     static CAPTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    // Ai yêu cầu: kính mờ và người dùng. Ẩn nếu một trong hai yêu cầu.
+    // Ai yêu cầu: kính mờ, người dùng và chế độ quay video ẩn Notch. Ẩn nếu một trong ba yêu cầu.
     static GLASS_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static USER_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RECORD_WANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     // Cửa sổ hiển thị, khi GPU renderer đã tạo (trước đó bằng 0).
     static VISUAL: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     // Cờ báo vừa tắt/bật lại WS_EX_LAYERED để đặt DisplayAffinity thành công.
@@ -204,6 +205,11 @@ thread_local! {
 /// Trả về true nếu Notch hiện đang bị loại khỏi ảnh chụp màn hình.
 pub fn is_excluded_from_capture() -> bool {
     CAPTURE.with(|c| c.get())
+}
+
+/// Trả về true nếu có yêu cầu đẩy lại toàn bộ bitmap phân lớp ở khung hình tiếp theo.
+pub fn layered_reset_pending() -> bool {
+    LAYERED_RESET.with(|f| f.get())
 }
 
 /// Trả về true một lần nếu vừa tắt/bật lại `WS_EX_LAYERED` để đặt DisplayAffinity,
@@ -221,16 +227,23 @@ unsafe fn set_window_affinity(h: HWND, want: WINDOW_DISPLAY_AFFINITY) -> bool {
         return true;
     }
     // Windows 11 trả về ERROR_NOT_ENOUGH_MEMORY (8) khi gọi SetWindowDisplayAffinity
-    // trên cửa sổ WS_EX_LAYERED dùng UpdateLayeredWindow. Tắt tạm WS_EX_LAYERED,
-    // đặt affinity rồi bật lại ngay sẽ thành công và giữ nguyên sau UpdateLayeredWindow.
+    // trên cửa sổ WS_EX_LAYERED dùng UpdateLayeredWindow. Ẩn tạm cửa sổ trước khi
+    // tắt WS_EX_LAYERED để DWM không vẽ chớp hình chữ nhật đen đặc trên màn hình.
     let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
     let layered = WS_EX_LAYERED.0 as isize;
     if ex & layered == 0 {
         return false;
     }
+    let was_visible = IsWindowVisible(h).as_bool();
+    if was_visible {
+        let _ = ShowWindow(h, SW_HIDE);
+    }
     SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !layered);
     let ok = SetWindowDisplayAffinity(h, want).is_ok() && verify();
     SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+    if was_visible {
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+    }
     LAYERED_RESET.with(|f| f.set(true));
     ok && verify()
 }
@@ -246,15 +259,23 @@ fn visual() -> Option<HWND> {
 /// Trả về true nếu Windows đang đặt đúng như yêu cầu.
 pub fn exclude_from_capture(hwnd: HWND, on: bool) -> bool {
     GLASS_WANTS.with(|g| g.set(on));
-    let want = on || USER_WANTS.with(|u| u.get());
+    let want = on || USER_WANTS.with(|u| u.get()) || RECORD_WANTS.with(|r| r.get());
     apply_capture(hwnd, want)
 }
 
 /// Tùy chọn "Ẩn khi chụp màn hình" (D117): ẩn notch khỏi ảnh chụp với mọi
-/// kiểu dáng. Nếu tắt, chỉ ẩn khi kính mờ yêu cầu.
+/// kiểu dáng. Nếu tắt, chỉ ẩn khi kính mờ hoặc quay video yêu cầu.
 pub fn hide_in_capture(hwnd: HWND, on: bool) {
     USER_WANTS.with(|u| u.set(on));
-    let want = on || GLASS_WANTS.with(|g| g.get());
+    let want = on || GLASS_WANTS.with(|g| g.get()) || RECORD_WANTS.with(|r| r.get());
+    apply_capture(hwnd, want);
+}
+
+/// Tạm ẩn Notch khỏi video quay màn hình bằng `WDA_EXCLUDEFROMCAPTURE`
+/// (Notch vẫn hiển thị và thao tác được trên màn hình).
+pub fn hide_in_recording(hwnd: HWND, on: bool) {
+    RECORD_WANTS.with(|r| r.set(on));
+    let want = on || GLASS_WANTS.with(|g| g.get()) || USER_WANTS.with(|u| u.get());
     apply_capture(hwnd, want);
 }
 
@@ -902,12 +923,17 @@ mod tests {
         }
         .unwrap();
         let on = unsafe { set_window_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
+        let vis_after_on = unsafe { IsWindowVisible(hwnd).as_bool() };
         let off = unsafe { set_window_affinity(hwnd, WDA_NONE) };
+        let vis_after_off = unsafe { IsWindowVisible(hwnd).as_bool() };
+        let pending = layered_reset_pending();
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
         let _ = take_layered_reset();
         assert!(on, "WDA_EXCLUDEFROMCAPTURE must succeed on WS_EX_LAYERED windows");
         assert!(off, "WDA_NONE must restore cleanly");
+        assert!(!vis_after_on && !vis_after_off, "hidden window must stay hidden");
+        assert!(!pending || !layered_reset_pending());
     }
 }

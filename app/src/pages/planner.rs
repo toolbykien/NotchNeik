@@ -227,7 +227,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let p = &mut st.ui.planner;
-    let heading_text = if st.settings.show_lunar {
+    let heading_text = if st.settings.lunar_planner {
         let l = notchneik_core::lunar::solar_to_lunar(p.selected);
         format!(
             "{} · {} {}",
@@ -1114,7 +1114,7 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
         } else {
             Weight::Regular
         };
-        let show_lunar = st.settings.show_lunar;
+        let show_lunar = st.settings.lunar_planner;
         if show_lunar {
             let lunar = notchneik_core::lunar::solar_to_lunar(day);
             let l_label = notchneik_core::lunar::format_cell(lunar);

@@ -158,14 +158,17 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         s.music_border_width = (v * 10.0).round() / 10.0;
     }
     let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
-    let offset = s.lyrics_sync_offset;
+    let offset = s
+        .lyrics_sync_offset
+        .clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+    let sec_f64 = offset as f64 * notchneik_core::settings::LYRICS_SYNC_STEP_S;
+    let sec_f32 = if offset == 0 { 0.0 } else { sec_f64 as f32 };
     let sync_sub = if offset == 0 {
-        notchneik_core::tf!("0 (default · {:.2} s)", "0 (mặc định · {:.2} s)", crate::pages::lyrics::SYNC_LAG_S)
+        t!("0.0 s · Default (±5.0 s max)", "0.0 s · Mặc định (tối đa ±5.0 s)").to_string()
+    } else if offset < 0 {
+        notchneik_core::tf!("{:+.1} s · Lyrics will appear earlier", "{:+.1} s · Lời sẽ hiện sớm hơn", sec_f64)
     } else {
-        format!(
-            "{:+.1} s ({offset:+} · ±60 s)",
-            offset as f64 * notchneik_core::settings::LYRICS_SYNC_STEP_S,
-        )
+        notchneik_core::tf!("{:+.1} s · Lyrics will appear later", "{:+.1} s · Lời sẽ hiện muộn hơn", sec_f64)
     };
     let slot = row(
         ui,
@@ -173,36 +176,40 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         None,
         t!("Lyrics sync offset", "Bù độ trễ lời bài hát"),
         Some(&sync_sub),
-        SLIDER_W + 76.0,
+        SLIDER_W + 96.0,
         ctl.c(),
     );
-    let btn_w = 22.0;
+    let step_btn_w = 36.0;
+    let zero_btn_w = 24.0;
     let gap = 4.0;
-    let slider_slot = Rect::new(slot.x, slot.y, (slot.w - (btn_w * 3.0 + gap * 3.0)).max(60.0), slot.h);
-    let clamped_slider = (offset as f32).clamp(-50.0, 50.0);
-    if let Some(v) = slider(ui, ctl, wid("set.lyrics_sync"), slider_slot, clamped_slider, (-50.0, 50.0, 1.0)) {
-        s.lyrics_sync_offset =
-            (v.round() as i32).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+    let slider_slot = Rect::new(
+        slot.x,
+        slot.y,
+        (slot.w - (step_btn_w * 2.0 + zero_btn_w + gap * 3.0)).max(140.0),
+        slot.h,
+    );
+    if let Some(v) = slider(ui, ctl, wid("set.lyrics_sync"), slider_slot, sec_f32, (-5.0, 5.0, 0.1)) {
+        s.lyrics_sync_offset = ((v / notchneik_core::settings::LYRICS_SYNC_STEP_S as f32).round() as i32)
+            .clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
     }
     let bx0 = slider_slot.right() + gap;
     let by = slot.center().y - 11.0;
     if ui
         .pill(
             wid("set.lyrics_sync.m"),
-            Rect::new(bx0, by, btn_w, 22.0),
-            "−1",
+            Rect::new(bx0, by, step_btn_w, 22.0),
+            "−0.1",
             None,
             PillStyle::Neutral,
         )
         .clicked
     {
-        s.lyrics_sync_offset =
-            (s.lyrics_sync_offset - 10).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+        s.lyrics_sync_offset = (offset - 1).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
     }
     if ui
         .pill(
             wid("set.lyrics_sync.z"),
-            Rect::new(bx0 + btn_w + gap, by, btn_w, 22.0),
+            Rect::new(bx0 + step_btn_w + gap, by, zero_btn_w, 22.0),
             "0",
             None,
             PillStyle::Neutral,
@@ -214,16 +221,23 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     if ui
         .pill(
             wid("set.lyrics_sync.p"),
-            Rect::new(bx0 + (btn_w + gap) * 2.0, by, btn_w, 22.0),
-            "+1",
+            Rect::new(bx0 + step_btn_w + gap + zero_btn_w + gap, by, step_btn_w, 22.0),
+            "+0.1",
             None,
             PillStyle::Neutral,
         )
         .clicked
     {
-        s.lyrics_sync_offset =
-            (s.lyrics_sync_offset + 10).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+        s.lyrics_sync_offset = (offset + 1).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
     }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Range −5.0 s to +5.0 s (step 0.1 s). Use − if lyrics lag behind the song, or + if lyrics appear too early.",
+            "Phạm vi −5.0 s đến +5.0 s (bước 0.1 s). Chỉnh âm (−) nếu lời chạy chậm hơn nhạc, chỉnh dương (+) nếu lời hiện sớm hơn nhạc."
+        ),
+    );
 
     p.header(ui, ctl, t!("Song recognition", "Nhận diện bài hát"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine]);

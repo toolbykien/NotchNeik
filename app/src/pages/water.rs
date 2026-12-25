@@ -8,7 +8,7 @@ use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::AppState;
 use crate::ui::{wid, PillStyle, Ui};
-use notchneik_core::geom::{palette, Rect};
+use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
 use notchneik_core::water::{by_hour, fmt_liters, percent, today_ml};
 
@@ -18,22 +18,24 @@ const DRINK: Text = Text::new("Drink", "Uống");
 // cửa sổ cài đặt có đủ chỗ thì vẫn gọi đầy đủ như vậy (D111).
 const REMINDERS: Text = Text::new("Reminders", "Nhắc nhở");
 
-/// Số lít hôm nay, mục tiêu và phần trăm, thanh tiến trình.
-const AMOUNT: (f32, f32, f32, f32) = (66.0, 50.0, 150.0, 26.0);
-const AMOUNT_SIZE: f32 = 22.0;
-const GOAL: (f32, f32, f32, f32) = (66.0, 76.0, 150.0, 14.0);
-const GOAL_SIZE: f32 = 11.5;
-const BAR: (f32, f32, f32, f32) = (66.0, 94.0, 150.0, 4.0);
+/// Số lít hôm nay, mục tiêu và phần trăm, thanh tiến trình (cột trái: x = 28..232).
+const AMOUNT: (f32, f32, f32, f32) = (28.0, 44.0, 204.0, 30.0);
+const AMOUNT_SIZE: f32 = 26.0;
+const GOAL: (f32, f32, f32, f32) = (28.0, 76.0, 204.0, 16.0);
+const GOAL_SIZE: f32 = 12.0;
+const BAR: (f32, f32, f32, f32) = (28.0, 96.0, 204.0, 5.0);
 /// Drink, nút trừ (−), nhãn công tắc và công tắc.
-const DRINK_PILL: (f32, f32, f32, f32) = (66.0, 106.0, 68.0, 22.0);
-const UNDRINK_PILL: (f32, f32, f32, f32) = (138.0, 106.0, 24.0, 22.0);
-const REMINDERS_LABEL: (f32, f32, f32, f32) = (164.0, 106.0, 44.0, 22.0);
-const SMALL_SIZE: f32 = 9.5;
-const SWITCH: (f32, f32, f32, f32) = (212.0, 109.0, 30.0, 16.0);
-/// Biểu đồ theo giờ: vùng vẽ, chiều rộng cột, mốc giờ bên dưới.
-const CHART: (f32, f32, f32, f32) = (254.0, 52.0, 156.0, 68.0);
-const CHART_BAR_W: f32 = 4.0;
-const CHART_LABEL_Y: f32 = 128.0;
+const DRINK_PILL: (f32, f32, f32, f32) = (28.0, 112.0, 76.0, 24.0);
+const UNDRINK_PILL: (f32, f32, f32, f32) = (110.0, 112.0, 26.0, 24.0);
+const REMINDERS_LABEL: (f32, f32, f32, f32) = (140.0, 112.0, 56.0, 24.0);
+const SMALL_SIZE: f32 = 10.5;
+const SWITCH: (f32, f32, f32, f32) = (202.0, 116.0, 30.0, 16.0);
+/// Biểu đồ theo giờ (cột phải: x = 252..432, thẻ nền nhẹ).
+const CHART_CARD: (f32, f32, f32, f32) = (252.0, 44.0, 180.0, 92.0);
+const CHART: (f32, f32, f32, f32) = (260.0, 52.0, 164.0, 66.0);
+const CHART_BAR_W: f32 = 4.5;
+const CHART_LABEL_Y: f32 = 127.0;
+const CHART_LABEL_SIZE: f32 = 9.5;
 const CHART_LABEL_HOURS: [usize; 4] = [0, 6, 12, 18];
 /// Độ mờ của các giờ không phải giờ hiện tại.
 const PAST_ALPHA: f32 = 0.45;
@@ -84,6 +86,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     // Biểu đồ: chiều cao từng giờ so với giờ cao nhất (hoặc hai ngụm,
     // để chỉ một ngụm không làm đầy cột).
+    let card = at(CHART_CARD);
+    ui.c.fill_rrect(card, 10.0, Color::white(0.04));
+    ui.c.stroke_rrect(card.inset(0.5, 0.5), 9.5, Color::white(0.08), 1.0);
     let hours = by_hour(&st.store.water, today);
     let chart = at(CHART);
     let slot = chart.w / 24.0;
@@ -99,7 +104,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let bh = (v as f32 / scale * chart.h).max(2.0);
         let color = if h == now_hour {
             ui.c.fill_circle_glow(
-                notchneik_core::geom::Point::new(x + CHART_BAR_W / 2.0, chart.bottom() - bh / 2.0),
+                Point::new(x + CHART_BAR_W / 2.0, chart.bottom() - bh / 2.0),
                 10.0,
                 palette::AURORA_CYAN.with_alpha(0.28),
             );
@@ -109,10 +114,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         };
         ui.c.fill_rrect(Rect::new(x, chart.bottom() - bh, CHART_BAR_W, bh), CHART_BAR_W / 2.0, color);
     }
+    let tick_style = TextStyle::new(CHART_LABEL_SIZE).color(palette::TEXT_DIM).center();
     for h in CHART_LABEL_HOURS {
         let cx = chart.x + (h as f32 + 0.5) * slot;
         let r = Rect::new(cx - 10.0, body.y + CHART_LABEL_Y - 6.0, 20.0, 12.0);
-        ui.c.text(&h.to_string(), r, &small.center());
+        ui.c.text(&h.to_string(), r, &tick_style);
     }
     st.cmds.extend(cmds);
 }

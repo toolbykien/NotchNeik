@@ -43,7 +43,7 @@ pub enum CaptureAction {
 
 #[derive(Clone, Copy, Debug)]
 enum DragMode {
-    Selecting { start_x: f32, start_y: f32 },
+    Selecting { start_x: f32, start_y: f32, active: bool },
     MovingSelection { last_x: f32, last_y: f32 },
     ResizingSelection { handle: Handle },
     Drawing { start_x: f32, start_y: f32 },
@@ -332,14 +332,11 @@ impl CaptureWindow {
                                 Handle::N | Handle::S => IDC_SIZENS,
                                 Handle::E | Handle::W => IDC_SIZEWE,
                             }
+                        } else if !self.state.point_in_selection(ix, iy) {
+                            IDC_CROSS
                         } else if self.state.tool == DrawTool::Text || self.state.tool == DrawTool::SpeechBubble {
                             IDC_IBEAM
-                        } else if self.state.tool == DrawTool::Select
-                            && self.state.selection.is_some_and(|s| {
-                                let r = s.normalized();
-                                ix >= r.x && ix <= r.x + r.w && iy >= r.y && iy <= r.y + r.h
-                            })
-                        {
+                        } else if self.state.tool == DrawTool::Select {
                             IDC_SIZEALL
                         } else {
                             IDC_CROSS
@@ -702,6 +699,20 @@ impl CaptureWindow {
         }
     }
 
+    fn clear_selection_for_reselect(&mut self) {
+        self.state.selection = None;
+        self.state.selected_ann_id = None;
+        self.state.draft = None;
+        self.toolbar_pos = None;
+        self.ocr_popup_open = false;
+        self.ocr_editing = false;
+        self.ocr_dragging_text = false;
+        self.ocr_result = None;
+        self.ocr_error = None;
+        self.state.ocr_busy = false;
+        self.active_ocr_req = 0;
+    }
+
     fn begin_canvas_drag(&mut self, ix: f32, iy: f32) {
         if self.state.selection.is_none() {
             self.state.draft_selection = Some(CropRect {
@@ -710,12 +721,24 @@ impl CaptureWindow {
                 w: 0.0,
                 h: 0.0,
             });
-            self.drag = Some(DragMode::Selecting { start_x: ix, start_y: iy });
+            self.drag = Some(DragMode::Selecting {
+                start_x: ix,
+                start_y: iy,
+                active: true,
+            });
             return;
         }
         // Ưu tiên tay cầm resize vùng chọn.
         if let Some(handle) = self.state.hit_handle(ix, iy, 12.0) {
             self.drag = Some(DragMode::ResizingSelection { handle });
+            return;
+        }
+        if !self.state.point_in_selection(ix, iy) {
+            self.drag = Some(DragMode::Selecting {
+                start_x: ix,
+                start_y: iy,
+                active: false,
+            });
             return;
         }
         match self.state.tool {
@@ -734,20 +757,9 @@ impl CaptureWindow {
                         last_y: iy,
                         moved: false,
                     });
-                } else if let Some(sel) = self.state.selection {
-                    let r = sel.normalized();
+                } else {
                     self.state.selected_ann_id = None;
-                    if ix >= r.x && ix <= r.x + r.w && iy >= r.y && iy <= r.y + r.h {
-                        self.drag = Some(DragMode::MovingSelection { last_x: ix, last_y: iy });
-                    } else {
-                        self.state.draft_selection = Some(CropRect {
-                            x: ix,
-                            y: iy,
-                            w: 0.0,
-                            h: 0.0,
-                        });
-                        self.drag = Some(DragMode::Selecting { start_x: ix, start_y: iy });
-                    }
+                    self.drag = Some(DragMode::MovingSelection { last_x: ix, last_y: iy });
                 }
             }
             DrawTool::StepNumber => {
@@ -829,7 +841,19 @@ impl CaptureWindow {
     fn update_drag(&mut self, drag: DragMode, ix: f32, iy: f32) {
         let shift = Self::shift_down();
         match drag {
-            DragMode::Selecting { start_x, start_y } => {
+            DragMode::Selecting {
+                start_x,
+                start_y,
+                mut active,
+            } => {
+                if !active {
+                    if (ix - start_x).hypot(iy - start_y) < 3.0 {
+                        return;
+                    }
+                    self.clear_selection_for_reselect();
+                    active = true;
+                    self.drag = Some(DragMode::Selecting { start_x, start_y, active });
+                }
                 self.state.draft_selection = Some(CropRect {
                     x: start_x,
                     y: start_y,
@@ -911,7 +935,10 @@ impl CaptureWindow {
 
     fn finish_drag(&mut self, drag: DragMode, ix: f32, iy: f32) {
         match drag {
-            DragMode::Selecting { start_x, start_y } => {
+            DragMode::Selecting { start_x, start_y, active } => {
+                if !active {
+                    return;
+                }
                 let r = CropRect {
                     x: start_x,
                     y: start_y,
@@ -1098,7 +1125,7 @@ impl CaptureWindow {
                     toolbar::TbCmd::Copy => self.pending_action = Some(CaptureAction::Copy(self.render_output())),
                     toolbar::TbCmd::Save => self.pending_action = Some(CaptureAction::Save(self.render_output())),
                     toolbar::TbCmd::AddToShelf => self.pending_action = Some(CaptureAction::AddToShelf(self.render_output())),
-                    toolbar::TbCmd::RecordGif => {
+                    toolbar::TbCmd::RecordVideo => {
                         let crop = self.state.selection.unwrap_or(CropRect {
                             x: 0.0,
                             y: 0.0,

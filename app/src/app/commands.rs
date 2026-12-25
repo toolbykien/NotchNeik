@@ -28,6 +28,28 @@ impl App {
                 h.reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
             }
         }
+        if old.capture.record_border != new.capture.record_border {
+            if let Some(region) = self.recording_region {
+                if new.capture.record_border {
+                    let overlay = services::recorder::RecordBorderOverlay::open(region);
+                    if let Some(ref b) = overlay {
+                        b.set_paused(self.st.recording.paused);
+                    }
+                    self.record_border = overlay;
+                } else {
+                    self.record_border = None;
+                }
+            }
+        }
+        if old.capture.record_show_notch != new.capture.record_show_notch && self.recorder.is_some() {
+            window::hide_in_recording(self.hwnd, !new.capture.record_show_notch);
+            if !new.capture.record_show_notch {
+                if let Some(rec) = &self.recorder {
+                    rec.set_notch_overlay(None);
+                }
+            }
+            self.request_frame();
+        }
         let e = settings_effects(&old, &new, self.st.page);
         if old.devices.enabled && !new.devices.enabled {
             self.st.forget_devices();
@@ -81,8 +103,8 @@ impl App {
                 let _ = std::fs::remove_dir_all(paths::clip_images_dir());
             }
         }
-        let want_lyrics = new.lyrics_mode || new.closed_lyrics;
-        let had_lyrics = old.lyrics_mode || old.closed_lyrics;
+        let want_lyrics = new.pages.music || new.closed_lyrics;
+        let had_lyrics = old.pages.music || old.closed_lyrics;
         if want_lyrics
             && (!had_lyrics
                 || !old.lyrics_online
@@ -142,7 +164,11 @@ impl App {
             self.check_rest();
         }
         self.st.cmd(Command::SaveSettings);
-        self.request_frame();
+        if window::layered_reset_pending() && self.shown && !self.fullscreen {
+            self.frame(None);
+        } else {
+            self.request_frame();
+        }
         self.refresh_settings_window();
     }
 
@@ -500,15 +526,26 @@ impl App {
         }
     }
 
-    /// Bắt đầu quay GIF một vùng cụ thể trên màn hình.
+    /// Bắt đầu quay video MP4 một vùng cụ thể trên màn hình.
     pub(super) fn start_record_region(&mut self, region: services::recorder::RecordRegion) {
         if self.recorder.is_some() {
             return;
         }
-        let path = services::recorder::default_record_path();
-        match services::recorder::RecorderHandle::start(region, path, self.sink.clone()) {
+        let path = services::recorder::record_path_for(&self.st.settings.capture.record_save_dir);
+        let opts = services::recorder::RecordOptions {
+            fps: self.st.settings.capture.record_fps,
+            capture_cursor: self.st.settings.capture.record_cursor,
+            record_system_audio: self.st.settings.capture.record_system_audio,
+            record_mic_audio: self.st.settings.capture.record_mic_audio,
+        };
+        match services::recorder::RecorderHandle::start(region, path, opts, self.sink.clone()) {
             Ok(h) => {
                 self.recorder = Some(h);
+                self.recording_region = Some(region);
+                if self.st.settings.capture.record_border {
+                    self.record_border = services::recorder::RecordBorderOverlay::open(region);
+                }
+                window::hide_in_recording(self.hwnd, !self.st.settings.capture.record_show_notch);
                 self.st.recording = state::RecordingState {
                     active: true,
                     paused: false,
@@ -517,13 +554,17 @@ impl App {
                 if self.expanded {
                     self.collapse();
                 }
-                self.request_frame();
+                if window::layered_reset_pending() && self.shown && !self.fullscreen {
+                    self.frame(None);
+                } else {
+                    self.request_frame();
+                }
             }
             Err(e) => pwarn!("recorder: failed to start ({e})"),
         }
     }
 
-    /// Bắt đầu quay GIF toàn bộ màn hình hiện tại (từ menu khay hệ thống).
+    /// Bắt đầu quay video MP4 toàn bộ màn hình hiện tại (từ menu khay hệ thống).
     pub(super) fn start_record_fullscreen(&mut self) {
         let r = self.monitor.rect;
         let w = (r.right - r.left).max(4) as u32;
@@ -629,8 +670,10 @@ impl App {
         if p != self.st.page {
             self.st.page = p;
             // Đi kèm lần lưu kế tiếp hoặc lúc thoát: chuyển trang không ghi lại
-            // `data.json` ngay lập tức (O16).
-            self.st.store.last_page = p.key().to_string();
+            // `data.json` ngay lập tức (O16). Không lưu tab tạm thời `Recorder`.
+            if p != PageKind::Recorder {
+                self.st.store.last_page = p.key().to_string();
+            }
             // Cho tools/verify.py, vì không thể đọc từ data.json được nữa.
             pdebug!("page: {}", p.key());
             if self.text_focus {
@@ -688,6 +731,9 @@ impl App {
                     if let Some(r) = &self.recorder {
                         let paused = r.toggle_pause();
                         self.st.recording.paused = paused;
+                        if let Some(b) = &self.record_border {
+                            b.set_paused(paused);
+                        }
                         self.request_frame();
                     }
                 }
@@ -696,14 +742,9 @@ impl App {
                         r.stop();
                     }
                 }
-                Command::DiscordToggleMute => {
-                    if let Some(s) = &self.services {
-                        s.discord_toggle_mute();
-                    }
-                }
-                Command::DiscordToggleDeafen => {
-                    if let Some(s) = &self.services {
-                        s.discord_toggle_deafen();
+                Command::RecordCancel => {
+                    if let Some(r) = &self.recorder {
+                        r.cancel();
                     }
                 }
                 Command::RecognizeSong => {
@@ -803,9 +844,14 @@ impl App {
                     self.st.settings.lyrics_mode = !self.st.settings.lyrics_mode;
                     self.save_settings();
                     self.refresh_settings_window();
-                    // Chỉ tải lời bài hát khi có thể hiển thị được (O3).
                     if self.st.settings.lyrics_mode {
-                        self.request_lyrics();
+                        let ready = self.st.media.as_ref().is_some_and(|m| {
+                            self.st.lyrics.track_key == m.track_key
+                                && matches!(self.st.lyrics.status, LyricsStatus::Found | LyricsStatus::Loading)
+                        });
+                        if !ready {
+                            self.request_lyrics();
+                        }
                     }
                 }
                 Command::TogglePin => {

@@ -89,7 +89,7 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
             // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng, đổi bài/lời), khung hình
             // tiếp theo sẽ co giãn theo. Layout nằm trong bộ nhớ đệm.
             if st.recording.active {
-                st.closed_text_w = 110.0;
+                st.closed_text_w = if st.recording.elapsed_s >= 3600 { 68.0 } else { 56.0 };
             } else {
                 let style = activities::closed_style_for(st.closed_title.showing_lyric);
                 let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0;
@@ -435,10 +435,15 @@ pub(super) fn pomodoro_on_phase_end(fullscreen: bool) -> PomodoroAction {
     }
 }
 
-/// Thời lượng hiển thị của thông báo: 20 s với lời nhắc (D52), 2,5 s với thông báo hệ thống.
+/// Thời lượng hiển thị thông báo ứng dụng Windows (đủ dài để đọc tiêu đề và nội dung).
+const APP_NOTICE_PEEK_S: f64 = 4.5;
+
+/// Thời lượng hiển thị của thông báo: 20 s với lời nhắc (D52), 4,5 s với thông báo ứng dụng, 2,5 s với thông báo hệ thống.
 pub(super) fn peek_secs(kind: &PeekKind) -> f64 {
     if is_reminder(kind) {
         PEEK_S
+    } else if matches!(kind, PeekKind::AppNotice { .. }) {
+        APP_NOTICE_PEEK_S
     } else {
         SYSTEM_PEEK_S
     }
@@ -652,9 +657,14 @@ pub(super) struct Effects {
 }
 
 pub(super) fn settings_effects(old: &Settings, new: &Settings, page: PageKind) -> Effects {
-    let next = pages::next_enabled_page(page, &new.pages);
+    let page_moves_to = if page == PageKind::Recorder {
+        None
+    } else {
+        let next = pages::next_enabled_page(page, &new.pages);
+        (next != page).then_some(next)
+    };
     Effects {
-        page_moves_to: (next != page).then_some(next),
+        page_moves_to,
         monitor_changed: old.monitor != new.monitor,
         scale_changed: old.scale != new.scale,
         pomodoro_stop: old.pages.pomodoro && !new.pages.pomodoro,
