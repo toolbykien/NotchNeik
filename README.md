@@ -41,7 +41,7 @@ Khi thu gọn, Notch hiển thị gọn gàng đồng hồ, ngày dương/âm, m
 
 ### 🎵 Nhạc, Video & Lời bài hát
 - Điều khiển nhanh Spotify, YouTube, trình duyệt và mọi trình phát hỗ trợ Windows Media.
-- Tự động tìm và đồng bộ **lời bài hát** (ưu tiên khớp từng từ kiểu karaoke), hỗ trợ bản dịch song ngữ và tự căn chỉnh đoạn mở đầu MV YouTube.
+- Tự động tìm và đồng bộ **lời bài hát** (ưu tiên khớp từng từ kiểu karaoke), hỗ trợ bản dịch song ngữ và tự căn chỉnh intro MV YouTube qua SponsorBlock.
 - Hiển thị **câu hát trực tiếp ngay trên Notch đóng**, kèm nút bật/tắt micro karaoke và thanh chỉnh **bù độ trễ ±5 giây** để khớp hoàn hảo với nhạc.
 - **Nhận diện bài hát đang phát** chỉ bằng một nút bấm qua **Shazam** (miễn phí, không cần khóa API), hỗ trợ dự phòng bằng AudD.
 
