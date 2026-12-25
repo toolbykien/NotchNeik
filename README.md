@@ -22,9 +22,8 @@
   <a href="#tổng-quan">Tổng quan</a> ·
   <a href="#tính-năng-nổi-bật">Tính năng</a> ·
   <a href="#thao-tác-nhanh--phím-tắt">Thao tác &amp; Phím tắt</a> ·
-  <a href="#cửa-sổ-cài-đặt">Cài đặt</a> ·
-  <a href="#cài-đặt--cập-nhật">Tải về &amp; Biên dịch</a> ·
-  <a href="#cấu-trúc-mã-nguồn">Kiến trúc</a> ·
+  <a href="#cài-đặt--cập-nhật">Cài đặt &amp; Cập nhật</a> ·
+  <a href="#cấu-trúc-mã-nguồn">Cấu trúc mã nguồn</a> ·
   <a href="#quyền-riêng-tư">Quyền riêng tư</a>
 </p>
 
@@ -32,66 +31,47 @@
 
 ## Tổng quan
 
-**NotchNeik** biến cạnh trên màn hình Windows thành một **thanh Notch thông minh** luôn sẵn sàng trong tầm tay. Được viết thuần bằng **Rust** trên nền tảng **Direct2D / DirectComposition**, ứng dụng giữ độ mượt cao, tự động giải phóng GPU khi rảnh và hỗ trợ song ngữ (**Tiếng Việt**, **English**).
+**NotchNeik** biến cạnh trên màn hình Windows thành một **thanh Notch thông minh** luôn sẵn sàng trong tầm tay. Được viết thuần bằng **Rust** trên nền đồ họa gốc của Windows, ứng dụng hoạt động mượt mà, ít tốn tài nguyên và hỗ trợ song ngữ (**Tiếng Việt**, **English**).
 
-- **Bố cục cân đối trên 8 trang chức năng:** kích thước mở **`460 × 156 dp`** (`560 × 156 dp` khi mở Lời bài hát) được căn chỉnh đồng bộ trên cả Nhạc, Pomodoro, Uống nước, Kệ tệp, Công việc, Thiết bị, Bộ nhớ tạm và Tổng quan (Dashboard).
-- **Hình dáng & vị trí linh hoạt:** chọn giữa **Notch cổ điển** hoặc **Viên thuốc nổi (Floating Pill)**; neo cạnh trên tại **Giữa**, **Trái**, **Phải**, hoặc giữ **`Alt` + kéo chuột trái** để đặt tự do trên màn hình.
-- **Đa dạng chất liệu hiển thị:** **Cổ điển**, **Khói**, **Kính mờ** (hỗ trợ backend **DWM HostBackdrop / Acrylic** zero-copy gốc), **Kính lỏng**, **Sáng** cùng chế độ đồng bộ giao diện **Rusty Files**.
-- **Thích ứng theo ngữ cảnh:** khi thu gọn hiển thị đồng hồ, ngày dương/âm, vòng pin, sóng nhạc, ảnh thu nhỏ video, tên bài hoặc **dòng lời bài hát trực tiếp**; khi có sự kiện hệ thống hiện HUD/thông báo gọn rồi tự ẩn; tự ẩn khi chơi game hoặc trình chiếu toàn màn hình.
+Khi thu gọn, Notch hiển thị gọn gàng đồng hồ, ngày dương/âm, mức pin, sóng nhạc, tên bài hát hoặc câu hát hiện tại. Khi rê chuột hoặc nhấp vào, thanh điều khiển mở ra với đầy đủ tiện ích hằng ngày và tự ẩn hoàn toàn khi bạn chơi game hay xem video toàn màn hình.
 
 ---
 
 ## Tính năng nổi bật
 
-### 🎵 Nhạc, Video, Lời bài hát đồng bộ & Nhận diện bài hát
-- **Tương thích rộng rãi:** hoạt động với Spotify, Media Player, YouTube/trình duyệt và mọi trình phát hỗ trợ Windows SMTC.
-- **Hiệu ứng ảnh bìa trượt mượt:** ảnh bìa (từ đĩa xoay tròn hoặc hình thu nhỏ video ở Notch đóng) trượt và biến hình liền mạch vào khung ảnh bìa khi mở trang **Nhạc / Lời bài hát**, và thu mượt ngược lại khi đóng Notch.
-- **Lời bài hát đồng bộ (ưu tiên khớp từng từ / Karaoke):**
-  - Đồng hồ đơn điệu theo nhịp (`LyricClock`) kèm bộ hẹn giờ hạt nhân (`~0%` CPU khi chờ giữa câu hát).
-  - Ưu tiên bản **Word-Synced (karaoke)** khi truy vấn **LRCLIB**, kết hợp nguồn dự phòng tùy chọn **NetEase Cloud Music** (mặc định tắt, hỗ trợ bản dịch song ngữ `tlyric` và **YRC** từng từ).
-  - Tự căn chỉnh đoạn intro/hội thoại MV YouTube qua **SponsorBlock** (`music_offtopic`, SHA-256 4-hex k-anonymity), tự co giãn tốc độ cho track `Slowed` / `Sped Up` / `Nightcore` / `Daycore`, kèm bộ nhớ đệm đĩa bền vững 5 MB LRU (TTL 14 ngày / âm 3 ngày).
-  - Nút bật/tắt lời bài hát dạng **micro karaoke** (mặc định bật); tự **chuyển màu xanh** báo hiệu đã tìm thấy lời ngay cả khi khung lời đang đóng.
-- **Lời bài hát trực tiếp trên Notch đóng:** hiển thị câu hát theo thời gian thực và tự co giãn bề rộng pill; loại trừ lẫn nhau với tùy chọn *Hiển thị tên bài hát* khi đóng.
-- **Bù độ trễ lời bài hát rõ ràng:** thanh trượt và ô nhập số trực tiếp theo giây trong phạm vi **`−5.0 s` đến `+5.0 s`** (bước `0.1 s`, kèm 3 nút **`−0.1` / `0` / `+0.1`**), tự mô tả hướng sớm/muộn và áp dụng đồng thời cho cả trang Lời bài hát lẫn Notch đóng.
-- **Nhận diện bài hát (Song Recognition):** thu 6 giây âm thanh hệ thống qua WASAPI Loopback ngay từ trang Nhạc, tạo chữ ký âm thanh thuần Rust và nhận diện qua **Shazam** làm nguồn mặc định (miễn phí, không cần khóa API), tự dự phòng sang **AudD** khi cần. Khi bấm tìm kiếm, notch tự mở rộng nhẹ cạnh dưới để hiển thị kết quả mà không chiếm khoảng trống thừa lúc bình thường.
+### 🎵 Nhạc, Video & Lời bài hát
+- Điều khiển nhanh Spotify, YouTube, trình duyệt và mọi trình phát hỗ trợ Windows Media.
+- Tự động tìm và đồng bộ **lời bài hát** (ưu tiên khớp từng từ kiểu karaoke), hỗ trợ bản dịch song ngữ và tự căn chỉnh đoạn mở đầu MV YouTube.
+- Hiển thị **câu hát trực tiếp ngay trên Notch đóng**, kèm nút bật/tắt micro karaoke và thanh chỉnh **bù độ trễ ±5 giây** để khớp hoàn hảo với nhạc.
+- **Nhận diện bài hát đang phát** chỉ bằng một nút bấm qua **Shazam** (miễn phí, không cần khóa API), hỗ trợ dự phòng bằng AudD.
 
-### 🎬 Quay video màn hình MP4, Chụp màn hình & OCR ngoại tuyến
-- **Quay video màn hình MP4 chuyên nghiệp:**
-  - Mã hóa **H.264 + AAC (48 kHz stereo, 192 kbps)** bằng **Windows Media Foundation**, **không giới hạn thời lượng** (tự chuyển định dạng `MM:SS` / `H:MM:SS`).
-  - Hỗ trợ tùy chọn chất lượng **30 / 60 FPS**, ghi **âm thanh hệ thống** (WASAPI Loopback, mặc định bật) và ghi **micro** (mặc định tắt).
-  - **Khung đỏ viền vùng quay** chỉ hiển thị trên màn hình để căn chỉnh, hoàn toàn không xuất hiện trong video nhờ `WDA_EXCLUDEFROMCAPTURE`.
-  - Hỗ trợ bật/tắt **quay con trỏ chuột** (hiển thị đúng lớp phía trên Notch), bật/tắt **ẩn/hiện Notch trong video** (mặc định hiện), chọn thư mục lưu tùy ý và tự động thêm video lên **Kệ tệp**.
-  - **Nút điều khiển quay hình tròn nhấp nháy đỏ** đặt riêng bên trái thanh dock — vẫn sử dụng bình thường các tab khác trong khi quay; menu chuột phải ở khay hệ thống tự chuyển thành ***"Dừng & lưu quay màn hình"*** khi đang quay.
-- **Chụp màn hình & Chú thích:**
-  - Phím tắt toàn cục tách riêng *chụp ẩn Notch* và *chụp kèm Notch*.
-  - Kéo chuột **bên ngoài vùng chọn hiện tại** ở bất kỳ công cụ nào để hủy vùng cũ và vẽ ngay vùng chọn mới.
-  - Kính lúp pixel luôn hiển thị, thanh công cụ di chuyển tự do, hỗ trợ **Hoàn tác / Làm lại (Undo/Redo)**, khung chữ nhật, ellipse, mũi tên, đường thẳng, vẽ tự do, đánh số bước, bong bóng thoại, chèn chữ tiếng Việt sắc nét (**BeVietnamPro**), làm mờ (pixelate), sao chép ảnh, lưu PNG và gửi thẳng lên Kệ tệp.
-- **OCR cục bộ (ONNX):** nhận dạng văn bản hoàn toàn ngoại tuyến, đa luồng (hỗ trợ Tiếng Việt, CJK, Hàn, Cyrillic, Thái...), nạp sẵn mô hình khi mở chụp; cửa sổ kết quả tự đặt ngoài vùng chọn và cho phép chỉnh sửa, bôi đen, sao chép trực tiếp.
+### 🎬 Quay màn hình MP4, Chụp màn hình & OCR
+- **Quay video màn hình MP4** không giới hạn thời lượng ở chất lượng **30 / 60 FPS**, hỗ trợ ghi âm thanh hệ thống và micro.
+- Có khung đỏ chỉ báo vùng quay (tự ẩn khỏi video), tùy chọn quay con trỏ chuột, ẩn/hiện Notch khi quay và tự đưa video lên Kệ tệp.
+- **Chụp màn hình & chú thích** với đầy đủ công cụ vẽ, chèn chữ tiếng Việt, làm mờ vùng nhạy cảm, kính lúp phóng đại, Hoàn tác/Làm lại và kéo chuột ngoài vùng chọn để chọn lại ngay lập tức.
+- **Nhận dạng văn bản (OCR)** chạy hoàn toàn ngoại tuyến trên máy, cho phép chỉnh sửa và sao chép chữ ngay sau khi chụp.
 
-### 🧩 Tổng quan (Dashboard), Lịch Âm Việt Nam & Giám sát hệ thống
-- **Trang Tổng quan dạng lưới Carousel:** 2 cột xoay vòng độc lập **6 mini-widget** (*Thời tiết*, *Hệ thống CPU/RAM/GPU/Mạng*, *Pomodoro*, *Nước*, *Lịch & Âm lịch Việt Nam*, *Thiết bị*).
-- **Lịch Âm Việt Nam linh hoạt:** tách thành **3 công tắc độc lập** (đều mặc định tắt) để tùy chỉnh riêng cho **Lịch biểu**, **Tổng quan**, và **cạnh ngày ở Notch đóng**.
-- **Thời tiết & Giám sát hệ thống:** dự báo thời tiết qua Open-Meteo (tự định vị IP hoặc chọn thành phố riêng), cập nhật **CPU / RAM / GPU VRAM / tốc độ mạng** mỗi 2 giây khi trang Tổng quan đang bật.
+### 🧩 Tổng quan (Dashboard), Lịch Âm & Hệ thống
+- Lưới 2 cột **Tổng quan** xoay vòng 6 widget: *Thời tiết*, *Hệ thống*, *Pomodoro*, *Uống nước*, *Lịch* và *Thiết bị*.
+- **Lịch Âm Việt Nam** với 3 công tắc bật/tắt riêng cho *Lịch biểu*, *Tổng quan* và *cạnh ngày ở Notch đóng*.
+- Xem nhanh **thời tiết** theo vị trí tự động hoặc thành phố tùy chọn, cùng thông số **CPU / RAM / GPU / Mạng** theo thời gian thực.
 
-### 📋 Bộ nhớ tạm, Ghi chú nhanh, Kệ tệp & LAN Drop QR
-- **Lịch sử bộ nhớ tạm (Văn bản & Hình ảnh):** lưu văn bản và ảnh (`CF_DIB` / `CF_DIBV5`) kèm thumbnail bo góc và kích thước `W×H`, nhấp để sao chép lại.
-- **Kéo-thả OLE hai chiều:** nắm kéo thẳng văn bản, ghi chú hoặc ảnh từ Notch ra ứng dụng khác — hoặc kéo ảnh từ tab Bộ nhớ tạm thả ngược vào Notch để chuyển sang **Kệ tệp**.
-- **Ghi chú nhanh & Bookmarks:** chuyển đổi nhanh giữa *Nhớ tạm* và *Ghi chú*, hỗ trợ ghim, sao chép nhanh hoặc nhấn mở thẳng URL.
-- **Kệ tệp (Shelf) & LAN Drop QR:** dải 7 thẻ rộng rãi (`58 dp/thẻ`, thumbnail `44 × 44 dp`), chọn nhiều / *Chọn tất cả*, kéo ra ngoài không xóa tệp gốc. Tích hợp **LAN Drop** chia sẻ nội bộ qua Wi-Fi bằng **mã QR** (`72 × 72 dp`), hỗ trợ cả thư mục và tải hàng loạt từ trình duyệt điện thoại.
+### 📋 Bộ nhớ tạm, Ghi chú nhanh & Kệ tệp
+- Lưu lịch sử sao chép cả **văn bản lẫn hình ảnh** (kèm ảnh xem trước nhỏ gọn), hỗ trợ kéo thả thẳng sang ứng dụng khác hoặc kéo ảnh thả vào **Kệ tệp**.
+- Tích hợp tab **Ghi chú nhanh & đường dẫn**, cho phép ghim, sao chép hoặc mở nhanh liên kết.
+- **Kệ tệp (Shelf)** giữ tạm tệp và thư mục tiện lợi (gỡ khỏi kệ không xóa tệp gốc) kèm tính năng **LAN Drop** chia sẻ qua Wi-Fi bằng mã QR với điện thoại.
 
-### ⏱️ Năng suất, Thiết bị, Thông báo Windows & 5 Linh vật
-- **Pomodoro:** vòng tiến độ trực quan, đồng hồ lớn, nút **`−` / `+`** chỉnh nhanh thời gian (±1 phút), cấu hình mẫu, đặt tên từng pha và tự chuyển pha.
-- **Uống nước:** bố cục 2 cột với biểu đồ cột theo giờ nằm trong thẻ nền nhẹ, nút **`−`** hoàn tác, mục tiêu ngày và nhắc nhở định kỳ.
-- **Công việc & Lịch biểu:** thêm việc nhanh một dòng; mở **Lịch** ở chế độ **Tháng** và **7 ngày tới** với kéo-thả đổi ngày, nhãn màu, lặp lại, ghi chú và nhắc *"Đến giờ"* kèm **Báo lại / Xong**.
-- **Thiết bị không dây:** thẻ thiết bị cân đối theo 1 hoặc 2 cột; theo dõi pin tai nghe/chuột Bluetooth, tay cầm Xbox và thiết bị HID tương thích kèm cảnh báo pin yếu.
-- **HUD & Thông báo ứng dụng Windows:** sạc, tai nghe, mạng, âm lượng, độ sáng, Caps Lock, ngôn ngữ bàn phím và phản chiếu **toast thông báo ứng dụng Windows** qua UI Automation.
-- **5 Linh vật tương tác:** **Bolitas**, **Neko**, **Pixel**, **Kitsune** và **Mochi** với hành động ngẫu nhiên, hỗ trợ vuốt ve, xem trước trực tiếp trong Cài đặt và chế độ *Luôn hiển thị linh vật*.
+### ⏱️ Năng suất, Thiết bị, Thông báo & Linh vật
+- **Pomodoro** tập trung theo chu kỳ, **nhắc uống nước** kèm biểu đồ theo giờ và **Công việc & Lịch biểu** (xem theo tháng hoặc 7 ngày tới, hỗ trợ lặp lại và kéo đổi ngày).
+- Theo dõi pin **tai nghe, chuột Bluetooth, tay cầm Xbox** và cảnh báo khi pin yếu.
+- Hiển thị gọn **HUD & thông báo hệ thống Windows** (sạc, tai nghe, mạng, âm lượng, độ sáng, Caps Lock, bộ gõ, thông báo ứng dụng).
+- **5 linh vật tương tác** (*Bolitas*, *Neko*, *Pixel*, *Kitsune*, *Mochi*) có thể vuốt ve, xem trước và tùy chọn luôn hiển thị khi rảnh.
 
-### ✨ Giao diện, Kính mờ & Vị trí linh hoạt
-- **2 hình dáng:** *Notch cổ điển* (gắn mép màn hình) và *Viên thuốc nổi (Floating Pill)*.
-- **5 kiểu chất liệu:** *Cổ điển*, *Khói*, *Kính mờ* (tùy chọn backend **DWM HostBackdrop / Acrylic** zero-copy không cần ẩn Notch khỏi ảnh chụp), *Kính lỏng*, *Sáng* — cộng thêm đồng bộ skin **Rusty Files**.
-- **Vị trí neo & kéo thả tự do:** chọn **Giữa**, **Trái**, **Phải** (hoặc nút **Đặt lại**) luôn đưa Notch về đúng vị trí mặc định và xóa độ lệch kéo tay; giữ **`Alt` + kéo chuột trái** để di chuyển tự do.
-- **Ẩn thông minh:** mặc định **tắt** tùy chọn *Ẩn khi chụp và chia sẻ màn hình* (không còn tự bật khi đổi kiểu kính hay theo skin Rusty Files), chỉ bật khi bạn chủ động chọn; tự động ẩn khi có ứng dụng toàn màn hình.
+### ✨ Giao diện & Tùy biến
+- Chọn kiểu **Notch cổ điển** gắn mép màn hình hoặc **Viên thuốc nổi (Floating Pill)**.
+- Nhiều phong cách nền: *Cổ điển*, *Khói*, *Kính mờ*, *Kính lỏng* và *Sáng*.
+- Neo ở cạnh trên (**Trái / Giữa / Phải**) hoặc giữ **`Alt` + kéo chuột trái** để đặt tự do ở bất kỳ đâu trên màn hình.
+- Hỗ trợ tìm kiếm nhanh **`Ctrl + F`** trong Cài đặt và tự động ẩn khi toàn màn hình.
 
 ---
 
@@ -99,48 +79,15 @@
 
 | Thao tác | Kết quả |
 | :--- | :--- |
-| **Rê chuột / Nhấp vào Notch đóng** | Mở bảng điều khiển (tốc độ mở tùy chỉnh trong Cài đặt). |
-| **Rê chuột cạnh dưới Notch mở** | Hiện thanh dock chọn tab nổi kèm nút Quay (khi đang quay), Cài đặt và Ghim. |
-| **Nhấp đơn vào khoảng trống** | Đóng Notch (khi không ghim). |
-| **Nhấp đúp vào khoảng trống** | Ghim Notch luôn mở; nhấp đúp lần nữa để bỏ ghim và đóng. |
-| **Nút Ghim tròn cạnh thanh tab** | Bật/tắt chế độ ghim giữ Notch luôn mở. |
-| **Nút tròn nhấp nháy đỏ (trái thanh tab)** | Mở điều khiển trình quay MP4 khi đang quay video. |
-| **Nhấp chuột phải lên Notch** | Bật/tắt chế độ tối giản *hoặc* chuyển sang **tab tiếp theo** (tùy chọn). |
-| **`Alt` + kéo chuột trái trên Notch** | Di chuyển tự do vị trí Notch trên màn hình. |
+| **Rê chuột / Nhấp vào Notch đóng** | Mở thanh điều khiển. |
+| **Rê chuột cạnh dưới Notch mở** | Hiện thanh chuyển tab, nút Cài đặt và nút Ghim. |
+| **Nhấp đơn / Nhấp đúp khoảng trống** | Đóng Notch / Ghim hoặc bỏ ghim giữ Notch luôn mở. |
+| **Nút tròn nhấp nháy đỏ (khi đang quay)** | Điều khiển dừng/lưu video MP4 trong khi vẫn dùng được các tab khác. |
+| **Nhấp chuột phải lên Notch** | Bật/tắt chế độ tối giản hoặc chuyển sang tab tiếp theo (tùy chọn). |
+| **`Alt` + kéo chuột trái trên Notch** | Di chuyển tự do vị trí Notch. |
 | **`PrintScreen`** *(mặc định)* | Chụp màn hình (ẩn Notch). |
 | **`Ctrl+Shift+S`** *(mặc định)* | Chụp màn hình (kèm Notch). |
-| **`Ctrl+F`** *(trong Cài đặt)* | Tìm kiếm nhanh song ngữ mọi mục cài đặt. |
-
----
-
-## Cửa sổ Cài đặt
-
-Giao diện **Dark Mode** gồm **4 nhóm / 12 mục** gọn gàng, hỗ trợ tìm kiếm nhanh **`Ctrl + F`**, áp dụng tức thì và **nhấp vào số cạnh thanh trượt để nhập trực tiếp**:
-
-- **Hệ thống:**
-  - **Chung:**
-    - *Khởi động & ngôn ngữ:* khởi động cùng Windows, ngôn ngữ (`Tiếng Việt` / `English` / theo hệ thống).
-    - *Tương tác:* tốc độ mở notch, hiệu ứng nổi lên khi di chuột, hành động nhấp chuột phải (*Tối giản* / *Tab tiếp theo*).
-    - *Trang trên Notch:* trang mặc định khi mở, bật/tắt và sắp xếp thứ tự 8 trang bằng nút `↑`/`↓` (luôn giữ tối thiểu 1 trang).
-    - *Bộ nhớ tạm:* tùy chọn lưu lịch sử ra đĩa kèm bảo vệ nội dung riêng tư.
-  - **Giao diện** *(đã gộp toàn bộ mục Màn hình)*:
-    - Chọn màn hình hiển thị trực quan, tỷ lệ kích thước (`80%` – `160%`), vị trí neo (**Giữa / Trái / Phải**) & đặt lại độ lệch kéo thả.
-    - Hình dáng (*Notch cổ điển* / *Viên thuốc nổi*), kiểu dáng (*Rusty Files*, *Cổ điển*, *Khói*, *Kính mờ*, *Kính lỏng*, *Sáng*) và tinh chỉnh thông số kính (gồm tùy chọn **DWM HostBackdrop / Acrylic** cho Kính mờ).
-    - Chế độ tối giản, định dạng ngày/giờ, ẩn khi chụp và chia sẻ màn hình (mặc định tắt) và ẩn khi toàn màn hình.
-- **Notch:**
-  - **Tiện ích & Lịch Âm:** 3 công tắc độc lập cho **Lịch Âm Việt Nam** (*Trên Lịch biểu*, *Trên Tổng quan*, *Cạnh ngày ở Notch đóng*), Widget Thời tiết (thành phố / tự định vị IP) và Giám sát hệ thống (CPU/RAM/GPU/Mạng).
-  - **Thông báo và HUD:** sạc, tai nghe, Internet, thông báo ứng dụng Windows và HUD âm lượng, độ sáng, Caps Lock, ngôn ngữ bàn phím.
-  - **Thiết bị:** theo dõi pin không dây, ngưỡng cảnh báo pin yếu và ẩn/hiện từng thiết bị.
-  - **Linh vật:** chọn 1 trong 5 linh vật (có xem trước trực tiếp), bật *Luôn hiển thị linh vật* và chỉnh thời gian chờ.
-- **Tiện ích:**
-  - **Nhạc & video:** lời bài hát đồng bộ (mặc định bật), SponsorBlock, nguồn dự phòng NetEase (mặc định tắt), dịch song ngữ, equalizer, ảnh thu nhỏ video khi đóng, tên bài / lời trực tiếp trên Notch đóng, độ dày viền nhạc, **bù độ trễ `−5.0 s` đến `+5.0 s`**, và cấu hình Nhận diện bài hát (Shazam mặc định / khóa API AudD dự phòng).
-  - **Pomodoro:** mẫu thời gian, thời lượng, tên pha, chu kỳ nghỉ dài, tự chuyển pha và âm báo.
-  - **Uống nước:** mục tiêu ngày, dung tích mỗi lần uống, khung giờ và tần suất nhắc nhở.
-  - **Công việc:** bật thông báo *"Đến giờ"* và chỉnh thời gian báo lại.
-  - **Quay/Chụp màn hình** *(tách 2 nhóm rõ ràng)*:
-    - *Chụp màn hình:* phím tắt toàn cục (ẩn/kèm Notch), tự thêm ảnh lưu vào Kệ tệp, ngôn ngữ OCR mặc định và quản lý gói mô hình OCR.
-    - *Quay màn hình:* quay con trỏ chuột, khung đỏ báo vùng quay, ẩn/hiện Notch trong video, ghi âm thanh hệ thống, ghi âm micro, chất lượng **30 / 60 FPS**, thư mục lưu video và tự thêm video vào Kệ tệp.
-- **Giới thiệu:** tự kiểm tra bản cập nhật mới từ GitHub (mỗi ngày 1 lần, kèm dấu chấm xanh báo trên nút Cài đặt), tiến trình tải về, mở nhanh thư mục dữ liệu, nhật ký và giấy phép.
+| **`Ctrl+F`** *(trong Cài đặt)* | Tìm kiếm nhanh tùy chọn cài đặt. |
 
 ---
 
@@ -153,11 +100,7 @@ Giao diện **Dark Mode** gồm **4 nhóm / 12 mục** gọn gàng, hỗ trợ t
 2. Giải nén và chạy `NotchNeik-<ver>.exe`.
 3. Kiểm tra và tải bản cập nhật mới trực tiếp trong **Cài đặt → Giới thiệu**.
 
-### 2. Qua Rusty Files *(nếu sử dụng)*
-1. Mở **Rusty Files → Tiện ích mở rộng (Add-ons) → NotchNeik → Cài đặt (Install)**.
-2. Nhấn **Mở (Open)** để khởi chạy.
-
-### 3. Biên dịch từ mã nguồn
+### 2. Biên dịch từ mã nguồn
 
 **Yêu cầu:**
 - Windows 10/11 (x64 hoặc ARM64).
@@ -206,9 +149,9 @@ NotchNeik/
 │       ├── platform/        # Win32: cửa sổ, affinity, kéo-thả OLE, khay hệ thống, đường dẫn
 │       ├── services/        # Media/SMTC, lyrics, recognize, recorder (MP4+WASAPI), OCR ONNX,
 │       │                    # notifications (UIA), weather, telemetry, LAN Drop, clipboard, updater
-│       └── settings_window/ # Cửa sổ Cài đặt Dark Mode (4 nhóm / 12 mục) & tìm kiếm Ctrl+F
+│       └── settings_window/ # Cửa sổ Cài đặt Dark Mode & tìm kiếm Ctrl+F
 ├── assets/brand/            # Bộ nhận diện thương hiệu (wordmark, icon, preview)
-└── tools/                   # Script đóng gói release / add-on
+└── tools/                   # Script đóng gói release
 ```
 
 ---
