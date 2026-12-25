@@ -57,6 +57,7 @@ pub struct Ctl {
     colors: Option<&'static SettingsColors>,
     pub preview: Option<notchneik_core::settings::Settings>,
     pub action: Option<super::SettingsAction>,
+    pub num_edit: Option<(WidgetId, String)>,
 }
 
 impl Ctl {
@@ -282,12 +283,26 @@ fn drag_outcome(held: Option<f32>, released: Option<f32>, keyed: Option<f32>, va
     }
 }
 
-/// Thanh trượt viên nang gọn với nền chuyển màu Aurora và nút tròn.
+/// Định dạng số gọn cho ô nhập trực tiếp bên cạnh thanh trượt.
+fn fmt_slider_val(v: f32, step: f32) -> String {
+    if step >= 1.0 {
+        format!("{:.0}", v.round())
+    } else if step >= 0.1 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}")
+    }
+}
+
+/// Thanh trượt viên nang gọn kèm ô nhập số trực tiếp bên phải.
 pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: f32, range: (f32, f32, f32)) -> SliderOut {
     let (min, max, step) = range;
     let c = ctl.c();
-    let track = Rect::new(slot.x + 8.0, slot.center().y - 2.25, slot.w - 16.0, 4.5);
-    let hit = Rect::new(slot.x, slot.center().y - 13.0, slot.w, 26.0);
+    let num_w = if slot.w >= 140.0 { 44.0 } else { 0.0 };
+    let num_gap = if num_w > 0.0 { 6.0 } else { 0.0 };
+    let track_slot_w = (slot.w - num_w - num_gap).max(60.0);
+    let track = Rect::new(slot.x + 8.0, slot.center().y - 2.25, (track_slot_w - 16.0).max(40.0), 4.5);
+    let hit = Rect::new(slot.x, slot.center().y - 13.0, track_slot_w, 26.0);
     let resp = ui.interact(id, hit, CursorKind::Hand);
     let (_, key) = ctl.focus(hit, 10.0);
     let snap = |v: f32| (((v - min) / step).round() * step + min).clamp(min, max);
@@ -337,6 +352,61 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
 
     if held.is_some() {
         ui.request_anim();
+    }
+
+    // Nhãn giá trị số có thể nhấp để nhập trực tiếp.
+    let mut typed: Option<f32> = None;
+    if num_w > 0.0 {
+        let num_r = Rect::new(slot.right() - num_w, slot.center().y - 11.0, num_w, 22.0);
+        let field_id = wid_n("set.slider.num", id);
+        let editing_here = ctl.num_edit.as_ref().is_some_and(|(eid, _)| *eid == id);
+        if editing_here {
+            let look = crate::ui::FieldLook {
+                bg: c.hover,
+                hover: c.hover,
+                focus: c.card,
+                border: c.selected,
+                text: c.text,
+                faint: c.text2,
+                selection: c.selected.with_alpha(0.3),
+                caret: c.text,
+            };
+            if let Some((_, mut buf)) = ctl.num_edit.take() {
+                let fr = ui.text_field_with(field_id, num_r, &mut buf, "", 10, &look);
+                let still_focused = ui.input.focused == Some(field_id);
+                if fr.submitted || !still_focused {
+                    if let Ok(parsed) = buf.trim().replace(',', ".").parse::<f32>() {
+                        if parsed.is_finite() {
+                            typed = Some(parsed.clamp(min, max));
+                        }
+                    }
+                } else {
+                    ctl.num_edit = Some((id, buf));
+                }
+            }
+        } else {
+            let nresp = ui.interact(wid_n("set.slider.lbl", id), num_r, CursorKind::Text);
+            ui.c.fill_rrect(num_r, 5.0, if nresp.hovered { c.hover } else { c.segment.with_alpha(0.4) });
+            ui.c.stroke_rrect(num_r.inset(0.5, 0.5), 4.5, c.border, 1.0);
+            let txt = fmt_slider_val(shown, step);
+            ui.c.text(
+                &txt,
+                num_r,
+                &TextStyle::new(10.5).weight(Weight::Semibold).color(c.text).tabular().center(),
+            );
+            if nresp.clicked {
+                ctl.num_edit = Some((id, txt));
+                ui.input.focused = Some(field_id);
+                ui.request_repaint();
+            }
+        }
+    }
+
+    if let Some(v) = typed {
+        return SliderOut {
+            held: None,
+            done: (v - value).abs().gt(&f32::EPSILON).then_some(v),
+        };
     }
     drag_outcome(held, released, keyed, value)
 }

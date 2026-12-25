@@ -227,7 +227,17 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Date, cmds: &mut Vec<Command>) {
     let at = |r: Rect| r.offset(body.x, body.y);
     let p = &mut st.ui.planner;
-    let heading_text = fmt_heading(p.selected);
+    let heading_text = if st.settings.show_lunar {
+        let l = notchneik_core::lunar::solar_to_lunar(p.selected);
+        format!(
+            "{} · {} {}",
+            fmt_heading(p.selected),
+            notchneik_core::lunar::format_short(l),
+            notchneik_core::t!("Lunar", "ÂL")
+        )
+    } else {
+        fmt_heading(p.selected)
+    };
     let heading = TextStyle::new(TITLE_SIZE).weight(Weight::Bold);
     ui.c.text(&heading_text, at(l.day_title), &heading);
     let entries = st.store.todo.day_view(p.selected, today);
@@ -1104,12 +1114,33 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
         } else {
             Weight::Regular
         };
-        let number = Rect::new(r.x, r.y, r.w, r.h - DOT_FROM_BOTTOM);
-        ui.c.text(
-            &day.day.to_string(),
-            number,
-            &TextStyle::new(DAY_SIZE).weight(weight).color(color).center(),
-        );
+        let show_lunar = st.settings.show_lunar;
+        if show_lunar {
+            let lunar = notchneik_core::lunar::solar_to_lunar(day);
+            let l_label = notchneik_core::lunar::format_cell(lunar);
+            let l_color = if is_selected {
+                palette::TEXT.with_alpha(0.85)
+            } else if lunar.day == 1 || lunar.day == 15 {
+                palette::AURORA_CYAN.with_alpha(0.90)
+            } else {
+                palette::TEXT_DIM.with_alpha(0.65)
+            };
+            let number = Rect::new(r.x, r.y + 3.0, r.w, (r.h * 0.44).max(14.0));
+            ui.c.text(
+                &day.day.to_string(),
+                number,
+                &TextStyle::new(DAY_SIZE).weight(weight).color(color).center(),
+            );
+            let lunar_r = Rect::new(r.x, r.y + (r.h * 0.44).max(14.0), r.w, 11.0);
+            ui.c.text(&l_label, lunar_r, &TextStyle::new(8.5).color(l_color).center());
+        } else {
+            let number = Rect::new(r.x, r.y, r.w, r.h - DOT_FROM_BOTTOM);
+            ui.c.text(
+                &day.day.to_string(),
+                number,
+                &TextStyle::new(DAY_SIZE).weight(weight).color(color).center(),
+            );
+        }
         // Chấm của công việc đang mở; nếu không thì chấm mờ của một lần lặp
         // trong tương lai (D69); nếu không thì chấm tối của ngày có việc đã hoàn thành.
         let dot = match (mark.dot, mark.ghost) {

@@ -7,7 +7,7 @@
 use crate::commands::{Command, MediaCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
-use crate::state::AppState;
+use crate::state::{AppState, RecognizeState};
 use crate::ui::{wid, PillStyle, Ui};
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
@@ -18,6 +18,8 @@ use notchneik_core::timeline::Timeline;
 
 // Văn bản giao diện (D111).
 const NOTHING_PLAYING: Text = Text::new("Nothing playing", "Không có nhạc đang phát");
+const LISTENING: Text = Text::new("Listening…", "Đang nghe…");
+const NO_MATCH: Text = Text::new("No match found", "Không tìm thấy bài hát");
 
 /// Các nút tua nhanh/lùi trong video, dùng chung cho mọi ngôn ngữ.
 const BACK: &str = "−10";
@@ -230,6 +232,21 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         draw_volume(ui, st, &l, &mut cmds, dt);
     }
 
+    // --- nhận diện bài hát (góc trên bên phải) + thanh kết quả cạnh dưới
+    if l.recognize_btn.w > 0.0 {
+        let is_listening = matches!(st.recognize, RecognizeState::Listening { .. });
+        let col = if is_listening { palette::AURORA_CYAN } else { palette::TEXT_DIM };
+        if ui
+            .icon_button(wid("music.recognize"), l.recognize_btn, Icon::Search, col, 12.5)
+            .clicked
+        {
+            cmds.push(Command::RecognizeSong);
+        }
+    }
+    if !matches!(st.recognize, RecognizeState::Idle) {
+        draw_recognize_strip(ui, &st.recognize, st.now, l.recognize_bar, &mut cmds);
+    }
+
     st.cmds.extend(cmds);
 }
 
@@ -278,15 +295,153 @@ fn draw_volume(ui: &mut Ui, st: &mut AppState, l: &Layout, cmds: &mut Vec<Comman
     }
 }
 
-/// Khi không có trình phát: biểu tượng và "Nothing playing", căn giữa trong
-/// khoảng trống giữa phần đầu trang và hàng chấm.
+fn draw_recognize_strip(ui: &mut Ui, rec: &RecognizeState, now: f64, r: Rect, cmds: &mut Vec<Command>) {
+    ui.c.fill_rrect(r, 11.0, palette::SURFACE);
+    ui.c.stroke_rrect(r.inset(0.5, 0.5), 10.5, Color::white(0.14), 1.0);
+    match rec {
+        RecognizeState::Idle => {}
+        RecognizeState::Listening { started_at } => {
+            let secs = (now - *started_at).clamp(0.0, 99.0).floor() as u32;
+            let pulse = 0.5 + 0.5 * ((now * 5.0).sin() * 0.5 + 0.5) as f32;
+            ui.c.fill_circle(Point::new(r.x + 11.0, r.center().y), 3.2, palette::AURORA_CYAN.with_alpha(pulse));
+            let label = format!("{LISTENING} ({secs}s)");
+            ui.c.text(
+                &label,
+                Rect::new(r.x + 20.0, r.y, (r.w - 40.0).max(20.0), r.h),
+                &TextStyle::new(10.5).weight(Weight::Semibold).color(palette::AURORA_CYAN),
+            );
+            ui.request_live_fps(10.0);
+        }
+        RecognizeState::Found(track) => {
+            let summary = if track.artist.is_empty() {
+                track.title.clone()
+            } else {
+                format!("{} — {}", track.title, track.artist)
+            };
+            let actions_w = if track.song_link.is_empty() { 40.0 } else { 58.0 };
+            ui.c.text(
+                &summary,
+                Rect::new(r.x + 8.0, r.y, (r.w - 12.0 - actions_w).max(20.0), r.h),
+                &TextStyle::new(10.5).weight(Weight::Semibold).color(palette::TEXT),
+            );
+            let mut ax = r.right() - 20.0;
+            let ay = r.center().y - 9.0;
+            if ui
+                .icon_button(
+                    wid("music.rec.close"),
+                    Rect::new(ax, ay, 18.0, 18.0),
+                    Icon::Close,
+                    palette::TEXT_DIM,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::DismissRecognizedSong);
+            }
+            ax -= 18.0;
+            if ui
+                .icon_button(
+                    wid("music.rec.copy"),
+                    Rect::new(ax, ay, 18.0, 18.0),
+                    Icon::Copy,
+                    palette::TEXT,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::CopyText(summary));
+            }
+            if !track.song_link.is_empty() {
+                ax -= 18.0;
+                if ui
+                    .icon_button(
+                        wid("music.rec.open"),
+                        Rect::new(ax, ay, 18.0, 18.0),
+                        Icon::Open,
+                        palette::AURORA_SKY,
+                        10.5,
+                    )
+                    .clicked
+                {
+                    cmds.push(Command::OpenUrl(track.song_link.clone()));
+                }
+            }
+        }
+        RecognizeState::NotFound => {
+            ui.c.text(
+                &NO_MATCH,
+                Rect::new(r.x + 8.0, r.y, (r.w - 50.0).max(20.0), r.h),
+                &TextStyle::new(10.5).color(palette::TEXT_DIM),
+            );
+            let ay = r.center().y - 9.0;
+            if ui
+                .icon_button(
+                    wid("music.rec.retry"),
+                    Rect::new(r.right() - 38.0, ay, 18.0, 18.0),
+                    Icon::Reset,
+                    palette::TEXT,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::RecognizeSong);
+            }
+            if ui
+                .icon_button(
+                    wid("music.rec.close"),
+                    Rect::new(r.right() - 20.0, ay, 18.0, 18.0),
+                    Icon::Close,
+                    palette::TEXT_DIM,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::DismissRecognizedSong);
+            }
+        }
+        RecognizeState::Error(msg) => {
+            ui.c.text(
+                msg,
+                Rect::new(r.x + 8.0, r.y, (r.w - 50.0).max(20.0), r.h),
+                &TextStyle::new(10.0).color(palette::RED),
+            );
+            let ay = r.center().y - 9.0;
+            if ui
+                .icon_button(
+                    wid("music.rec.retry"),
+                    Rect::new(r.right() - 38.0, ay, 18.0, 18.0),
+                    Icon::Reset,
+                    palette::TEXT,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::RecognizeSong);
+            }
+            if ui
+                .icon_button(
+                    wid("music.rec.close"),
+                    Rect::new(r.right() - 20.0, ay, 18.0, 18.0),
+                    Icon::Close,
+                    palette::TEXT_DIM,
+                    10.5,
+                )
+                .clicked
+            {
+                cmds.push(Command::DismissRecognizedSong);
+            }
+        }
+    }
+}
+
+/// Khi không có trình phát: biểu tượng và "Nothing playing".
 fn draw_nothing(ui: &mut Ui, body: Rect, lyrics_mode: bool) {
     let w = if lyrics_mode {
         notchneik_core::music_layout::LYRICS_SPLIT_X
     } else {
         body.w
     };
-    let area = Rect::new(body.x, body.y + 36.0, w, 90.0);
+    let area = Rect::new(body.x, body.y + 36.0, w, 96.0);
     let c = area.center();
     ui.c.icon(
         Icon::Music,

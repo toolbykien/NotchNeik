@@ -55,7 +55,7 @@ const CLOSE_ICON: f32 = 8.0;
 const EMPTY_ICON: f32 = 18.0;
 
 /// Vùng thả, tính tương đối theo phần thân (D83).
-const DROP_ZONE: Rect = Rect::new(30.0, 34.0, 360.0, 90.0);
+const DROP_ZONE: Rect = Rect::new(30.0, 36.0, 400.0, 104.0);
 const DROP_RADIUS: f32 = 14.0;
 const DROP_SIZE: f32 = 12.0;
 

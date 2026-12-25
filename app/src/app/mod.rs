@@ -109,6 +109,11 @@ const AUTO_CHECK_RETRY_S: i64 = 3600;
 /// Chờ ngắn để DWM xóa khung hình Notch trước khi chụp toàn màn hình.
 const TIMER_CAPTURE_DELAY: usize = 25;
 const CAPTURE_DELAY_MS: u32 = 120;
+/// Lập lịch đánh thức đúng mốc dòng lời bài hát tiếp theo trên Notch đóng (0% CPU giữa các câu).
+const TIMER_LYRICS: usize = 26;
+/// Kiểm tra định kỳ trường hợp mất `WM_MOUSELEAVE` sau `ReleaseCapture` / đổi mặt nạ hit.
+const TIMER_LEAVE_CHECK: usize = 27;
+const LEAVE_CHECK_MS: u32 = 200;
 const SERVICES_DELAY_MS: u32 = 300;
 /// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -470,6 +475,10 @@ pub struct App {
     hits: Vec<Hit>,
     /// Con trỏ đang nằm trên phần bắt chuột của cửa sổ.
     hovering: bool,
+    /// `TIMER_LEAVE_CHECK` đang bật (chỉ khi `expanded && hovering`).
+    leave_check_armed: bool,
+    /// Lần gần nhất kiểm tra vị trí con trỏ trong vòng lặp khung hình (chống bỏ đói `WM_TIMER`).
+    last_leave_check: f64,
     hover: HoverFsm,
     expanded: bool,
     /// Bảng kế hoạch đang mở (`Mode::Planner`).
@@ -554,10 +563,6 @@ pub struct App {
     drag_out_at: f64,
     /// Surrogate cao đang chờ từ WM_CHAR.
     high_surrogate: Option<u16>,
-    /// Số nấc cuộn chuột tích lũy để đổi trang.
-    wheel_acc: f32,
-    wheel_t: f64,
-    page_switch_t: f64,
     /// Nội dung của chế độ trước, đang mờ dần trong lúc viền đổi hình:
     /// (chế độ, thời điểm bắt đầu, hình học của nó, độ mờ xuất phát).
     outgoing: Option<(Mode, f64, Geom, f32)>,
@@ -630,10 +635,16 @@ pub struct App {
     capture_helper: Option<services::capture_helper::CaptureHelperHost>,
     /// Lần nhấn chuột trái hiện tại bắt đầu ở khoảng trống khi notch đang mở.
     empty_press: bool,
-    /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch.
-    empty_click_pending: bool,
+    /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch (`clock::mono`).
+    empty_click_due: Option<f64>,
     /// Trạng thái hoạt ảnh ảnh bìa bay giữa notch đóng và trang Nhạc.
     art_morph: Option<ArtMorph>,
+    /// Kéo thả tự do cửa sổ Notch khi giữ phím Alt (`(start_cursor_px, orig_offset_x, orig_offset_y)`).
+    drag_island: Option<(POINT, i32, i32)>,
+    /// Trạng thái gần nhất của Kính mờ DWM gốc `(enabled, tint_alpha)` để không gọi lặp.
+    native_frost_state: Option<(bool, u8)>,
+    /// Phiên quay GIF màn hình đang chạy.
+    recorder: Option<services::recorder::RecorderHandle>,
 }
 
 impl App {
@@ -680,6 +691,8 @@ impl App {
             input: Input::default(),
             hits: Vec::new(),
             hovering: false,
+            leave_check_armed: false,
+            last_leave_check: 0.0,
             hover: HoverFsm::new(),
             expanded: false,
             planner_open: false,
@@ -725,9 +738,6 @@ impl App {
             moved_watch: Vec::new(),
             drag_out_at: 0.0,
             high_surrogate: None,
-            wheel_acc: 0.0,
-            wheel_t: 0.0,
-            page_switch_t: 0.0,
             outgoing: None,
             left_at: f64::NEG_INFINITY,
             tray: None,
@@ -767,8 +777,11 @@ impl App {
             landrop: None,
             capture_helper: None,
             empty_press: false,
-            empty_click_pending: false,
+            empty_click_due: None,
             art_morph: None,
+            drag_island: None,
+            native_frost_state: None,
+            recorder: None,
         })
     }
 
@@ -883,6 +896,7 @@ impl App {
             }
             tray::MenuCmd::Minimal(on) => self.set_minimal(on, "tray"),
             tray::MenuCmd::Capture => self.begin_capture(true),
+            tray::MenuCmd::RecordGif => self.start_record_fullscreen(),
             tray::MenuCmd::Settings => self.open_settings(),
             tray::MenuCmd::Exit => self.st.cmd(Command::Quit),
         }
@@ -1007,19 +1021,31 @@ impl App {
         let mon_w = self.monitor.rect.right - self.monitor.rect.left;
         let avail_h = (self.monitor.work.bottom - self.monitor.top()) as f32 / s;
         self.st.planner_size = planner_size(mon_w as f32 / s, avail_h);
+        let max_page_h = pages::PAGE_H + pages::RECOGNIZE_EXTRA_H;
         let (bw, bh) = if self.big_surface {
             let (pw, ph) = self.st.planner_size;
-            (pages::LYRICS_W.max(pw), pages::PAGE_H.max(ph))
+            (pages::LYRICS_W.max(pw), max_page_h.max(ph))
         } else {
-            (pages::LYRICS_W, pages::PAGE_H)
+            (pages::LYRICS_W, max_page_h)
         };
         let (w, h) = surface_size(&self.island, bw, bh, s, mon_w);
-        let surface = Surface {
-            x: self.monitor.rect.left + (mon_w - w) / 2,
-            y: self.monitor.top(),
-            w,
-            h,
-        };
+        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
+            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
+        let ox_px = (self.st.settings.offset_x as f32 * s).round() as i32;
+        let oy_px = (self.st.settings.offset_y as f32 * s).round() as i32;
+        let (sx, sy) = notchneik_core::settings::compute_surface_origin(
+            (
+                self.monitor.rect.left,
+                self.monitor.top(),
+                self.monitor.rect.right,
+                self.monitor.work.bottom,
+            ),
+            (w, h),
+            self.st.settings.anchor,
+            (ox_px, oy_px),
+            floating,
+        );
+        let surface = Surface { x: sx, y: sy, w, h };
         if surface != self.surface {
             self.surface = surface;
             self.cx = w as f32 / 2.0 / s;

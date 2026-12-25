@@ -33,11 +33,11 @@ const THUMB_W: f32 = 28.0;
 const THUMB_H: f32 = 18.0;
 
 /// Hàng trên cùng và danh sách, tương đối theo phần thân (giống Kệ tệp).
-const TOP_ROW: Rect = Rect::new(40.0, 35.0, 340.0, 20.0);
-const LIST: Rect = Rect::new(40.0, 58.0, 340.0, 66.0);
-const NOTE_INPUT_ROW: Rect = Rect::new(40.0, 58.0, 340.0, 21.0);
-const NOTE_LIST: Rect = Rect::new(40.0, 82.0, 340.0, 44.0);
-const ROW_H: f32 = 22.0;
+const TOP_ROW: Rect = Rect::new(40.0, 38.0, 380.0, 20.0);
+const LIST: Rect = Rect::new(40.0, 62.0, 380.0, 74.0);
+const NOTE_INPUT_ROW: Rect = Rect::new(40.0, 62.0, 380.0, 22.0);
+const NOTE_LIST: Rect = Rect::new(40.0, 88.0, 380.0, 48.0);
+const ROW_H: f32 = 24.0;
 /// Số hàng vừa trong danh sách lịch sử và ghi chú.
 const VISIBLE: usize = 3;
 const NOTES_VISIBLE: usize = 2;

@@ -133,6 +133,43 @@ impl Style {
     }
 }
 
+/// Vị trí neo của Notch trên màn hình.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NotchAnchor {
+    #[default]
+    TopCenter,
+    TopLeft,
+    TopRight,
+    BottomCenter,
+}
+
+/// Tính tọa độ pixel góc trên-trái của cửa sổ surface theo màn hình, vị trí
+/// neo và độ lệch kéo thả tự do. Luôn kẹp nằm gọn trong màn hình.
+pub fn compute_surface_origin(
+    mon: (i32, i32, i32, i32),
+    surf: (i32, i32),
+    anchor: NotchAnchor,
+    offset_px: (i32, i32),
+    floating: bool,
+) -> (i32, i32) {
+    let (ml, mt, mr, mb) = mon;
+    let (sw, sh) = surf;
+    let mw = (mr - ml).max(sw);
+    let _mh = (mb - mt).max(sh);
+    let raw_x = match anchor {
+        NotchAnchor::TopCenter | NotchAnchor::BottomCenter => ml + (mw - sw) / 2 + offset_px.0,
+        NotchAnchor::TopLeft => ml + 12 + offset_px.0,
+        NotchAnchor::TopRight => mr - sw - 12 + offset_px.0,
+    };
+    let raw_y = match anchor {
+        NotchAnchor::BottomCenter => mb - sh - 8 - offset_px.1,
+        NotchAnchor::TopCenter | NotchAnchor::TopLeft | NotchAnchor::TopRight => mt + if floating { offset_px.1 } else { 0 },
+    };
+    let max_x = (mr - sw).max(ml);
+    let max_y = (mb - sh).max(mt);
+    (raw_x.clamp(ml, max_x), raw_y.clamp(mt, max_y))
+}
+
 /// Hình dáng của notch: dính cạnh trên có tai lõm (`Classic`) hoặc viên thuốc
 /// nổi tách khỏi cạnh trên màn hình (`Floating`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,7 +181,7 @@ pub enum NotchShape {
 
 /// Khóa của các trang, theo thứ tự mặc định (trùng với `PageKind::ALL` trong
 /// ứng dụng; có test kiểm tra điều này).
-pub const PAGE_KEYS: [&str; 7] = ["music", "pomodoro", "water", "shelf", "todo", "devices", "clipboard"];
+pub const PAGE_KEYS: [&str; 8] = ["music", "pomodoro", "water", "shelf", "todo", "devices", "clipboard", "dashboard"];
 
 /// Trang mặc định mỗi khi mở notch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,10 +197,11 @@ pub enum DefaultPage {
     Todo,
     Devices,
     Clipboard,
+    Dashboard,
 }
 
 impl DefaultPage {
-    pub const ALL: [DefaultPage; 8] = [
+    pub const ALL: [DefaultPage; 9] = [
         DefaultPage::Remember,
         DefaultPage::Music,
         DefaultPage::Pomodoro,
@@ -172,6 +210,7 @@ impl DefaultPage {
         DefaultPage::Todo,
         DefaultPage::Devices,
         DefaultPage::Clipboard,
+        DefaultPage::Dashboard,
     ];
 
     /// Khóa tương ứng trong [`PAGE_KEYS`], hoặc `None` nếu là `Remember`.
@@ -185,6 +224,7 @@ impl DefaultPage {
             DefaultPage::Todo => Some("todo"),
             DefaultPage::Devices => Some("devices"),
             DefaultPage::Clipboard => Some("clipboard"),
+            DefaultPage::Dashboard => Some("dashboard"),
         }
     }
 
@@ -197,6 +237,7 @@ impl DefaultPage {
             "todo" => Some(DefaultPage::Todo),
             "devices" => Some(DefaultPage::Devices),
             "clipboard" => Some(DefaultPage::Clipboard),
+            "dashboard" => Some(DefaultPage::Dashboard),
             _ => None,
         }
     }
@@ -315,6 +356,9 @@ pub struct PageToggles {
     /// Lịch sử bảng nhớ tạm (D142): mặc định bật.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub clipboard: bool,
+    /// Trang tổng quan lưới 2 cột Carousel (Widgets).
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub dashboard: bool,
     /// Thứ tự các trang (D128).
     pub order: PageOrder,
 }
@@ -329,6 +373,7 @@ impl Default for PageToggles {
             todo: true,
             devices: false,
             clipboard: true,
+            dashboard: true,
             order: PageOrder::default(),
         }
     }
@@ -346,6 +391,7 @@ impl PageToggles {
             DefaultPage::Todo => self.todo,
             DefaultPage::Devices => self.devices,
             DefaultPage::Clipboard => self.clipboard,
+            DefaultPage::Dashboard => self.dashboard,
         }
     }
 }
@@ -393,6 +439,8 @@ pub struct NoticeToggles {
     pub headphones: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub network: bool,
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub app_notifications: bool,
 }
 
 impl Default for NoticeToggles {
@@ -401,6 +449,7 @@ impl Default for NoticeToggles {
             charger: true,
             headphones: true,
             network: true,
+            app_notifications: true,
         }
     }
 }
@@ -614,7 +663,7 @@ pub struct Settings {
     pub pomodoro: PomodoroSettings,
     #[serde(deserialize_with = "lenient")]
     pub water: WaterSettings,
-    #[serde(deserialize_with = "or_bool::<_, false>")]
+    #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lyrics_mode: bool,
     #[serde(deserialize_with = "lenient")]
     pub language: Language,
@@ -648,9 +697,18 @@ pub struct Settings {
     /// Luôn hiển thị linh vật trên notch đóng thay cho đồng hồ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub mascot_always: bool,
-    /// Tải lời bài hát từ LRCLIB (kết nối mạng duy nhất của ứng dụng).
+    /// Tải lời bài hát từ LRCLIB.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub lyrics_online: bool,
+    /// Tự căn chỉnh đoạn mở đầu / hội thoại MV YouTube qua SponsorBlock.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub lyrics_sponsorblock: bool,
+    /// Dùng NetEase Cloud Music làm nguồn dự phòng (hỗ trợ CJK, tlyric & YRC).
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub lyrics_netease: bool,
+    /// Hiển thị bản dịch song ngữ ngay dưới dòng lời chính nếu có.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub lyrics_translation: bool,
     /// Bộ cân bằng âm thanh (equalizer) trên notch đóng.
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub equalizer: bool,
@@ -685,6 +743,18 @@ pub struct Settings {
     /// Hình dáng của notch: dính cạnh trên (`Classic`) hoặc viên thuốc nổi (`Floating`).
     #[serde(deserialize_with = "lenient")]
     pub shape: NotchShape,
+    /// Vị trí neo của Notch trên màn hình.
+    #[serde(deserialize_with = "lenient")]
+    pub anchor: NotchAnchor,
+    /// Độ lệch ngang khi kéo thả tự do (dp, -2000..=2000).
+    #[serde(deserialize_with = "or_i32::<_, 0>")]
+    pub offset_x: i32,
+    /// Độ lệch dọc khi kéo thả tự do (dp, 0..=1200).
+    #[serde(deserialize_with = "or_i32::<_, 0>")]
+    pub offset_y: i32,
+    /// Dùng backend DWM Acrylic/HostBackdrop gốc cho Kính mờ (không cần DXGI copy).
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub frost_native_backdrop: bool,
     /// Cài đặt của từng loại kính (v5, D133): mỗi loại lưu riêng.
     #[serde(deserialize_with = "or_glass::<_, false>")]
     pub frost_glass: GlassPrefs,
@@ -697,6 +767,24 @@ pub struct Settings {
     /// giữ trong bộ nhớ.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub keep_clipboard: bool,
+    /// Hiển thị Lịch Âm Việt Nam trên Lịch biểu, Dashboard và cạnh ngày giờ Notch đóng.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub show_lunar: bool,
+    /// Bật widget Thời tiết (Open-Meteo + tự định vị IP hoặc thành phố chọn sẵn).
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub weather_enabled: bool,
+    /// Tên thành phố thời tiết tùy chọn (rỗng = tự định vị theo IP).
+    #[serde(deserialize_with = "or_string")]
+    pub weather_city: String,
+    /// Bật giám sát hệ thống CPU / RAM / GPU VRAM / Mạng cho Dashboard.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub telemetry_enabled: bool,
+    /// Bật tích hợp trạng thái & điều khiển giọng nói Discord (WASAPI).
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub discord_enabled: bool,
+    /// Khóa API AudD tùy chọn làm nguồn dự phòng cho nhận diện bài hát (Shazam là mặc định, không cần khóa).
+    #[serde(deserialize_with = "or_string")]
+    pub audd_api_key: String,
     /// Cài đặt chụp màn hình, phím tắt toàn cục và OCR cục bộ.
     #[serde(deserialize_with = "lenient")]
     pub capture: CaptureSettings,
@@ -716,7 +804,7 @@ impl Default for Settings {
             monitor: MonitorChoice::Primary,
             pomodoro: PomodoroSettings::default(),
             water: WaterSettings::default(),
-            lyrics_mode: false,
+            lyrics_mode: true,
             language: Language::En,
             language_chosen: false,
             autostart_asked: false,
@@ -731,6 +819,9 @@ impl Default for Settings {
             mascot_kind: MascotKind::Bolitas,
             mascot_always: false,
             lyrics_online: true,
+            lyrics_sponsorblock: true,
+            lyrics_netease: false,
+            lyrics_translation: true,
             equalizer: true,
             video_thumb: true,
             music_border_width: MUSIC_BORDER_DEFAULT,
@@ -743,10 +834,20 @@ impl Default for Settings {
             todo: TodoSettings::default(),
             style: Style::Classic,
             shape: NotchShape::Classic,
+            anchor: NotchAnchor::TopCenter,
+            offset_x: 0,
+            offset_y: 0,
+            frost_native_backdrop: false,
             frost_glass: GlassPrefs::defaults(Style::Frost),
             liquid_glass: GlassPrefs::defaults(Style::Liquid),
             devices: DeviceSettings::default(),
             keep_clipboard: false,
+            show_lunar: true,
+            weather_enabled: true,
+            weather_city: String::new(),
+            telemetry_enabled: true,
+            discord_enabled: true,
+            audd_api_key: String::new(),
             capture: CaptureSettings::default(),
         }
     }
@@ -757,8 +858,8 @@ pub const SCALE_MAX: f32 = 1.6;
 pub const MUSIC_BORDER_MIN: f32 = 0.0;
 pub const MUSIC_BORDER_MAX: f32 = 5.0;
 pub const MUSIC_BORDER_DEFAULT: f32 = 1.5;
-pub const LYRICS_SYNC_MIN: i32 = -20;
-pub const LYRICS_SYNC_MAX: i32 = 20;
+pub const LYRICS_SYNC_MIN: i32 = -600;
+pub const LYRICS_SYNC_MAX: i32 = 600;
 pub const LYRICS_SYNC_STEP_S: f64 = 0.1;
 /// Các mốc thời gian chờ trước khi hiện linh vật (spec cài đặt, 5.3).
 pub const MASCOT_AFTER_OPTIONS: [u32; 4] = [30, 60, 90, 180];
@@ -786,6 +887,14 @@ pub struct ServiceNeeds {
     pub devices: bool,
     /// Trình lắng nghe bảng nhớ tạm (`AddClipboardFormatListener`, D142).
     pub clipboard: bool,
+    /// Dịch vụ Thời tiết (chỉ chạy khi bật cả Thời tiết và trang Dashboard).
+    pub weather: bool,
+    /// Dịch vụ giám sát hệ thống CPU/RAM/GPU/Mạng (chỉ chạy khi bật cả công tắc và Dashboard).
+    pub telemetry: bool,
+    /// Theo dõi toast thông báo ứng dụng Windows qua UI Automation.
+    pub app_notifications: bool,
+    /// Theo dõi trạng thái & điều khiển giọng nói Discord qua WASAPI.
+    pub discord: bool,
 }
 
 pub fn needs(s: &Settings) -> ServiceNeeds {
@@ -799,6 +908,10 @@ pub fn needs(s: &Settings) -> ServiceNeeds {
         keys: s.huds.caps_lock || s.huds.language,
         devices: s.devices.enabled,
         clipboard: s.pages.clipboard,
+        weather: s.weather_enabled && s.pages.dashboard,
+        telemetry: s.telemetry_enabled && s.pages.dashboard,
+        app_notifications: s.notices.app_notifications,
+        discord: s.discord_enabled,
     }
 }
 
@@ -890,6 +1003,8 @@ impl Settings {
             MUSIC_BORDER_DEFAULT
         };
         self.lyrics_sync_offset = self.lyrics_sync_offset.clamp(LYRICS_SYNC_MIN, LYRICS_SYNC_MAX);
+        self.offset_x = self.offset_x.clamp(-2000, 2000);
+        self.offset_y = self.offset_y.clamp(0, 1200);
         let p = &mut self.pomodoro;
         p.focus_min = p.focus_min.clamp(1, 120);
         p.short_min = p.short_min.clamp(1, 60);
@@ -933,9 +1048,11 @@ impl Settings {
             self.closed_song_title = false;
         }
         let pg = &self.pages;
-        if !(pg.music || pg.pomodoro || pg.water || pg.shelf || pg.todo || pg.devices || pg.clipboard) {
+        if !(pg.music || pg.pomodoro || pg.water || pg.shelf || pg.todo || pg.devices || pg.clipboard || pg.dashboard) {
             self.pages.music = true;
         }
+        self.weather_city = self.weather_city.chars().filter(|c| !c.is_control()).take(64).collect();
+        self.audd_api_key = self.audd_api_key.trim().chars().filter(|c| !c.is_control()).take(128).collect();
         if !self.pages.is_on(self.default_page) {
             self.default_page = DefaultPage::Remember;
         }
@@ -1078,18 +1195,21 @@ mod tests {
         assert_eq!(s.scale, 1.0);
         assert_eq!(s.monitor, MonitorChoice::Primary);
         assert_eq!(s.language, Language::En);
-        assert!(!s.lyrics_mode);
+        assert!(s.lyrics_mode);
     }
 
     #[test]
     fn the_page_order_survives_unknown_repeated_and_missing_keys() {
         let o = PageOrder::from_keys(&["todo", "nope", "music", "todo"]);
-        assert_eq!(o.keys(), ["todo", "music", "pomodoro", "water", "shelf", "devices", "clipboard"]);
+        assert_eq!(
+            o.keys(),
+            ["todo", "music", "pomodoro", "water", "shelf", "devices", "clipboard", "dashboard"]
+        );
         let mut s = Settings::default();
         s.pages.order = o;
         let json = serde_json::to_string(&s).unwrap();
         assert!(
-            json.contains(r#""order":["todo","music","pomodoro","water","shelf","devices","clipboard"]"#),
+            json.contains(r#""order":["todo","music","pomodoro","water","shelf","devices","clipboard","dashboard"]"#),
             "{json}"
         );
         let back: Settings = serde_json::from_str(&json).unwrap();
@@ -1108,9 +1228,12 @@ mod tests {
         o.shift(1, -1);
         assert_eq!(o.keys()[..2], ["pomodoro", "music"]);
         o.shift(0, -1);
-        o.shift(6, 1);
+        o.shift(7, 1);
         o.shift(9, 1);
-        assert_eq!(o.keys(), ["pomodoro", "music", "water", "shelf", "todo", "devices", "clipboard"]);
+        assert_eq!(
+            o.keys(),
+            ["pomodoro", "music", "water", "shelf", "todo", "devices", "clipboard", "dashboard"]
+        );
     }
 
     #[test]
@@ -1281,6 +1404,7 @@ b	c"
             todo: false,
             devices: false,
             clipboard: false,
+            dashboard: false,
             order: PageOrder::default(),
         };
         assert!(s.sanitized().pages.music);
@@ -1298,6 +1422,10 @@ b	c"
             keys: true,
             devices: false,
             clipboard: true,
+            weather: true,
+            telemetry: true,
+            app_notifications: true,
+            discord: true,
         };
         assert_eq!(needs(&Settings::default()), all);
         let mut s = Settings::default();
@@ -1454,8 +1582,33 @@ b	c"
         let s: Settings =
             serde_json::from_str(r#"{"settings_version":5,"pages":{"order":["todo","music","pomodoro","water","shelf","apps"]}}"#).unwrap();
         assert_eq!(s.pages.order.keys().first(), Some(&"todo"));
-        assert_eq!(s.pages.order.keys().last(), Some(&"clipboard"));
+        assert_eq!(s.pages.order.keys().last(), Some(&"dashboard"));
         assert_eq!(s.pages.order.keys()[5], "devices");
+    }
+
+    #[test]
+    fn compute_surface_origin_handles_all_anchors_and_clamps() {
+        let mon = (0, 0, 1920, 1080);
+        assert_eq!(
+            compute_surface_origin(mon, (400, 100), NotchAnchor::TopCenter, (0, 0), false),
+            (760, 0)
+        );
+        assert_eq!(
+            compute_surface_origin(mon, (400, 100), NotchAnchor::TopLeft, (0, 0), false),
+            (12, 0)
+        );
+        assert_eq!(
+            compute_surface_origin(mon, (400, 100), NotchAnchor::TopRight, (0, 0), false),
+            (1508, 0)
+        );
+        assert_eq!(
+            compute_surface_origin(mon, (400, 100), NotchAnchor::BottomCenter, (0, 20), true),
+            (760, 952)
+        );
+        assert_eq!(
+            compute_surface_origin(mon, (400, 100), NotchAnchor::TopLeft, (-999, 50), true),
+            (0, 50)
+        );
     }
 
     #[test]
@@ -1597,10 +1750,10 @@ b	c"
         let bad: Settings = serde_json::from_str(r#"{"lyrics_sync_offset":"oops"}"#).unwrap();
         assert_eq!(bad.lyrics_sync_offset, 0);
         let mut high = Settings::default();
-        high.lyrics_sync_offset = 99;
+        high.lyrics_sync_offset = 999;
         assert_eq!(high.sanitized().lyrics_sync_offset, LYRICS_SYNC_MAX);
         let mut low = Settings::default();
-        low.lyrics_sync_offset = -99;
+        low.lyrics_sync_offset = -999;
         assert_eq!(low.sanitized().lyrics_sync_offset, LYRICS_SYNC_MIN);
     }
 }

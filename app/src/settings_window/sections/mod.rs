@@ -154,6 +154,7 @@ pub fn draw(
         Section::Display => general::display(ui, ctl, &mut p, &mut s, displays),
         Section::Appearance => appearance::appearance(ui, ctl, &mut p, &mut s),
         Section::Pages => pages::pages(ui, ctl, &mut p, &mut s),
+        Section::Widgets => pages::widgets_section(ui, ctl, &mut p, &mut s),
         Section::Notices => pages::notices(ui, ctl, &mut p, &mut s),
         Section::Devices => pages::devices_section(ui, ctl, &mut p, &mut s, devices),
         Section::Mascot => pages::mascot(ui, ctl, &mut p, &mut s),

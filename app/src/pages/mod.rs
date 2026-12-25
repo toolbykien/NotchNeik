@@ -2,6 +2,7 @@
 //! yêu cầu tác vụ qua `Command`; không bao giờ gọi trực tiếp dịch vụ.
 
 pub mod clipboard;
+pub mod dashboard;
 pub mod devices;
 pub mod header;
 pub mod lyrics;
@@ -28,10 +29,12 @@ pub enum PageKind {
     Devices,
     /// Lịch sử bộ nhớ tạm (D142).
     Clipboard,
+    /// Tổng quan lưới 2 cột Carousel (Widgets).
+    Dashboard,
 }
 
 impl PageKind {
-    pub const ALL: [PageKind; 7] = [
+    pub const ALL: [PageKind; 8] = [
         PageKind::Music,
         PageKind::Pomodoro,
         PageKind::Water,
@@ -39,6 +42,7 @@ impl PageKind {
         PageKind::Todo,
         PageKind::Devices,
         PageKind::Clipboard,
+        PageKind::Dashboard,
     ];
 
     pub fn index(self) -> usize {
@@ -85,6 +89,7 @@ impl PageKind {
             PageKind::Todo => notchneik_core::t!("Tasks", "Công việc"),
             PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
             PageKind::Clipboard => notchneik_core::t!("Clipboard", "Bộ nhớ tạm"),
+            PageKind::Dashboard => notchneik_core::t!("Dashboard", "Tổng quan"),
         }
     }
 
@@ -98,6 +103,7 @@ impl PageKind {
             PageKind::Todo => notchneik_core::t!("Tasks", "Việc"),
             PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
             PageKind::Clipboard => notchneik_core::t!("Clips", "Nhớ tạm"),
+            PageKind::Dashboard => notchneik_core::t!("Widgets", "Tiện ích"),
         }
     }
 
@@ -111,6 +117,7 @@ impl PageKind {
             PageKind::Todo => "todo",
             PageKind::Devices => "devices",
             PageKind::Clipboard => "clipboard",
+            PageKind::Dashboard => "dashboard",
         }
     }
 
@@ -124,11 +131,13 @@ pub const HEADER_H: f32 = 36.0;
 /// Chiều cao hàng chấm chỉ báo trang theo dp.
 pub const DOTS_H: f32 = 14.0;
 /// Tổng chiều cao của một trang đang mở theo dp.
-pub const PAGE_H: f32 = 140.0;
+pub const PAGE_H: f32 = 156.0;
 /// Chiều rộng của một trang đang mở theo dp.
-pub const PAGE_W: f32 = 420.0;
+pub const PAGE_W: f32 = 460.0;
 /// Chiều rộng của chế độ Lời bài hát theo dp.
-pub const LYRICS_W: f32 = 520.0;
+pub const LYRICS_W: f32 = 560.0;
+/// Chiều cao mở rộng thêm của trang Nhạc khi hiển thị thanh kết quả nhận diện bài hát.
+pub const RECOGNIZE_EXTRA_H: f32 = 30.0;
 /// Kích thước bộ lập lịch theo dp (spec bộ lập lịch, 6.2); được cắt vừa vùng
 /// làm việc nếu không đủ chỗ.
 pub const PLANNER_W: f32 = 760.0;
@@ -151,6 +160,7 @@ pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
         PageKind::Shelf => shelf::draw(ui, st, body),
         PageKind::Devices => devices::draw(ui, st, body),
         PageKind::Clipboard => clipboard::draw(ui, st, body),
+        PageKind::Dashboard => dashboard::draw(ui, st, body),
     }
 }
 
@@ -158,7 +168,7 @@ pub fn draw(kind: PageKind, ui: &mut Ui, st: &mut AppState, body: Rect) {
 /// để các nút của nó nằm bên trên.
 pub fn draw_open(ui: &mut Ui, st: &mut AppState, body: Rect, page: PageKind) {
     draw(page, ui, st, body);
-    header::draw(ui, st, body);
+    header::draw_status(ui, st, body);
 }
 
 /// Chế độ Lời bài hát (520 dp): trang Nhạc thu hẹp bên trái, vạch chia và
@@ -174,7 +184,7 @@ pub fn draw_lyrics_mode(ui: &mut Ui, st: &mut AppState, body: Rect) {
     );
     let c = music_layout::LYRICS_COLUMN;
     lyrics::draw(ui, st, Rect::new(body.x + c.x, body.y + c.y, c.w, c.h));
-    header::draw(ui, st, body);
+    header::draw_status(ui, st, body);
 }
 
 /// Tất cả các trang theo thứ tự người dùng đã chọn (D128).
@@ -196,6 +206,7 @@ fn page_on(k: PageKind, p: &notchneik_core::settings::PageToggles) -> bool {
         PageKind::Todo => p.todo,
         PageKind::Devices => p.devices,
         PageKind::Clipboard => p.clipboard,
+        PageKind::Dashboard => p.dashboard,
     }
 }
 
@@ -229,7 +240,16 @@ mod tests {
         let t: Vec<&str> = PageKind::ALL.iter().map(|p| p.title()).collect();
         assert_eq!(
             t,
-            vec!["Nhạc & video", "Pomodoro", "Nước", "Kệ tệp", "Công việc", "Thiết bị", "Bộ nhớ tạm"]
+            vec![
+                "Nhạc & video",
+                "Pomodoro",
+                "Nước",
+                "Kệ tệp",
+                "Công việc",
+                "Thiết bị",
+                "Bộ nhớ tạm",
+                "Tổng quan"
+            ]
         );
     }
 
@@ -237,7 +257,19 @@ mod tests {
     fn page_titles_in_english() {
         let _en = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::En);
         let t: Vec<&str> = PageKind::ALL.iter().map(|p| p.title()).collect();
-        assert_eq!(t, ["Music & video", "Pomodoro", "Water", "Shelf", "Tasks", "Devices", "Clipboard"]);
+        assert_eq!(
+            t,
+            [
+                "Music & video",
+                "Pomodoro",
+                "Water",
+                "Shelf",
+                "Tasks",
+                "Devices",
+                "Clipboard",
+                "Dashboard"
+            ]
+        );
     }
 
     #[test]
@@ -257,6 +289,7 @@ mod tests {
             todo: false,
             devices: false,
             clipboard: false,
+            dashboard: false,
             order: Default::default(),
         };
         assert_eq!(next_enabled_page(PageKind::Todo, &only_music), PageKind::Music);
@@ -267,12 +300,13 @@ mod tests {
                 PageKind::Pomodoro,
                 PageKind::Shelf,
                 PageKind::Todo,
-                PageKind::Clipboard
+                PageKind::Clipboard,
+                PageKind::Dashboard
             ]
         );
         assert_eq!(PageKind::Pomodoro.next_on(&no_water), PageKind::Shelf);
         assert_eq!(PageKind::Shelf.prev_on(&no_water), PageKind::Pomodoro);
-        assert_eq!(PageKind::Music.prev_on(&no_water), PageKind::Clipboard);
+        assert_eq!(PageKind::Music.prev_on(&no_water), PageKind::Dashboard);
     }
 
     #[test]
@@ -296,12 +330,13 @@ mod tests {
                 PageKind::Shelf,
                 PageKind::Music,
                 PageKind::Pomodoro,
-                PageKind::Clipboard
+                PageKind::Clipboard,
+                PageKind::Dashboard
             ]
         );
         assert_eq!(PageKind::Todo.next_on(&p), PageKind::Shelf);
         assert_eq!(PageKind::Shelf.next_on(&p), PageKind::Music, "bỏ qua trang nước đã tắt");
-        assert_eq!(PageKind::Todo.prev_on(&p), PageKind::Clipboard, "quay vòng lại");
+        assert_eq!(PageKind::Todo.prev_on(&p), PageKind::Dashboard, "quay vòng lại");
         assert_eq!(
             next_enabled_page(PageKind::Water, &p),
             PageKind::Music,
@@ -326,9 +361,10 @@ mod tests {
     fn page_order_wraps() {
         assert_eq!(PageKind::Todo.next(), PageKind::Devices);
         assert_eq!(PageKind::Devices.next(), PageKind::Clipboard);
-        assert_eq!(PageKind::Clipboard.next(), PageKind::Music);
-        assert_eq!(PageKind::Music.prev(), PageKind::Clipboard);
-        assert_eq!(PageKind::ALL.len(), 7);
+        assert_eq!(PageKind::Clipboard.next(), PageKind::Dashboard);
+        assert_eq!(PageKind::Dashboard.next(), PageKind::Music);
+        assert_eq!(PageKind::Music.prev(), PageKind::Dashboard);
+        assert_eq!(PageKind::ALL.len(), 8);
         assert_eq!(PageKind::Music.next(), PageKind::Pomodoro);
     }
 

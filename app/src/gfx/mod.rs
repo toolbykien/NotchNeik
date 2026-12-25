@@ -52,6 +52,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow, UpdateLayeredWindowIndirect, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, UPDATELAYEREDWINDOWINFO,
 };
 
+pub mod backdrop_native;
 mod canvas;
 mod targets;
 #[cfg(test)]
@@ -294,6 +295,9 @@ pub struct Gfx {
     pub(super) glass_ok: u32,
     /// `prepare_glass` đã vẽ lớp kính cho khung hình này.
     pub(super) glass_drawn: bool,
+    /// Chụp lại bitmap BGRA premultiplied của khung hình tiếp theo (phục vụ chụp màn hình kèm Notch).
+    pub(super) capture_snapshot: bool,
+    pub(super) snapshot: Option<(u32, u32, Vec<u8>)>,
 }
 
 pub(super) fn pick_font_family(dwrite: &IDWriteFactory) -> Vec<u16> {
@@ -424,6 +428,8 @@ impl Gfx {
                 glass_ok: 0,
                 glass_drawn: false,
                 frozen_glass: None,
+                capture_snapshot: false,
+                snapshot: None,
             })
         }
     }
@@ -437,6 +443,45 @@ impl Gfx {
             self.dpi = dpi;
             self.layers.clear();
         }
+    }
+
+    /// Đọc ngược back buffer của swap chain GPU thành mảng byte BGRA premultiplied.
+    unsafe fn readback_gpu_bgra(g: &GpuTarget) -> Option<(u32, u32, Vec<u8>)> {
+        let back: ID3D11Texture2D = g.swap.GetBuffer(0).ok()?;
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        back.GetDesc(&mut desc);
+        if desc.Width == 0 || desc.Height == 0 {
+            return None;
+        }
+        let staging_desc = D3D11_TEXTURE2D_DESC {
+            Width: desc.Width,
+            Height: desc.Height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: desc.Format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            MiscFlags: 0,
+        };
+        let mut staging: Option<ID3D11Texture2D> = None;
+        g.d3d.CreateTexture2D(&staging_desc, None, Some(&mut staging)).ok()?;
+        let staging = staging?;
+        g.ctx.CopyResource(&staging, &back);
+
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        g.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).ok()?;
+        let (w, h) = (desc.Width as usize, desc.Height as usize);
+        let pitch = mapped.RowPitch as usize;
+        let base = mapped.pData as *const u8;
+        let mut out = Vec::with_capacity(w * h * 4);
+        for row in 0..h {
+            let src = std::slice::from_raw_parts(base.add(row * pitch), w * 4);
+            out.extend_from_slice(src);
+        }
+        g.ctx.Unmap(&staging, 0);
+        Some((desc.Width, desc.Height, out))
     }
 
     /// Tô màu xanh của NotchNeik bằng `accent` (D157), hoặc giữ nguyên khi `None`.
@@ -907,13 +952,28 @@ impl Gfx {
         }
     }
 
+    /// Yêu cầu lưu lại bitmap BGRA premultiplied ở lần `present()` tiếp theo.
+    pub fn request_snapshot(&mut self) {
+        self.capture_snapshot = true;
+        self.snapshot = None;
+    }
+
+    /// Lấy bitmap BGRA premultiplied vừa chụp được (nếu có).
+    pub fn take_snapshot(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        self.snapshot.take()
+    }
+
     /// Hiển thị khung hình. Cửa sổ đặt tại (`x`, `y`) theo pixel màn hình.
     pub fn present(&mut self, x: i32, y: i32) -> Result<()> {
         self.sync_layered_reset();
+        let want_snap = std::mem::take(&mut self.capture_snapshot);
         if self.gpu.is_some() {
             self.place_visual(x, y);
         }
         if let Some(g) = self.gpu.as_ref() {
+            if want_snap {
+                self.snapshot = unsafe { Self::readback_gpu_bgra(g) };
+            }
             if let Err(e) = unsafe { g.swap.Present(1, DXGI_PRESENT(0)) }.ok() {
                 self.gpu_lost("present", e.clone());
                 return Err(e);
@@ -923,6 +983,18 @@ impl Gfx {
                 self.gpu_failures = 0;
             }
             return Ok(());
+        }
+        if want_snap && !self.soft.bits.is_null() && self.surf_w > 0 && self.surf_h > 0 {
+            let (w, h) = (self.surf_w as usize, self.surf_h as usize);
+            let stride = self.soft.cap_w as usize * 4;
+            let mut buf = Vec::with_capacity(w * h * 4);
+            unsafe {
+                for row in 0..h {
+                    let src = std::slice::from_raw_parts(self.soft.bits.add(row * stride), w * 4);
+                    buf.extend_from_slice(src);
+                }
+            }
+            self.snapshot = Some((self.surf_w as u32, self.surf_h as u32, buf));
         }
         let dirty = std::mem::take(&mut self.dirty);
         let r = unsafe {

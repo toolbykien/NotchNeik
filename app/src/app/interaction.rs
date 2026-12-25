@@ -20,9 +20,35 @@ impl App {
         }
     }
 
+    /// Bật/tắt watchdog kiểm tra rời chuột phòng trường hợp Windows bỏ lỡ `WM_MOUSELEAVE`.
+    pub(super) fn sync_leave_check_timer(&mut self) {
+        let want = should_poll_leave(self.expanded, self.hovering);
+        if want && !self.leave_check_armed {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_LEAVE_CHECK, LEAVE_CHECK_MS, None);
+            }
+            self.leave_check_armed = true;
+        } else if !want && self.leave_check_armed {
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_LEAVE_CHECK);
+            }
+            self.leave_check_armed = false;
+        }
+    }
+
+    /// Con trỏ hiện tại có nằm trên vùng bắt chuột (thân, vai, thanh tab tách rời)
+    /// hoặc vùng đích của notch đang mở dở hay không.
+    pub(super) fn cursor_over_notch(&self) -> bool {
+        self.cursor_dip().is_some_and(|p| {
+            self.hit_mask().contains(p) || (!self.island.settled() && self.expanded && self.target_hover_rect().contains(p))
+        })
+    }
+
     /// Con trỏ vừa rời khỏi phần bắt chuột của cửa sổ.
     pub(super) fn pointer_left(&mut self) {
         self.hovering = false;
+        self.last_leave_check = 0.0;
+        self.sync_leave_check_timer();
         self.input.mouse = None;
         if self.peek.is_some() {
             // Thông báo bắt đầu đếm ngược hết hạn lại, ít nhất còn vài giây.
@@ -40,10 +66,39 @@ impl App {
 
     /// Hủy bộ đếm chờ đóng notch khi click đơn vào khoảng trống.
     pub(super) fn cancel_empty_click(&mut self) {
-        if self.empty_click_pending {
-            self.empty_click_pending = false;
+        if self.empty_click_due.take().is_some() {
             unsafe {
                 let _ = KillTimer(self.hwnd, TIMER_EMPTY_CLICK);
+            }
+        }
+    }
+
+    /// Đánh giá các hạn hover / rời chuột / click khoảng trống ngay trong khung
+    /// hình vblank để `WM_APP_FRAME` liên tục (vd. lời bài hát 60 FPS) không bao
+    /// giờ bỏ đói `WM_TIMER` trên hàng đợi thông điệp Windows.
+    pub(super) fn tick_hover_in_frame(&mut self) {
+        let now = self.st.now;
+        if self.expanded && self.hovering && self.free_to_collapse() && now - self.last_leave_check >= 0.2 {
+            self.last_leave_check = now;
+            if !self.cursor_over_notch() {
+                self.pointer_left();
+            }
+        }
+        if self.hover.next_deadline().is_some_and(|due| now + 1e-9 >= due) {
+            match self.hover.tick(now) {
+                Some(HoverEvent::Open) => self.expand_default(),
+                Some(HoverEvent::Close) if self.free_to_collapse() => {
+                    self.collapse();
+                    self.left_at = now;
+                }
+                Some(HoverEvent::Close) | None => {}
+            }
+            self.sync_hover_timer();
+        }
+        if self.empty_click_due.is_some_and(|due| now + 1e-9 >= due) {
+            self.cancel_empty_click();
+            if self.expanded && !self.st.pinned && !self.planner_open && !self.text_focus {
+                self.collapse();
             }
         }
     }
@@ -73,6 +128,10 @@ impl App {
         if !self.expanded {
             self.expanded = true;
         }
+        if self.hovering {
+            self.track_leave();
+        }
+        self.sync_leave_check_timer();
         // Rusty Files có thể đã đổi giao diện hoặc màu nhấn trong lúc notch đóng (D157).
         self.refresh_skin();
         // Mở do con trỏ quay lại, nhấp chuột hoặc từ khay hệ thống: máy trạng
@@ -92,7 +151,7 @@ impl App {
     pub(super) fn collapse(&mut self) {
         self.cancel_empty_click();
         self.st.pinned = false;
-        self.st.ui.header.dock_hit = None;
+        self.st.ui.header.reset();
         if self.expanded {
             self.expanded = false;
             if self.planner_open {
@@ -103,6 +162,7 @@ impl App {
                 self.blur_text();
             }
         }
+        self.sync_leave_check_timer();
         self.hover.force_close();
         self.sync_hover_timer();
         // Những gì đang chờ notch đóng sẽ hiện ra lúc này (D53, D75).
@@ -181,6 +241,7 @@ impl App {
             return None;
         }
         self.hovering = false;
+        self.sync_leave_check_timer();
         self.input.mouse = None;
         self.let_go();
         Some(paths)
@@ -200,6 +261,7 @@ impl App {
         self.input.mouse = None;
         self.cancel_empty_click();
         self.expanded = false;
+        self.sync_leave_check_timer();
         self.hover.force_close();
         self.sync_hover_timer();
         self.request_frame();

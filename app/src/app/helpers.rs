@@ -36,8 +36,22 @@ pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
                 Geom::new(150.0, 30.0, if floating { 15.0 } else { 14.0 })
             }
         }
-        Mode::Open(_) => Geom::new(pages::PAGE_W, pages::PAGE_H, 32.0),
-        Mode::Lyrics => Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0),
+        Mode::Open(_) | Mode::Lyrics => {
+            let rec_extra = if matches!(m, Mode::Open(PageKind::Music) | Mode::Lyrics)
+                && st.media.is_some()
+                && !matches!(st.recognize, state::RecognizeState::Idle)
+            {
+                pages::RECOGNIZE_EXTRA_H
+            } else {
+                0.0
+            };
+            let w = if matches!(m, Mode::Lyrics) {
+                pages::LYRICS_W
+            } else {
+                pages::PAGE_W
+            };
+            Geom::new(w, pages::PAGE_H + rec_extra, 32.0)
+        }
         Mode::Peek(_) => Geom::new(310.0, 60.0, if floating { 26.0 } else { 19.0 }),
         Mode::Hud(_) => Geom::new(220.0, 36.0, if floating { 18.0 } else { 16.0 }),
         Mode::Planner => Geom::new(st.planner_size.0, st.planner_size.1, 32.0),
@@ -74,11 +88,15 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
             // Notch đóng tự đo kích thước chữ nếu vượt quá kích thước mặc định
             // (D126, D128): nếu thay đổi (sang ngày mới, đổi định dạng, đổi bài/lời), khung hình
             // tiếp theo sẽ co giãn theo. Layout nằm trong bộ nhớ đệm.
-            let style = activities::closed_style_for(st.closed_title.showing_lyric);
-            let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0;
-            if (w - st.closed_text_w).abs() > 0.5 {
-                st.closed_text_w = w;
-                ui.request_repaint();
+            if st.recording.active {
+                st.closed_text_w = 110.0;
+            } else {
+                let style = activities::closed_style_for(st.closed_title.showing_lyric);
+                let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0;
+                if (w - st.closed_text_w).abs() > 0.5 {
+                    st.closed_text_w = w;
+                    ui.request_repaint();
+                }
             }
             activities::draw_closed(ui, st, body)
         }
@@ -169,6 +187,12 @@ pub(super) fn empty_space_click(
     } else {
         EmptyClickAction::ArmClose
     }
+}
+
+/// Chỉ bật watchdog kiểm tra rời chuột khi notch đang mở và được đánh dấu hovering,
+/// để lúc đóng tốn 0% CPU và không ảnh hưởng auto-open Pomodoro hay mở từ khay hệ thống.
+pub(super) fn should_poll_leave(expanded: bool, hovering: bool) -> bool {
+    expanded && hovering
 }
 
 /// Vùng cửa sổ notch bắt chuột (dp, tọa độ cửa sổ).
@@ -429,6 +453,7 @@ pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::LowBattery { .. } => "low battery",
         PeekKind::Network { online: false, .. } => "network lost",
         PeekKind::Network { online: true, .. } => "network back",
+        PeekKind::AppNotice { .. } => "app notice",
         PeekKind::Water => "water",
         PeekKind::Task(_) => "task",
         PeekKind::AskAutostart => "autostart question",
@@ -594,6 +619,7 @@ pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::Headphones { .. } => s.notices.headphones,
         PeekKind::LowBattery { .. } => s.devices.enabled && s.devices.low_alert,
         PeekKind::Network { .. } => s.notices.network,
+        PeekKind::AppNotice { .. } => s.notices.app_notifications,
         PeekKind::Water => s.pages.water && s.water.reminders,
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
         PeekKind::AskAutostart => true,
@@ -682,17 +708,6 @@ pub(super) fn hud_log(k: &HudKind) -> String {
 /// tránh một cú nhấp nhầm đóng mất thứ đang làm.
 pub(super) fn right_click_acts(text_focus: bool, planner_open: bool) -> bool {
     !text_focus && !planner_open
-}
-
-/// Trang làm mốc để cuộn chuột chuyển trang: trang đang mở hoặc Nhạc khi đang
-/// hiện lời bài hát. Không có khi notch đóng, đang hiện thông báo, HUD hoặc
-/// bảng kế hoạch.
-pub(super) fn wheel_page(m: &Mode) -> Option<PageKind> {
-    match m {
-        Mode::Open(p) => Some(*p),
-        Mode::Lyrics => Some(PageKind::Music),
-        _ => None,
-    }
 }
 
 /// Một khung hình có chuyển động có đánh thức GPU đang nhả hay không (O11):

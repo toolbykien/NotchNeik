@@ -309,6 +309,22 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
     if !follows_rusty_skin(s) {
         glass_controls::draw(ui, ctl, p, s);
     }
+    if s.style == Style::Frost {
+        let fr = p.card(ui, ctl, &[RowKind::TwoLine]);
+        switch_row(
+            ui,
+            ctl,
+            fr[0],
+            "set.frost_native",
+            Some((Icon::Palette, palette::AURORA_CYAN)),
+            t!("Native DWM Frosted Blur", "Kính mờ DWM gốc (HostBackdrop)"),
+            Some(t!(
+                "Zero-copy GPU blur that works in screenshots, RDP & rotated screens",
+                "Làm mờ GPU gốc không sao chép màn hình, dùng được khi chụp & RDP"
+            )),
+            &mut s.frost_native_backdrop,
+        );
+    }
     p.header(ui, ctl, t!("Closed notch & clock", "Notch đóng & đồng hồ"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);
     switch_row(

@@ -219,6 +219,60 @@ pub(super) fn display(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
     if let Some(v) = slider(ui, ctl, wid("set.scale"), slot, s.scale, (0.8, 1.6, 0.05)) {
         s.scale = (v * 100.0).round() / 100.0;
     }
+
+    p.header(ui, ctl, t!("Notch position", "Vị trí Notch"));
+    let pos_rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::Plain]);
+    let pos_slot = row(
+        ui,
+        pos_rows[0],
+        Some((Icon::Monitor, palette::AURORA_CYAN)),
+        t!("Anchor edge", "Vị trí neo"),
+        Some(t!(
+            "Snap Notch to top corners, center or bottom",
+            "Neo Notch ở cạnh trên, góc hoặc cạnh dưới"
+        )),
+        SEGMENTED_W,
+        ctl.c(),
+    );
+    const ANCHORS: [notchneik_core::settings::NotchAnchor; 4] = [
+        notchneik_core::settings::NotchAnchor::TopCenter,
+        notchneik_core::settings::NotchAnchor::TopLeft,
+        notchneik_core::settings::NotchAnchor::TopRight,
+        notchneik_core::settings::NotchAnchor::BottomCenter,
+    ];
+    let cur_a = ANCHORS.iter().position(|a| *a == s.anchor).unwrap_or(0);
+    if let Some(i) = segmented(
+        ui,
+        ctl,
+        wid("set.anchor"),
+        pos_slot,
+        &[t!("Center", "Giữa"), t!("Left", "Trái"), t!("Right", "Phải"), t!("Bottom", "Dưới")],
+        cur_a,
+    ) {
+        s.anchor = ANCHORS[i];
+    }
+    let off_sub = format!("X: {} dp · Y: {} dp", s.offset_x, s.offset_y);
+    let reset_slot = row(
+        ui,
+        pos_rows[1],
+        None,
+        t!("Reset drag offset", "Đặt lại vị trí kéo thả"),
+        Some(&off_sub),
+        110.0,
+        ctl.c(),
+    );
+    if link_button(ui, ctl, wid("set.anchor.reset"), reset_slot, t!("Reset", "Đặt lại")) {
+        s.offset_x = 0;
+        s.offset_y = 0;
+    }
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Tip: Hold Alt and drag the Notch to reposition it freely on screen.",
+            "Mẹo: Giữ phím Alt và kéo Notch để di chuyển tự do trên màn hình."
+        ),
+    );
 }
 
 pub(super) fn about(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, update: &notchneik_core::updater::UpdateStatus) {

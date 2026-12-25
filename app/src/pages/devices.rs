@@ -18,8 +18,8 @@ const OFF: Text = Text::new(
 const CHARGING: Text = Text::new("charging", "đang sạc");
 
 /// Hàng đầu tiên (tọa độ y tâm), chiều cao hàng và số hàng mỗi cột.
-const ROW_Y: f32 = 52.0;
-const ROW_H: f32 = 24.0;
+const ROW_Y: f32 = 56.0;
+const ROW_H: f32 = 26.0;
 const ROWS: usize = 3;
 /// Lề của trang.
 const LEFT: f32 = 30.0;

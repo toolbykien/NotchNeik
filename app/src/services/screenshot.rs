@@ -203,6 +203,94 @@ pub fn capture_active_monitor() -> Result<CapturedScreen, String> {
     }
 }
 
+/// Ghép bitmap Notch (BGRA premultiplied) lên ảnh chụp màn hình tại tọa độ
+/// màn hình `(dst_x_screen, dst_y_screen)` bằng phép trộn alpha Porter-Duff `src-over`.
+pub fn composite_premul_bgra(screen: &mut CapturedScreen, src_bgra: &[u8], src_w: u32, src_h: u32, dst_x_screen: i32, dst_y_screen: i32) {
+    let needed = (src_w as usize).saturating_mul(src_h as usize).saturating_mul(4);
+    if src_w == 0 || src_h == 0 || src_bgra.len() < needed {
+        return;
+    }
+    let dx0 = dst_x_screen - screen.origin_x;
+    let dy0 = dst_y_screen - screen.origin_y;
+    let sw = screen.width as i32;
+    let sh = screen.height as i32;
+
+    let clip_left = dx0.max(0);
+    let clip_top = dy0.max(0);
+    let clip_right = (dx0 + src_w as i32).min(sw);
+    let clip_bottom = (dy0 + src_h as i32).min(sh);
+    if clip_left >= clip_right || clip_top >= clip_bottom {
+        return;
+    }
+
+    let rgba_raw = screen.rgba.as_mut();
+    let row_bytes = (sw as usize) * 4;
+    let mut modified = false;
+    for sy in clip_top..clip_bottom {
+        let src_y = (sy - dy0) as usize;
+        let dst_row = (sy as usize) * row_bytes;
+        for sx in clip_left..clip_right {
+            let src_x = (sx - dx0) as usize;
+            let si = (src_y * src_w as usize + src_x) * 4;
+            let a = src_bgra[si + 3] as u32;
+            if a == 0 {
+                continue;
+            }
+            let sb = src_bgra[si] as u32;
+            let sg = src_bgra[si + 1] as u32;
+            let sr = src_bgra[si + 2] as u32;
+            let di = dst_row + (sx as usize) * 4;
+            let inv_a = 255 - a;
+            rgba_raw[di] = (sr + (rgba_raw[di] as u32 * inv_a + 127) / 255).min(255) as u8;
+            rgba_raw[di + 1] = (sg + (rgba_raw[di + 1] as u32 * inv_a + 127) / 255).min(255) as u8;
+            rgba_raw[di + 2] = (sb + (rgba_raw[di + 2] as u32 * inv_a + 127) / 255).min(255) as u8;
+            rgba_raw[di + 3] = 255;
+            modified = true;
+        }
+    }
+
+    if modified {
+        let mut bgra = Vec::with_capacity(rgba_raw.len());
+        for &[r, g, b, _] in rgba_raw.as_chunks::<4>().0 {
+            bgra.extend_from_slice(&[b, g, r, 255]);
+        }
+        screen.bgra_image = ImageData::new(screen.width, screen.height, bgra);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composite_blends_premul_alpha_and_clips_bounds() {
+        let rgba = image::RgbaImage::from_pixel(4, 4, image::Rgba([100, 100, 100, 255]));
+        let bgra_image = ImageData::new(4, 4, vec![100, 100, 100, 255].repeat(16));
+        let mut screen = CapturedScreen {
+            rgba,
+            bgra_image,
+            width: 4,
+            height: 4,
+            scale_factor: 1.0,
+            origin_x: 10,
+            origin_y: 20,
+        };
+        // 2x1: left transparent, right 50% red premul (r=128,g=0,b=0,a=128) in BGRA
+        let src = [0, 0, 0, 0, 0, 0, 128, 128];
+        composite_premul_bgra(&mut screen, &src, 2, 1, 10, 20);
+        // Transparent pixel unchanged
+        assert_eq!(*screen.rgba.get_pixel(0, 0), image::Rgba([100, 100, 100, 255]));
+        // Half-alpha red over (100, 100, 100)
+        let p = *screen.rgba.get_pixel(1, 0);
+        assert!((p[0] as i32 - 178).abs() <= 1);
+        assert!((p[1] as i32 - 50).abs() <= 1);
+        assert!((p[2] as i32 - 50).abs() <= 1);
+        assert_eq!(p[3], 255);
+        // Outside screen clipped harmlessly
+        composite_premul_bgra(&mut screen, &src, 2, 1, 999, 999);
+    }
+}
+
 /// Mã hóa ảnh RGBA thành bytes PNG.
 pub fn encode_png(rgba: &image::RgbaImage) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();

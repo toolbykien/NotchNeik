@@ -19,6 +19,67 @@ pub const MIN_LINES: usize = 4;
 /// MV có đoạn mở đầu hoặc bản radio edit nếu không sẽ sáng sai dòng.
 pub const MAX_SYNC_DRIFT_S: f64 = 15.0;
 
+/// Độ lệch thời lượng tối đa (giây) khi đối sánh ứng viên ở tốc độ thường.
+pub const MAX_DURATION_DIFF_S: f64 = 25.0;
+
+/// Ngưỡng trùng lặp từ trong tiêu đề tối thiểu để tránh khớp nhầm bài hát.
+pub const MIN_TITLE_OVERLAP: f64 = 0.60;
+
+/// Biến thể tốc độ phát lại được nhận diện từ tiêu đề gốc.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SpeedVariant {
+    #[default]
+    Normal,
+    Slowed,
+    SpedUp,
+}
+
+/// Phát hiện phiên bản `Slowed` / `Daycore` hoặc `Sped Up` / `Nightcore` từ
+/// tiêu đề gốc trước khi làm sạch tạp âm.
+pub fn detect_speed_variant(raw_title: &str) -> SpeedVariant {
+    let f = fold(raw_title);
+    if f.contains("slowed") || f.contains("daycore") {
+        SpeedVariant::Slowed
+    } else if f.contains("sped up") || f.contains("speed up") || f.contains("nightcore") {
+        SpeedVariant::SpedUp
+    } else {
+        SpeedVariant::Normal
+    }
+}
+
+/// Tính tỷ lệ co giãn thời gian LRC cho bản `Slowed` / `SpedUp` khi biết thời
+/// lượng bản studio gốc và thời lượng đang phát.
+pub fn speed_scale_ratio(variant: SpeedVariant, studio_s: Option<f64>, playing_s: u32) -> Option<f64> {
+    let studio = studio_s.filter(|d| d.is_finite() && *d > 10.0)?;
+    if playing_s <= 10 || variant == SpeedVariant::Normal {
+        return None;
+    }
+    let ratio = playing_s as f64 / studio;
+    match variant {
+        SpeedVariant::Slowed if (1.04..=1.50).contains(&ratio) => Some(ratio),
+        SpeedVariant::SpedUp if (0.62..=0.96).contains(&ratio) => Some(ratio),
+        _ => None,
+    }
+}
+
+/// Tỷ lệ trùng lặp từ (0..=1) giữa hai tiêu đề đã chuẩn hóa (`fold`).
+pub fn title_token_overlap(want: &str, cand: &str) -> f64 {
+    if want.is_empty() || cand.is_empty() {
+        return 0.0;
+    }
+    if want == cand {
+        return 1.0;
+    }
+    let w: Vec<&str> = want.split_whitespace().collect();
+    let c: Vec<&str> = cand.split_whitespace().collect();
+    let denom = w.len().max(c.len());
+    if denom == 0 {
+        return 0.0;
+    }
+    let shared = w.iter().filter(|tok| c.contains(tok)).count();
+    shared as f64 / denom as f64
+}
+
 /// Điểm [`match_score`] thấp nhất để được coi là cùng một bài hát.
 pub const MIN_SCORE: i32 = 40;
 
@@ -53,21 +114,41 @@ pub struct LrclibRecord {
     pub plain_lyrics: Option<String>,
     #[serde(default)]
     pub synced_lyrics: Option<String>,
+    #[serde(default)]
+    pub has_word_sync: bool,
+    #[serde(default)]
+    pub lyricsfile: Option<String>,
 }
 
 impl LrclibRecord {
     pub fn has_synced(&self) -> bool {
         self.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.lyricsfile.as_deref().is_some_and(|s| !s.trim().is_empty())
     }
     pub fn has_plain(&self) -> bool {
         self.plain_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
     }
     /// Lời đồng bộ có ít nhất [`MIN_LINES`] dòng chữ gắn thời gian.
     pub fn has_full_synced(&self) -> bool {
-        self.synced_lyrics.as_deref().is_some_and(|s| {
+        self.lyricsfile.as_deref().is_some_and(|s| {
+            let l = crate::lrc::parse_lyricsfile(s);
+            l.synced && l.text_lines() >= MIN_LINES
+        }) || self.synced_lyrics.as_deref().is_some_and(|s| {
             let l = parse_lrc(s);
             l.synced && l.text_lines() >= MIN_LINES
         })
+    }
+    /// Bản ghi có dấu thời gian theo từng từ (`hasWordSync`, `lyricsfile`, hoặc enhanced LRC).
+    pub fn is_word_synced(&self) -> bool {
+        self.has_word_sync
+            || self
+                .lyricsfile
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty() && crate::lrc::parse_lyricsfile(s).lines.iter().any(|l| !l.words.is_empty()))
+            || self
+                .synced_lyrics
+                .as_deref()
+                .is_some_and(|s| parse_lrc(s).lines.iter().any(|l| !l.words.is_empty()))
     }
     /// Lời thuần có ít nhất [`MIN_LINES`] dòng chữ.
     pub fn has_full_plain(&self) -> bool {
@@ -123,36 +204,52 @@ pub fn parse_search(json: &str) -> Result<Vec<LrclibRecord>, String> {
 /// Chọn kết quả tìm kiếm tốt nhất: ưu tiên lời đồng bộ, thời lượng sát và tên
 /// bài/nghệ sĩ sau chuẩn hóa khớp nhau. Bản cụt (xem [`MIN_LINES`]) không bao giờ thắng.
 pub fn best_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Option<&'a LrclibRecord> {
-    best_of(records.iter(), q)
+    best_of(records.iter(), q, SpeedVariant::Normal)
+}
+
+/// Tương tự [`best_match`] nhưng hỗ trợ biến thể tốc độ `Slowed` / `SpedUp`.
+pub fn best_match_variant<'a>(records: &'a [LrclibRecord], q: &TrackQuery, variant: SpeedVariant) -> Option<&'a LrclibRecord> {
+    best_of(records.iter(), q, variant)
 }
 
 /// Giống [`best_match`] cho trường hợp tìm chỉ bằng tên bài: chỉ tính các kết
 /// quả có ghi nhận một trong các nghệ sĩ của truy vấn, để bài trùng tên của
 /// người khác không bao giờ thắng (D119).
 pub fn best_title_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Option<&'a LrclibRecord> {
-    best_of(records.iter().filter(|r| shares_artist(&q.artist, &r.artist_name)), q)
+    best_of(
+        records.iter().filter(|r| shares_artist(&q.artist, &r.artist_name)),
+        q,
+        SpeedVariant::Normal,
+    )
 }
 
-fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery) -> Option<&'a LrclibRecord> {
+/// Tương tự [`best_title_match`] nhưng hỗ trợ biến thể tốc độ.
+pub fn best_title_match_variant<'a>(records: &'a [LrclibRecord], q: &TrackQuery, variant: SpeedVariant) -> Option<&'a LrclibRecord> {
+    best_of(records.iter().filter(|r| shares_artist(&q.artist, &r.artist_name)), q, variant)
+}
+
+fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery, variant: SpeedVariant) -> Option<&'a LrclibRecord> {
     // Truy vấn chỉ chuẩn hóa một lần; lời bài hát của mỗi ứng viên chỉ đọc
     // khi tên bài khớp, và chỉ đọc một lần (O44).
     let want = Wanted::new(q);
     records
         .filter_map(|r| {
-            let base = want.score(&r.track_name, &r.artist_name, r.duration)?;
+            let base = want.score_with_variant(&r.track_name, &r.artist_name, r.duration, variant)?;
             let synced = r.has_full_synced();
             if !(synced || r.has_full_plain() || r.instrumental) {
                 return None;
             }
-            let score = base + if synced { SYNCED_BONUS } else { 0 };
+            let word_synced = synced && r.is_word_synced();
+            let score = base + if synced { SYNCED_BONUS } else { 0 } + if word_synced { WORD_SYNCED_BONUS } else { 0 };
             let neg_diff_ms = match (q.duration_s, r.duration) {
                 (p, Some(d)) if p > 0 && d.is_finite() && d > 0.0 => -((d - p as f64).abs() * 1000.0).round() as i64,
                 _ => i64::MIN,
             };
-            Some(((score, neg_diff_ms), r))
+            let album_rank = want.album_rank(r.album_name.as_deref());
+            Some(((score, neg_diff_ms, album_rank), r))
         })
         .max_by_key(|(k, _)| *k)
-        .filter(|((s, _), _)| *s >= MIN_SCORE)
+        .filter(|((s, _, _), _)| *s >= MIN_SCORE)
         .map(|(_, r)| r)
 }
 
@@ -161,18 +258,21 @@ fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery) 
 /// với [`MIN_SCORE`].
 pub fn match_score(q: &TrackQuery, title: &str, artist: &str, duration_s: Option<f64>, synced: bool) -> Option<i32> {
     Wanted::new(q)
-        .score(title, artist, duration_s)
+        .score_with_variant(title, artist, duration_s, SpeedVariant::Normal)
         .map(|s| s + if synced { SYNCED_BONUS } else { 0 })
 }
 
 /// Điểm cộng thêm khi có lời bài hát đồng bộ.
 const SYNCED_BONUS: i32 = 20;
+/// Điểm cộng thêm khi có đồng bộ từng từ (Word Synced / `lyricsfile`).
+const WORD_SYNCED_BONUS: i32 = 15;
 
 /// Truy vấn đã chuẩn hóa sẵn để chấm điểm nhiều ứng viên.
 struct Wanted<'q> {
     q: &'q TrackQuery,
     title: String,
     artist: String,
+    album: String,
 }
 
 impl<'q> Wanted<'q> {
@@ -181,11 +281,29 @@ impl<'q> Wanted<'q> {
             q,
             title: fold(&q.title),
             artist: fold(&q.artist),
+            album: fold(&q.album),
+        }
+    }
+
+    fn album_rank(&self, album: Option<&str>) -> u8 {
+        if self.album.is_empty() {
+            return 0;
+        }
+        let Some(raw) = album else { return 0 };
+        let cand = fold(raw);
+        if cand.is_empty() {
+            0
+        } else if cand == self.album {
+            2
+        } else if cand.contains(&self.album) || self.album.contains(&cand) {
+            1
+        } else {
+            0
         }
     }
 
     /// [`match_score`] chưa cộng điểm lời bài hát đồng bộ.
-    fn score(&self, title: &str, artist: &str, duration_s: Option<f64>) -> Option<i32> {
+    fn score_with_variant(&self, title: &str, artist: &str, duration_s: Option<f64>, variant: SpeedVariant) -> Option<i32> {
         let q = self.q;
         let (want_title, want_artist) = (self.title.as_str(), self.artist.as_str());
         let t = fold(title);
@@ -195,10 +313,13 @@ impl<'q> Wanted<'q> {
             return None;
         } else if t == want_title {
             score += 40;
-        } else if t.contains(want_title) || want_title.contains(&t) {
-            score += 20;
         } else {
-            return None;
+            let overlap = title_token_overlap(want_title, &t);
+            if overlap >= MIN_TITLE_OVERLAP {
+                score += (overlap * 35.0).round() as i32;
+            } else {
+                return None;
+            }
         }
         if !want_artist.is_empty() {
             if a == want_artist {
@@ -212,13 +333,24 @@ impl<'q> Wanted<'q> {
         }
         if q.duration_s > 0 {
             if let Some(d) = duration_s {
-                let diff = (d - q.duration_s as f64).abs();
-                if diff <= 2.0 {
-                    score += 25;
-                } else if diff <= 6.0 {
-                    score += 10;
-                } else if diff > 20.0 {
-                    score -= 30;
+                match variant {
+                    SpeedVariant::Normal => {
+                        let diff = (d - q.duration_s as f64).abs();
+                        if diff > MAX_DURATION_DIFF_S {
+                            return None;
+                        }
+                        if diff <= 2.0 {
+                            score += 25;
+                        } else if diff <= 6.0 {
+                            score += 10;
+                        } else if diff > 15.0 {
+                            score -= 10;
+                        }
+                    }
+                    _ => {
+                        speed_scale_ratio(variant, Some(d), q.duration_s)?;
+                        score += 15;
+                    }
                 }
             }
         }
@@ -434,6 +566,14 @@ const NOISE_WORDS: &[&str] = &[
     "8k",
     "mv",
     "explicit",
+    "slowed",
+    "reverb",
+    "nightcore",
+    "daycore",
+    "sped",
+    "performance",
+    "radio",
+    "edit",
     // Lời bài hát, phụ đề và bản dịch trên video của fan và hãng đĩa: "[Sub Thai]",
     // "(Lirik dan Terjemahan)", "[Vietsub]", "(Legendado)", "(Letra)".
     "letra",
@@ -502,6 +642,15 @@ const NOISE_TAILS: &[&str] = &[
     " official video",
     " official audio",
     " official mv",
+    " official performance",
+    " radio edit",
+    " slowed + reverb",
+    " slowed & reverb",
+    " slowed down",
+    " sped up",
+    " speed up",
+    " nightcore",
+    " daycore",
     " lyric video",
     " m/v",
     " mv",
@@ -521,6 +670,9 @@ const NOISE_TAILS: &[&str] = &[
 
 fn is_noise(inner: &str) -> bool {
     let f = fold(inner);
+    if f == "sped up" || f == "speed up" || f == "radio edit" || f == "official performance" || f == "slowed reverb" {
+        return true;
+    }
     // Dấu thanh tiếng Thái không phải chữ-số nên `fold` sẽ tách vỡ "เนื้อเพลง":
     // khớp trực tiếp trên nội dung trong ngoặc nguyên bản.
     let lower = inner.to_lowercase();
@@ -655,6 +807,29 @@ pub fn cache_key(q: &TrackQuery) -> String {
     // FNV-1a 64-bit trên các trường đã chuẩn hóa.
     let mut h: u64 = 0xcbf29ce484222325;
     for part in [fold(&q.artist), fold(&q.title), q.duration_s.to_string()] {
+        for b in part.bytes().chain(std::iter::once(0u8)) {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    format!("{h:016x}")
+}
+
+/// Khóa bộ nhớ đệm tách biệt giữa bản Studio, bản MV YouTube (theo `video_id`)
+/// và bản biến đổi tốc độ (`Slowed` / `SpedUp`).
+pub fn cache_key_scoped(q: &TrackQuery, variant: SpeedVariant, video_id: Option<&str>) -> String {
+    if video_id.is_none() && variant == SpeedVariant::Normal {
+        return cache_key(q);
+    }
+    let mut h: u64 = 0xcbf29ce484222325;
+    let var_tag = match variant {
+        SpeedVariant::Normal => "norm",
+        SpeedVariant::Slowed => "slow",
+        SpeedVariant::SpedUp => "fast",
+    };
+    let vid = video_id.unwrap_or("studio");
+    let kind = if video_id.is_some() { "mv" } else { "st" };
+    for part in [kind, vid, var_tag, &fold(&q.artist), &fold(&q.title), &q.duration_s.to_string()] {
         for b in part.bytes().chain(std::iter::once(0u8)) {
             h ^= b as u64;
             h = h.wrapping_mul(0x100000001b3);
@@ -1104,5 +1279,99 @@ mod tests {
         let b = cache_key(&q("paper boats!", "the lanterns", "y", 201));
         assert_eq!(a, b);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        let mv = cache_key_scoped(
+            &q("Paper Boats", "The Lanterns", "", 228),
+            SpeedVariant::Normal,
+            Some("dQw4w9WgXcQ"),
+        );
+        assert_ne!(mv, a);
+        let slow = cache_key_scoped(&q("Paper Boats", "The Lanterns", "", 240), SpeedVariant::Slowed, None);
+        assert_ne!(slow, a);
+        assert_eq!(
+            cache_key_scoped(&q("Paper Boats", "The Lanterns", "", 201), SpeedVariant::Normal, None),
+            a
+        );
+    }
+
+    #[test]
+    fn detects_speed_variants_and_strict_overlap() {
+        assert_eq!(detect_speed_variant("Paper Boats (Slowed + Reverb)"), SpeedVariant::Slowed);
+        assert_eq!(detect_speed_variant("Paper Boats - Daycore"), SpeedVariant::Slowed);
+        assert_eq!(detect_speed_variant("Paper Boats (Sped Up)"), SpeedVariant::SpedUp);
+        assert_eq!(detect_speed_variant("Paper Boats Nightcore"), SpeedVariant::SpedUp);
+        assert_eq!(detect_speed_variant("Paper Boats"), SpeedVariant::Normal);
+
+        assert!((title_token_overlap("paper boats", "paper boats") - 1.0).abs() < 1e-9);
+        assert!(title_token_overlap("paper", "paper boats on the river") < MIN_TITLE_OVERLAP);
+        assert!(title_token_overlap("paper boats", "paper boats live") >= MIN_TITLE_OVERLAP);
+
+        let r = LrclibRecord {
+            id: 10,
+            track_name: "Paper Boats On The River".into(),
+            artist_name: "The Lanterns".into(),
+            duration: Some(200.0),
+            synced_lyrics: Some("[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n[00:04.00]d".into()),
+            ..Default::default()
+        };
+        assert!(best_match(&[r.clone()], &q("Paper", "The Lanterns", "", 200)).is_none());
+        assert!(best_match(&[r], &q("Paper Boats On The River", "The Lanterns", "", 230)).is_none());
+        assert_eq!(
+            normalize_query(&q("The Lanterns | Paper Boats | Official Performance", "The Lanterns", "", 200)).title,
+            "Paper Boats"
+        );
+        assert_eq!(
+            normalize_query(&q("Paper Boats (Radio Edit)", "The Lanterns", "", 200)).title,
+            "Paper Boats"
+        );
+        assert!((speed_scale_ratio(SpeedVariant::Slowed, Some(200.0), 250).unwrap() - 1.25).abs() < 1e-9);
+        assert!(speed_scale_ratio(SpeedVariant::Slowed, Some(200.0), 150).is_none());
+        assert!((speed_scale_ratio(SpeedVariant::SpedUp, Some(200.0), 160).unwrap() - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn prefers_word_synced_and_matching_album_over_plain_synced() {
+        let lrc = "[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n[00:04.00]d";
+        let records = vec![
+            LrclibRecord {
+                id: 42310466,
+                track_name: "SUPERCAR".into(),
+                artist_name: "Sơn Tùng M-TP".into(),
+                album_name: Some("SUPERCAR".into()),
+                duration: Some(154.0),
+                synced_lyrics: Some(lrc.into()),
+                ..Default::default()
+            },
+            LrclibRecord {
+                id: 42091031,
+                track_name: "SUPERCAR".into(),
+                artist_name: "Sơn Tùng M-TP".into(),
+                album_name: Some("Thiên Hạ Nghe Gì".into()),
+                duration: Some(155.0),
+                synced_lyrics: Some(lrc.into()),
+                ..Default::default()
+            },
+            LrclibRecord {
+                id: 42609218,
+                track_name: "SUPERCAR".into(),
+                artist_name: "Sơn Tùng M-TP".into(),
+                album_name: Some("Nhạc".into()),
+                duration: Some(155.0),
+                synced_lyrics: Some(lrc.into()),
+                has_word_sync: true,
+                ..Default::default()
+            },
+            LrclibRecord {
+                id: 42601824,
+                track_name: "SUPERCAR".into(),
+                artist_name: "Sơn Tùng M-TP".into(),
+                album_name: Some("SUPERCAR - Single".into()),
+                duration: Some(155.0),
+                synced_lyrics: Some(lrc.into()),
+                has_word_sync: true,
+                ..Default::default()
+            },
+        ];
+        let query = q("SUPERCAR", "Sơn Tùng M-TP", "SUPERCAR", 155);
+        assert_eq!(best_match(&records, &query).map(|r| r.id), Some(42601824));
     }
 }

@@ -24,6 +24,7 @@ pub enum TbCmd {
     Copy,
     Save,
     AddToShelf,
+    RecordGif,
     Cancel,
     Ocr,
     DownloadOcrVi,
@@ -185,6 +186,37 @@ pub(super) fn draw(
     );
     if ocr_resp.clicked {
         cmd = Some(TbCmd::Ocr);
+    }
+
+    // --- 1b. Nút Quay GIF nhanh bên trái nút OCR ---
+    let gif_w = 66.0;
+    let gif_rect = Rect::new(ocr_rect.x - gif_w - 8.0, oy, gif_w, OCR_H);
+    ui_rects.push(gif_rect);
+    ui.c.fill_rrect(gif_rect.offset(0.0, 4.0), OCR_H / 2.0, Color::black(0.36));
+    ui.c.fill_rrect(gif_rect, OCR_H / 2.0, Color::rgba(0.06, 0.08, 0.12, 0.94));
+    let gif_resp = ui.interact(wid("cap.gif"), gif_rect, CursorKind::Hand);
+    if gif_resp.hovered {
+        ui.c.fill_rrect(gif_rect, OCR_H / 2.0, palette::RED.with_alpha(0.20));
+        ui.c.stroke_rrect(gif_rect.inset(0.5, 0.5), (OCR_H - 1.0) / 2.0, palette::RED.with_alpha(0.75), 1.0);
+        hovered_tip = Some((
+            gif_rect.center().x,
+            notchneik_core::t!("Record selected area as GIF", "Quay GIF vùng đã chọn"),
+        ));
+    } else {
+        ui.c.stroke_rrect(gif_rect.inset(0.5, 0.5), (OCR_H - 1.0) / 2.0, Color::white(0.22), 1.0);
+    }
+    ui.c.icon(
+        Icon::Video,
+        Rect::from_center(Point::new(gif_rect.x + 16.0, gif_rect.center().y), 14.0, 14.0),
+        palette::RED,
+    );
+    ui.c.text(
+        "GIF",
+        Rect::new(gif_rect.x + 28.0, gif_rect.y, gif_rect.w - 34.0, gif_rect.h),
+        &TextStyle::new(11.0).weight(Weight::Semibold),
+    );
+    if gif_resp.clicked {
+        cmd = Some(TbCmd::RecordGif);
     }
 
     // --- 2. Dock công cụ chính (gọn gàng, kéo di chuyển tùy ý) ---

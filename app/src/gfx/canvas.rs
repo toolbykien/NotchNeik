@@ -482,6 +482,46 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Tính các khung chữ nhật (tương đối theo góc trên-trái của layout) cho
+    /// từng phạm vi UTF-16 `(start, len)` trên văn bản có thể xuống nhiều dòng.
+    pub fn measure_word_ranges(&mut self, s: &str, st: &TextStyle, max_w: f32, ranges: &[(u32, u32)]) -> Vec<Vec<Rect>> {
+        if s.is_empty() || ranges.is_empty() {
+            return vec![Vec::new(); ranges.len()];
+        }
+        let mut st = *st;
+        st.align = Align::Left;
+        st.vcenter = false;
+        let Ok(layout) = self.g.layout(s, &st, max_w.max(1.0), 10_000.0) else {
+            return vec![Vec::new(); ranges.len()];
+        };
+        let mut out = Vec::with_capacity(ranges.len());
+        let mut metrics = vec![DWRITE_HIT_TEST_METRICS::default(); 4];
+        for &(start, len) in ranges {
+            if len == 0 {
+                out.push(Vec::new());
+                continue;
+            }
+            let mut actual = 0u32;
+            let mut res = unsafe { layout.HitTestTextRange(start, len, 0.0, 0.0, Some(&mut metrics), &mut actual) };
+            if res.is_err() && actual as usize > metrics.len() {
+                metrics.resize(actual as usize, DWRITE_HIT_TEST_METRICS::default());
+                res = unsafe { layout.HitTestTextRange(start, len, 0.0, 0.0, Some(&mut metrics), &mut actual) };
+            }
+            if res.is_ok() {
+                let n = (actual as usize).min(metrics.len());
+                let boxes = metrics[..n]
+                    .iter()
+                    .filter(|m| m.width > 0.0 && m.height > 0.0)
+                    .map(|m| Rect::new(m.left, m.top, m.width, m.height))
+                    .collect();
+                out.push(boxes);
+            } else {
+                out.push(Vec::new());
+            }
+        }
+        out
+    }
+
     /// Tọa độ x của mỗi ranh giới ký tự trong `s` trên một dòng (nhiều hơn số
     /// ký tự 1 đơn vị; `[0.0]` nếu rỗng): vị trí con trỏ và ký tự dưới con trỏ
     /// chuột trong ô văn bản. Chỉ một layout và một truy vấn cho mỗi ranh giới;

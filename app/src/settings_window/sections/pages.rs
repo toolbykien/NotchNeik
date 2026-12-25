@@ -36,7 +36,7 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         }
     }
 
-    let rows = p.card(ui, ctl, &[RowKind::Plain; 7]);
+    let rows = p.card(ui, ctl, &[RowKind::Plain; 8]);
     let on = [
         s.pages.music,
         s.pages.pomodoro,
@@ -45,6 +45,7 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         s.pages.todo,
         s.pages.devices,
         s.pages.clipboard,
+        s.pages.dashboard,
     ]
     .iter()
     .filter(|v| **v)
@@ -62,7 +63,8 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             3 => ("set.page.shelf", t!("Shelf", "Kệ tệp"), Icon::Tray, 0xFF9F0A),
             4 => ("set.page.todo", t!("Tasks", "Công việc"), Icon::ListChecks, 0xA78BFA),
             5 => ("set.page.devices", t!("Devices", "Thiết bị"), Icon::Battery, 0x30D158),
-            _ => ("set.page.clipboard", t!("Clipboard", "Bộ nhớ tạm"), Icon::Clipboard, 0x0A84FF),
+            6 => ("set.page.clipboard", t!("Clipboard", "Bộ nhớ tạm"), Icon::Clipboard, 0x0A84FF),
+            _ => ("set.page.dashboard", t!("Dashboard", "Tổng quan"), Icon::Grid, 0x22D3EE),
         };
         let value = match page {
             0 => &mut s.pages.music,
@@ -71,7 +73,8 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
             3 => &mut s.pages.shelf,
             4 => &mut s.pages.todo,
             5 => &mut s.pages.devices,
-            _ => &mut s.pages.clipboard,
+            6 => &mut s.pages.clipboard,
+            _ => &mut s.pages.dashboard,
         };
         let slot_r = row(ui, r, Some((icon, Color::hex(color))), title, None, SWITCH_W + MOVE_W, c);
         let mut v = *value;
@@ -129,6 +132,96 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         t!(
             "Anything password managers mark as private never enters the history, and nothing leaves your PC.",
             "Mọi mục được trình quản lý mật khẩu đánh dấu riêng tư sẽ không bao giờ được lưu, và dữ liệu không rời khỏi máy tính."
+        ),
+    );
+}
+
+/// Cài đặt > Tiện ích & Lịch Âm.
+pub(super) fn widgets_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.wx.lunar",
+        Some((Icon::Calendar, palette::AURORA_VIOLET)),
+        t!("Vietnamese Lunar Calendar", "Lịch Âm Việt Nam"),
+        Some(t!(
+            "Shown in Planner, Dashboard and beside closed notch date",
+            "Hiển thị trên Lịch biểu, Tổng quan và cạnh ngày ở Notch đóng"
+        )),
+        &mut s.show_lunar,
+    );
+
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.wx.enabled",
+        Some((Icon::Cloud, palette::AURORA_SKY)),
+        t!("Weather widget", "Widget Thời tiết"),
+        Some(t!(
+            "Runs only while the Dashboard page is enabled",
+            "Chỉ chạy nền khi trang Tổng quan đang được bật"
+        )),
+        &mut s.weather_enabled,
+    );
+    let slot = row(
+        ui,
+        rows[1],
+        None,
+        t!("City", "Thành phố"),
+        Some(t!("Leave blank to auto-locate by IP", "Để trống để tự động định vị theo IP")),
+        FIELD_W,
+        ctl.c(),
+    );
+    let look = field_look(ctl);
+    let field = Rect::new(slot.right() - FIELD_W, slot.center().y - 13.0, FIELD_W, 26.0);
+    ui.text_field_with(
+        wid("set.wx.city"),
+        field,
+        &mut s.weather_city,
+        t!("Auto (IP)", "Tự động (IP)"),
+        64,
+        &look,
+    );
+    let refresh_slot = row(
+        ui,
+        rows[2],
+        None,
+        t!("Refresh weather now", "Làm mới thời tiết ngay"),
+        None,
+        110.0,
+        ctl.c(),
+    );
+    if link_button(ui, ctl, wid("set.wx.refresh"), refresh_slot, t!("Refresh", "Làm mới")) {
+        ctl.action = Some(crate::settings_window::SettingsAction::RefreshWeather);
+    }
+
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    switch_row(
+        ui,
+        ctl,
+        rows[0],
+        "set.wx.telemetry",
+        Some((Icon::Activity, palette::AURORA_CYAN)),
+        t!(
+            "System telemetry (CPU / RAM / GPU / Net)",
+            "Giám sát hệ thống (CPU / RAM / GPU / Mạng)"
+        ),
+        Some(t!(
+            "Updates every 2 s while Dashboard page is enabled",
+            "Cập nhật mỗi 2 giây khi trang Tổng quan đang bật"
+        )),
+        &mut s.telemetry_enabled,
+    );
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "When Weather is enabled, NotchNeik queries ipwho.is (auto location) and api.open-meteo.com every 30 minutes.",
+            "Khi bật Thời tiết, NotchNeik chỉ gọi ipwho.is (định vị tự động) và api.open-meteo.com mỗi 30 phút."
         ),
     );
 }
@@ -227,7 +320,11 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
 
 pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     p.header(ui, ctl, t!("Notifications", "Thông báo"));
-    let rows = p.card(ui, ctl, &[RowKind::Plain; 3]);
+    let rows = p.card(
+        ui,
+        ctl,
+        &[RowKind::Plain, RowKind::Plain, RowKind::Plain, RowKind::TwoLine, RowKind::TwoLine],
+    );
     let n = &mut s.notices;
     switch_row(
         ui,
@@ -258,6 +355,32 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         "Internet",
         None,
         &mut n.network,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[3],
+        "set.n.apps",
+        Some((Icon::Bell, palette::AURORA_VIOLET)),
+        t!("Windows app notifications", "Thông báo ứng dụng Windows"),
+        Some(t!(
+            "Mirror Windows toast banners onto the notch",
+            "Hiển thị nhanh các thông báo toast của Windows trên notch"
+        )),
+        &mut n.app_notifications,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[4],
+        "set.n.discord",
+        Some((Icon::Mic, Color::hex(0x5865F2))),
+        t!("Discord voice controls", "Điều khiển giọng nói Discord"),
+        Some(t!(
+            "Live voice status, Mute & Deafen on Dashboard",
+            "Trạng thái thoại, Tắt mic & Tắt tai ngay trên Tổng quan"
+        )),
+        &mut s.discord_enabled,
     );
     p.header(ui, ctl, "HUD");
     let rows = p.card(ui, ctl, &[RowKind::Plain; 4]);

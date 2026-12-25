@@ -19,26 +19,26 @@ use notchneik_core::pomodoro::Phase;
 const OF: Text = Text::new("of", "trên");
 
 /// Vòng tròn: tâm, bán kính và độ dày.
-const RING_C: (f32, f32) = (90.0, 68.0);
+const RING_C: (f32, f32) = (110.0, 74.0);
 const RING_R: f32 = 26.0;
 const RING_W: f32 = 5.0;
 const PHASE_ICON: f32 = 18.0;
 /// Đếm ngược và pha ở bên dưới.
-const COUNT: (f32, f32, f32, f32) = (136.0, 46.0, 130.0, 28.0);
+const COUNT: (f32, f32, f32, f32) = (156.0, 52.0, 130.0, 28.0);
 const COUNT_SIZE: f32 = 26.0;
-const LABEL: (f32, f32, f32, f32) = (136.0, 79.0, 130.0, 14.0);
+const LABEL: (f32, f32, f32, f32) = (156.0, 85.0, 130.0, 14.0);
 const LABEL_SIZE: f32 = 11.5;
 /// Nút − / + để chỉnh thời gian và nút đặt lại.
-const MINUS_BTN: (f32, f32, f32, f32) = (272.0, 56.0, 24.0, 24.0);
-const PLUS_BTN: (f32, f32, f32, f32) = (300.0, 56.0, 24.0, 24.0);
-const RESET: (f32, f32, f32, f32) = (332.0, 56.0, 24.0, 24.0);
+const MINUS_BTN: (f32, f32, f32, f32) = (292.0, 62.0, 24.0, 24.0);
+const PLUS_BTN: (f32, f32, f32, f32) = (320.0, 62.0, 24.0, 24.0);
+const RESET: (f32, f32, f32, f32) = (352.0, 62.0, 24.0, 24.0);
 const RESET_ICON: f32 = 15.0;
 /// Các nút viên thuốc.
 /// Đủ rộng cho tên riêng ("Descansa la vista"); tên dài hơn sẽ
 /// được cắt gọn bằng "…".
-const SHORT_PILL: (f32, f32, f32, f32) = (70.0, 102.0, 110.0, 22.0);
-const PLAY_PILL: (f32, f32, f32, f32) = (188.0, 102.0, 44.0, 22.0);
-const FOCUS_PILL: (f32, f32, f32, f32) = (240.0, 102.0, 110.0, 22.0);
+const SHORT_PILL: (f32, f32, f32, f32) = (90.0, 108.0, 110.0, 22.0);
+const PLAY_PILL: (f32, f32, f32, f32) = (208.0, 108.0, 44.0, 22.0);
+const FOCUS_PILL: (f32, f32, f32, f32) = (260.0, 108.0, 110.0, 22.0);
 
 /// Màu của pha: tập trung hoặc nghỉ ngơi.
 pub fn accent(phase: Phase) -> Color {

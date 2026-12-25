@@ -201,6 +201,11 @@ thread_local! {
     static LAYERED_RESET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Trả về true nếu Notch hiện đang bị loại khỏi ảnh chụp màn hình.
+pub fn is_excluded_from_capture() -> bool {
+    CAPTURE.with(|c| c.get())
+}
+
 /// Trả về true một lần nếu vừa tắt/bật lại `WS_EX_LAYERED` để đặt DisplayAffinity,
 /// báo cho renderer đẩy lại toàn bộ bitmap phân lớp ở khung hình tiếp theo.
 pub fn take_layered_reset() -> bool {

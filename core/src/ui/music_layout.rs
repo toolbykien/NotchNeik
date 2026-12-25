@@ -15,11 +15,11 @@ pub const PLAY_W: f32 = 44.0;
 pub const SKIP_W: f32 = 28.0;
 /// Khoảng cách giữa các nút liền kề (giống các viên thuốc Pomodoro).
 pub const BTN_GAP: f32 = 8.0;
-/// Tâm dọc của hàng điều khiển: kết thúc tại y = 120, trước vùng chấm trang
-/// (y = 121, D132).
-const BTN_Y: f32 = 109.0;
+/// Tâm dọc của hàng điều khiển: kết thúc tại y = 137, cân đối bên trong
+/// thân 156 dp và vẫn thoáng phía trên vùng mở dock (y = 146).
+const BTN_Y: f32 = 126.0;
 /// Tâm dọc của thanh tiến trình và nhãn thời gian.
-const BAR_Y: f32 = 87.0;
+const BAR_Y: f32 = 98.0;
 /// Chiều rộng thanh trượt âm lượng xuất hiện cạnh biểu tượng loa.
 pub const VOLUME_W: f32 = 72.0;
 /// Chiều rộng ảnh thu nhỏ video (chiều cao là [`ART`]) và vị trí bắt đầu
@@ -31,8 +31,8 @@ pub const SKIP_S: f64 = 10.0;
 /// Lề phải của thời gian còn lại.
 const RIGHT_MARGIN: f32 = 25.0;
 /// Ở chế độ Lời bài hát, đường phân cách dọc và vị trí bắt đầu cột lời.
-pub const LYRICS_SPLIT_X: f32 = 252.0;
-pub const LYRICS_COLUMN: Rect = Rect::new(264.0, 16.0, 234.0, 108.0);
+pub const LYRICS_SPLIT_X: f32 = 276.0;
+pub const LYRICS_COLUMN: Rect = Rect::new(288.0, 16.0, 250.0, 124.0);
 
 /// Các hình chữ nhật của trang, tương đối theo phần thân (gốc ở góc trên trái).
 #[derive(Clone, Debug, PartialEq)]
@@ -49,13 +49,17 @@ pub struct Layout {
     pub lyrics_btn: Rect,
     pub volume_btn: Rect,
     pub volume_slider: Rect,
+    /// Nút tìm kiếm / nhận diện bài hát ở góc trên bên phải.
+    pub recognize_btn: Rect,
+    /// Thanh hiển thị kết quả nhận diện bài hát dọc cạnh dưới notch.
+    pub recognize_bar: Rect,
     /// Chỉ dùng với video (rỗng với nhạc): −10 giây, +10 giây và mở cửa sổ phát.
     pub back: Rect,
     pub forward: Rect,
     pub open_btn: Rect,
 }
 
-/// Bố cục cho phần thân `body` (420×140, hoặc 520×140 ở chế độ Lời bài hát,
+/// Bố cục cho phần thân `body` (460×156, hoặc 560×156 ở chế độ Lời bài hát,
 /// nơi cột bên trái thu hẹp lại).
 pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
     let (x0, y0) = (body.x, body.y);
@@ -66,31 +70,36 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
         body.w - RIGHT_MARGIN
     };
     let bar_x = if lyrics_mode { 76.0 } else { 77.0 };
-    let bar_right = if lyrics_mode { 184.0 } else { 337.0 };
-    let play_x = if lyrics_mode { 131.0 } else { 210.0 };
+    let bar_right = if lyrics_mode { 208.0 } else { 377.0 };
+    let play_x = if lyrics_mode { 142.0 } else { 230.0 };
     let text_x = 100.0;
     let btn_y = y0 + BTN_Y;
     let play = Rect::from_center(Point::new(x0 + play_x, btn_y), PLAY_W, BTN);
     let prev = Rect::new(play.x - BTN_GAP - SKIP_W, play.y, SKIP_W, BTN);
     let next = Rect::new(play.right() + BTN_GAP, play.y, SKIP_W, BTN);
-    let (volume_btn, volume_slider) = if lyrics_mode {
-        (Rect::new(0.0, 0.0, 0.0, 0.0), Rect::new(0.0, 0.0, 0.0, 0.0))
-    } else {
-        let vb = square_at(x0 + 367.0, btn_y, BTN);
-        (vb, Rect::new(vb.x - BTN_GAP - VOLUME_W, btn_y - 7.0, VOLUME_W, 14.0))
-    };
-    let (open_btn, lyrics_btn) = if lyrics_mode {
-        (square_at(x0 + 216.0, btn_y, BTN), square_at(x0 + 53.0, btn_y, BTN))
+    let (volume_btn, volume_slider, recognize_btn, open_btn, lyrics_btn) = if lyrics_mode {
+        let lyrics = square_at(x0 + 52.0, btn_y, BTN);
+        let open = square_at(x0 + 232.0, btn_y, BTN);
+        let rec = square_at(x0 + LYRICS_SPLIT_X - 18.0, y0 + 18.0, 20.0);
+        (Rect::new(0.0, 0.0, 0.0, 0.0), Rect::new(0.0, 0.0, 0.0, 0.0), rec, open, lyrics)
     } else {
         let open = square_at(x0 + 53.0, btn_y, BTN);
         let lyrics = Rect::new(open.right() + BTN_GAP, open.y, BTN, BTN);
-        (open, lyrics)
+        let vb = square_at(x0 + 424.0, btn_y, BTN);
+        let rec = square_at(x0 + body.w - 25.0, y0 + 18.0, 20.0);
+        let vs = Rect::new(vb.x - BTN_GAP - VOLUME_W, btn_y - 7.0, VOLUME_W, 14.0);
+        (vb, vs, rec, open, lyrics)
+    };
+    let recognize_bar = if lyrics_mode {
+        Rect::new(x0 + 22.0, y0 + 148.0, LYRICS_SPLIT_X - 34.0, 22.0)
+    } else {
+        Rect::new(x0 + 22.0, y0 + 148.0, (body.w - 44.0).max(120.0), 22.0)
     };
     let times_y = y0 + BAR_Y - 10.0;
     Layout {
-        art: Rect::new(x0 + 22.0, y0 + 12.0, ART, ART),
-        title: Rect::new(x0 + text_x, y0 + 37.0, right - text_x, 20.0),
-        artist: Rect::new(x0 + text_x, y0 + 53.0, right - text_x, 20.0),
+        art: Rect::new(x0 + 22.0, y0 + 20.0, ART, ART),
+        title: Rect::new(x0 + text_x, y0 + 42.0, right - text_x, 20.0),
+        artist: Rect::new(x0 + text_x, y0 + 60.0, right - text_x, 20.0),
         elapsed: Rect::new(x0 + 25.0, times_y, bar_x - 25.0 - 4.0, 20.0),
         bar: Rect::new(x0 + bar_x, y0 + BAR_Y - 7.0, bar_right - bar_x, 14.0),
         remaining: Rect::new(x0 + bar_right + 6.0, times_y, right - bar_right - 6.0, 20.0),
@@ -100,6 +109,8 @@ pub fn layout(body: Rect, lyrics_mode: bool) -> Layout {
         lyrics_btn,
         volume_btn,
         volume_slider,
+        recognize_btn,
+        recognize_bar,
         back: Rect::new(0.0, 0.0, 0.0, 0.0),
         forward: Rect::new(0.0, 0.0, 0.0, 0.0),
         open_btn,
@@ -206,25 +217,25 @@ mod tests {
 
     #[test]
     fn layout_matches_the_spec() {
-        let l = layout(Rect::new(0.0, 0.0, 420.0, 140.0), false);
-        assert_eq!(l.art, Rect::new(22.0, 12.0, 62.0, 62.0));
-        assert_eq!((l.bar.x, l.bar.right(), l.bar.center().y), (77.0, 337.0, 87.0));
-        // Hàng điều khiển: các viên thuốc 22 như của Pomodoro, nút phát rộng
-        // hơn và căn giữa trang.
-        assert_eq!((l.play.center().x, l.play.center().y), (210.0, 109.0));
+        let l = layout(Rect::new(0.0, 0.0, 460.0, 156.0), false);
+        assert_eq!(l.art, Rect::new(22.0, 20.0, 62.0, 62.0));
+        assert_eq!((l.bar.x, l.bar.right(), l.bar.center().y), (77.0, 377.0, 98.0));
+        assert_eq!((l.play.center().x, l.play.center().y), (230.0, 126.0));
         assert_eq!((l.play.w, l.play.h), (PLAY_W, BTN));
         assert_eq!((l.prev.w, l.next.w), (SKIP_W, SKIP_W));
         assert_eq!(l.prev.right() + BTN_GAP, l.play.x);
         assert_eq!(l.play.right() + BTN_GAP, l.next.x);
-        assert_eq!(l.remaining.right(), 420.0 - 25.0);
-        assert_eq!((l.open_btn.center().x, l.open_btn.center().y), (53.0, 109.0));
-        assert_eq!((l.lyrics_btn.center().x, l.lyrics_btn.center().y), (83.0, 109.0));
-        assert_eq!(l.volume_btn.center().y, 109.0);
+        assert_eq!(l.remaining.right(), 460.0 - 25.0);
+        assert_eq!((l.open_btn.center().x, l.open_btn.center().y), (53.0, 126.0));
+        assert_eq!((l.lyrics_btn.center().x, l.lyrics_btn.center().y), (83.0, 126.0));
+        assert_eq!(l.volume_btn.center().y, 126.0);
+        assert!(l.recognize_btn.bottom() <= l.title.y, "nút tìm kiếm nằm ở góc trên phải");
+        assert!(l.recognize_btn.right() <= 460.0 - 15.0);
+        assert!(l.recognize_bar.y >= l.play.bottom());
         assert_eq!(l.title.x, 100.0);
-        assert_eq!(l.title.center().y, 47.0);
-        assert_eq!(l.artist.center().y, 63.0);
+        assert_eq!(l.title.center().y, 52.0);
+        assert_eq!(l.artist.center().y, 70.0);
         assert_eq!(l.elapsed.x, 25.0);
-        // Thanh trượt âm lượng nằm bên trái loa, cùng hàng, không chạm nút tiếp.
         assert!(l.volume_slider.right() <= l.volume_btn.x);
         assert!(
             l.volume_slider.x >= l.next.right() + BTN_GAP,
@@ -237,31 +248,27 @@ mod tests {
 
     #[test]
     fn video_layout_matches_the_spec() {
-        let body = Rect::new(0.0, 0.0, 420.0, 140.0);
+        let body = Rect::new(0.0, 0.0, 460.0, 156.0);
         let (v, m) = (video_layout(body), layout(body, false));
-        assert_eq!(v.art, Rect::new(22.0, 12.0, 110.0, 62.0));
+        assert_eq!(v.art, Rect::new(22.0, 20.0, 110.0, 62.0));
         assert_eq!((v.title.x, v.artist.x), (144.0, 144.0));
-        assert_eq!((v.title.right(), v.artist.right()), (395.0, 395.0));
-        // Những phần không đổi so với nhạc.
+        assert_eq!((v.title.right(), v.artist.right()), (435.0, 435.0));
         assert_eq!((v.bar, v.elapsed, v.remaining), (m.bar, m.elapsed, m.remaining));
         assert_eq!((v.play, v.volume_btn, v.volume_slider), (m.play, m.volume_btn, m.volume_slider));
-        // Từ trái sang phải: cửa sổ, lời | trước, −10, tạm dừng,
-        // +10, tiếp | âm lượng.
         assert_eq!((v.open_btn.center().x, v.lyrics_btn.center().x), (53.0, 83.0));
-        assert_eq!((v.prev.x, v.back.x, v.forward.x, v.next.x), (116.0, 152.0, 240.0, 276.0));
         let row = [v.open_btn, v.lyrics_btn, v.prev, v.back, v.play, v.forward, v.next, v.volume_btn];
         for p in row.windows(2) {
             assert!(p[1].x - p[0].right() >= BTN_GAP, "{:?} sát {:?}", p[0], p[1]);
         }
-        assert!(row.iter().all(|r| r.bottom() <= 120.0));
-        // Đi theo gốc phần thân, giống bố cục nhạc.
-        assert_eq!(video_layout(Rect::new(100.0, 50.0, 420.0, 140.0)).back.x, 252.0);
+        assert!(row.iter().all(|r| r.bottom() <= 140.0));
+        assert!(v.recognize_btn.bottom() <= v.title.y, "nút tìm kiếm nằm ở góc trên phải");
+        assert_eq!(video_layout(Rect::new(100.0, 50.0, 460.0, 156.0)).back.x, 272.0);
     }
 
     #[test]
     fn music_has_no_video_buttons() {
-        for (w, lyrics) in [(420.0, false), (520.0, true)] {
-            let l = layout(Rect::new(0.0, 0.0, w, 140.0), lyrics);
+        for (w, lyrics) in [(460.0, false), (560.0, true)] {
+            let l = layout(Rect::new(0.0, 0.0, w, 156.0), lyrics);
             assert!([l.back, l.forward].iter().all(|r| r.w == 0.0));
             assert_eq!(l.open_btn.w, BTN);
         }
@@ -291,16 +298,13 @@ mod tests {
 
     #[test]
     fn controls_sit_above_the_page_dots() {
-        // Các chấm trang nằm ở y = 133 của phần thân và vùng rê chuột bắt đầu
-        // ở 121 (`pages::header`); hàng điều khiển kết thúc trước đó ở cả hai bố cục.
-        for (w, lyrics) in [(420.0, false), (520.0, true)] {
-            let l = layout(Rect::new(0.0, 0.0, w, 140.0), lyrics);
-            for r in [l.prev, l.play, l.next, l.lyrics_btn] {
-                assert!(r.bottom() <= 120.0, "{r:?} (lời bài hát: {lyrics})");
+        for (w, lyrics) in [(460.0, false), (560.0, true)] {
+            let l = layout(Rect::new(0.0, 0.0, w, 156.0), lyrics);
+            for r in [l.prev, l.play, l.next, l.lyrics_btn, l.recognize_btn] {
+                assert!(r.bottom() <= 140.0, "{r:?} (lời bài hát: {lyrics})");
+                assert!(r.bottom() <= l.recognize_bar.y, "{r:?} đè lên {:?}", l.recognize_bar);
             }
-            // Và thanh tiến trình không chạm hàng điều khiển.
             assert!(l.bar.bottom() <= l.play.y, "{:?} chạm {:?}", l.bar, l.play);
-            // Thời gian nằm dưới dòng tên nghệ sĩ.
             assert!(l.elapsed.y >= l.artist.center().y + 8.0, "{:?}", l.elapsed);
         }
     }
@@ -315,26 +319,28 @@ mod tests {
 
     #[test]
     fn layout_follows_the_body_origin() {
-        let l = layout(Rect::new(100.0, 50.0, 420.0, 140.0), false);
-        assert_eq!(l.art, Rect::new(122.0, 62.0, 62.0, 62.0));
-        assert_eq!(l.play.center().y, 50.0 + 109.0);
-        assert_eq!(l.volume_slider.center().y, 50.0 + 109.0);
+        let l = layout(Rect::new(100.0, 50.0, 460.0, 156.0), false);
+        assert_eq!(l.art, Rect::new(122.0, 70.0, 62.0, 62.0));
+        assert_eq!(l.play.center().y, 50.0 + 126.0);
+        assert_eq!(l.volume_slider.center().y, 50.0 + 126.0);
     }
 
     #[test]
     fn lyrics_layout_squeezes_the_left_column() {
-        let l = layout(Rect::new(0.0, 0.0, 520.0, 140.0), true);
-        assert_eq!((l.bar.x, l.bar.right()), (76.0, 184.0));
-        assert_eq!(l.play.center().x, 131.0);
+        let l = layout(Rect::new(0.0, 0.0, 560.0, 156.0), true);
+        assert_eq!((l.bar.x, l.bar.right()), (76.0, 208.0));
+        assert_eq!(l.play.center().x, 142.0);
         assert_eq!(l.prev.right() + BTN_GAP, l.play.x);
         assert_eq!(l.play.right() + BTN_GAP, l.next.x);
         assert!(l.prev.x >= l.lyrics_btn.right() + BTN_GAP, "{:?} đè lên {:?}", l.prev, l.lyrics_btn);
         assert!(l.open_btn.x >= l.next.right() + BTN_GAP, "{:?} đè lên {:?}", l.open_btn, l.next);
         assert!(l.open_btn.right() < LYRICS_SPLIT_X);
+        assert!(l.recognize_btn.bottom() <= l.title.y, "nút tìm kiếm nằm ở góc trên phải cột trái");
+        assert!(l.recognize_btn.right() <= LYRICS_SPLIT_X);
         assert!(l.next.right() < LYRICS_SPLIT_X);
         assert!(l.remaining.right() < LYRICS_SPLIT_X);
         assert!(l.title.right() <= LYRICS_SPLIT_X);
-        assert_eq!(l.art, Rect::new(22.0, 12.0, 62.0, 62.0));
+        assert_eq!(l.art, Rect::new(22.0, 20.0, 62.0, 62.0));
     }
 
     #[test]

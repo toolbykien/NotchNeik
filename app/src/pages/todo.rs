@@ -20,13 +20,13 @@ const NOTHING: Text = Text::new("Nothing for today", "Không có việc hôm nay
 const FULL: Text = Text::new("Full", "Đầy");
 const PLANNER: Text = Text::new("Calendar", "Lịch");
 
-/// Bộ đếm, ô nhập và các hàng (dp, tương đối theo phần thân 420×140).
-const COUNTER: (f32, f32, f32, f32) = (40.0, 40.0, 64.0, 22.0);
+/// Bộ đếm, ô nhập và các hàng (dp, tương đối theo phần thân 460×156).
+const COUNTER: (f32, f32, f32, f32) = (40.0, 42.0, 64.0, 22.0);
 const COUNTER_SIZE: f32 = 11.5;
-const FIELD: (f32, f32, f32, f32) = (108.0, 40.0, 164.0, 22.0);
-const PLANNER_PILL: (f32, f32, f32, f32) = (278.0, 40.0, 102.0, 22.0);
-const ROWS: (f32, f32, f32, f32) = (40.0, 66.0, 340.0, 60.0);
-const ROW_H: f32 = 20.0;
+const FIELD: (f32, f32, f32, f32) = (108.0, 42.0, 204.0, 22.0);
+const PLANNER_PILL: (f32, f32, f32, f32) = (318.0, 42.0, 102.0, 22.0);
+const ROWS: (f32, f32, f32, f32) = (40.0, 70.0, 380.0, 68.0);
+const ROW_H: f32 = 22.0;
 const VISIBLE_ROWS: usize = 3;
 const ROW_SIZE: f32 = 12.5;
 const EMPTY_SIZE: f32 = 12.0;

@@ -29,6 +29,28 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_MOUSEMOVE => {
+                if let Some((start, orig_x, orig_y)) = self.drag_island {
+                    let mut cur = POINT::default();
+                    if unsafe { GetCursorPos(&mut cur) }.is_ok() {
+                        let s = self.gfx.scale().max(0.5);
+                        let dx = ((cur.x - start.x) as f32 / s).round() as i32;
+                        let dy = ((cur.y - start.y) as f32 / s).round() as i32;
+                        self.st.settings.offset_x = (orig_x + dx).clamp(-2000, 2000);
+                        let is_floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
+                            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
+                        if is_floating {
+                            let signed_dy = if self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter {
+                                orig_y - dy
+                            } else {
+                                orig_y + dy
+                            };
+                            self.st.settings.offset_y = signed_dy.clamp(0, 1200);
+                        }
+                        self.layout_surface();
+                        self.request_frame();
+                    }
+                    return Some(LRESULT(0));
+                }
                 let p = self.mouse_dip(lp);
                 if self.over_stale_mask(p) {
                     // Con trỏ nằm trên phần mặt nạ cũ mà đường viền đã rời khỏi:
@@ -61,6 +83,7 @@ impl App {
                 if !self.hovering {
                     self.hovering = true;
                     self.track_leave();
+                    self.sync_leave_check_timer();
                     let now = clock::mono();
                     if !self.expanded && self.peek.is_some() {
                         // Khi đang trỏ vào thông báo: không tự mở trang và không
@@ -85,7 +108,20 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                if msg == WM_LBUTTONDOWN && unsafe { GetKeyState(VK_MENU.0 as i32) } < 0 {
+                    let mut pt = POINT::default();
+                    if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                        self.drag_island = Some((pt, self.st.settings.offset_x, self.st.settings.offset_y));
+                        unsafe { SetCapture(self.hwnd) };
+                    }
+                    return Some(LRESULT(0));
+                }
                 let p = self.mouse_dip(lp);
+                if !self.hovering && self.hovering_inside(p) {
+                    self.hovering = true;
+                    self.track_leave();
+                    self.sync_leave_check_timer();
+                }
                 self.dbl_press = msg == WM_LBUTTONDBLCLK;
                 self.empty_press = false;
                 self.input.mouse = Some(p);
@@ -99,8 +135,8 @@ impl App {
                     self.cancel_empty_click();
                 }
                 unsafe { SetCapture(self.hwnd) };
-                if !self.expanded && self.peek.is_some() && self.input.pressed_id.is_some() {
-                    // Nút trên thông báo (Drink): giao diện xử lý lúc nhả chuột.
+                if !self.expanded && (self.peek.is_some() || self.st.recording.active) && self.input.pressed_id.is_some() {
+                    // Nút trên thông báo (Drink) hoặc viên thuốc quay GIF: giao diện xử lý lúc nhả chuột.
                 } else if !self.expanded && !self.dbl_press {
                     if self.peek.is_none()
                         && self.st.mascot.is_some()
@@ -164,6 +200,21 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_LBUTTONUP => {
+                if self.drag_island.take().is_some() {
+                    self.release_mouse();
+                    self.save_settings();
+                    self.refresh_settings_window();
+                    if !self.cursor_over_notch() {
+                        if self.hovering {
+                            self.pointer_left();
+                        } else {
+                            self.let_go();
+                        }
+                    } else if self.hovering {
+                        self.track_leave();
+                    }
+                    return Some(LRESULT(0));
+                }
                 let p = self.mouse_dip(lp);
                 self.input.mouse = Some(p);
                 let hit = self.hit_at(p).map(|h| h.id);
@@ -184,7 +235,7 @@ impl App {
                     && empty_space_click(self.expanded, self.planner_open, self.text_focus, false, self.st.pinned, false)
                         == EmptyClickAction::ArmClose
                 {
-                    self.empty_click_pending = true;
+                    self.empty_click_due = Some(clock::mono() + EMPTY_CLICK_MS as f64 / 1000.0);
                     unsafe {
                         SetTimer(self.hwnd, TIMER_EMPTY_CLICK, EMPTY_CLICK_MS, None);
                     }
@@ -193,16 +244,33 @@ impl App {
                     self.input.mouse = None;
                     if self.hovering {
                         self.pointer_left();
+                    } else if self.expanded {
+                        self.let_go();
                     }
+                } else if self.hovering {
+                    // `ReleaseCapture()` có thể hủy `TME_LEAVE` trên Windows.
+                    self.track_leave();
                 }
                 self.request_frame();
                 Some(LRESULT(0))
             }
             WM_CAPTURECHANGED_ => {
+                if self.drag_island.take().is_some() {
+                    self.save_settings();
+                }
                 self.empty_press = false;
                 if lp.0 != self.hwnd.0 as isize && (self.input.down || self.input.pressed_id.is_some()) {
                     self.input.down = false;
                     self.input.pressed_id = None;
+                    if !self.cursor_over_notch() {
+                        if self.hovering {
+                            self.pointer_left();
+                        } else if self.expanded {
+                            self.let_go();
+                        }
+                    } else if self.hovering {
+                        self.track_leave();
+                    }
                     self.request_frame();
                 }
                 Some(LRESULT(0))
@@ -319,6 +387,17 @@ impl App {
                     self.input.focused = None;
                     self.input.edit = None;
                     self.set_noactivate(true);
+                    if !self.planner_open {
+                        if !self.cursor_over_notch() {
+                            if self.hovering {
+                                self.pointer_left();
+                            } else {
+                                self.let_go();
+                            }
+                        } else if self.hovering {
+                            self.track_leave();
+                        }
+                    }
                     self.request_frame();
                 }
                 // Nhấp ra ngoài notch (cửa sổ khác được kích hoạt) sẽ đóng bảng
@@ -571,7 +650,15 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_SERVICES);
                 }
                 if self.services.is_none() {
-                    self.services = Some(services::Services::start(&self.sink, &needs(&self.st.settings)));
+                    let s = services::Services::start(&self.sink, &needs(&self.st.settings));
+                    s.set_lyrics_options(
+                        needs(&self.st.settings).lyrics,
+                        self.st.settings.lyrics_sponsorblock,
+                        self.st.settings.lyrics_netease,
+                    );
+                    let mut s = s;
+                    s.set_weather_city(&self.st.settings.weather_city);
+                    self.services = Some(s);
                 }
             }
             TIMER_UPDATE_CHECK => {
@@ -585,6 +672,22 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_CAPTURE_DELAY);
                 }
                 self.finish_begin_capture();
+            }
+            TIMER_LYRICS => {
+                unsafe {
+                    let _ = KillTimer(self.hwnd, TIMER_LYRICS);
+                }
+                self.request_frame();
+            }
+            TIMER_LEAVE_CHECK => {
+                if !(self.expanded && self.hovering) {
+                    self.sync_leave_check_timer();
+                } else {
+                    self.last_leave_check = clock::mono();
+                    if self.free_to_collapse() && !self.cursor_over_notch() {
+                        self.pointer_left();
+                    }
+                }
             }
             TIMER_MINUTE => {
                 self.schedule_minute_timer();
@@ -890,7 +993,64 @@ impl App {
                 self.check_rest();
             }
             AppEvent::MediaArt { track_key, art } => state::apply_art(&mut self.st, &track_key, art),
-            AppEvent::Lyrics { track_key, result } => state::apply_lyrics(&mut self.st, &track_key, result),
+            AppEvent::Lyrics { track_key, result } => {
+                state::apply_lyrics(&mut self.st, &track_key, result);
+                self.schedule_lyrics_deadline();
+            }
+            AppEvent::Weather(info) => {
+                self.st.weather = Some(info);
+            }
+            AppEvent::Telemetry(snap) => {
+                self.st.telemetry = snap;
+            }
+            AppEvent::RecordTick { elapsed_s, paused } => {
+                self.st.recording.active = true;
+                self.st.recording.elapsed_s = elapsed_s;
+                self.st.recording.paused = paused;
+            }
+            AppEvent::RecordSaved(res) => {
+                self.recorder = None;
+                self.st.recording = Default::default();
+                match res {
+                    Ok(path) => {
+                        pinfo!("recorder: saved {path}");
+                        let n = self.st.store.shelf.add(&[path], clock::local_now());
+                        if n > 0 {
+                            self.sync_landrop_files();
+                            self.refresh_shelf();
+                            self.store_changed();
+                            self.island.gulp();
+                        }
+                    }
+                    Err(e) => pwarn!("recorder: failed ({e})"),
+                }
+            }
+            AppEvent::AppNotice(n) => {
+                self.offer_system(PeekKind::AppNotice {
+                    app: n.app,
+                    title: n.title,
+                    body: n.body,
+                });
+            }
+            AppEvent::DiscordVoice(d) => {
+                self.st.discord = d;
+            }
+            AppEvent::SongRecognized(res) => {
+                self.st.recognize = match res {
+                    Ok(Some(track)) => {
+                        pinfo!("recognize: found track");
+                        state::RecognizeState::Found(track)
+                    }
+                    Ok(None) => {
+                        pinfo!("recognize: no match");
+                        state::RecognizeState::NotFound
+                    }
+                    Err(e) => {
+                        pwarn!("recognize: failed ({e})");
+                        state::RecognizeState::Error(e)
+                    }
+                };
+            }
             AppEvent::ShelfStat(found) => self.apply_shelf_stat(found),
             AppEvent::ShelfThumb { path, image } => {
                 // Chỉ gán nếu vẫn đang chờ (một lần GPU nghỉ có thể đã xóa hết).
@@ -1008,6 +1168,11 @@ impl App {
             AppEvent::Network { online, wifi } => {
                 if online {
                     self.last_wifi = wifi;
+                    if self.st.weather.is_none() {
+                        if let Some(s) = &self.services {
+                            s.refresh_weather();
+                        }
+                    }
                 }
                 let now = clock::mono();
                 let news = self.net.update(online, now, quiet(now, self.resumed_at, RESUME_QUIET_S));

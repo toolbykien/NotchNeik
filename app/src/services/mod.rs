@@ -7,6 +7,7 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod capture_helper;
 pub mod clipboard;
+pub mod discord;
 pub mod fullscreen;
 pub mod gamepad;
 pub mod hid_battery;
@@ -18,12 +19,17 @@ pub mod landrop;
 pub mod lyrics;
 pub mod media;
 pub mod network;
+pub mod notifications;
 pub mod ocr;
 pub mod power;
+pub mod recognize;
+pub mod recorder;
 pub mod screenshot;
 pub mod shelf_worker;
 pub mod sound;
+pub mod telemetry;
 pub mod updater;
+pub mod weather;
 
 use crate::commands::MediaCmd;
 use crate::events::EventSink;
@@ -54,6 +60,16 @@ pub struct Services {
     bt_devices: Option<bool>,
     /// Luồng độ sáng đã khởi động (không dừng được: D97; chỉ tắt tiếng báo).
     brightness_started: bool,
+    /// Dịch vụ Thời tiết nền (Open-Meteo).
+    weather: Option<weather::WeatherService>,
+    /// Thành phố thời tiết gần nhất đã gửi cho dịch vụ.
+    weather_city: String,
+    /// Dịch vụ giám sát hệ thống CPU / RAM / GPU VRAM / Mạng.
+    telemetry: Option<telemetry::TelemetryService>,
+    /// Theo dõi toast thông báo ứng dụng Windows qua UI Automation.
+    notifications: Option<notifications::NotificationService>,
+    /// Theo dõi trạng thái & điều khiển nhanh giọng nói Discord qua WASAPI.
+    discord: Option<discord::DiscordService>,
 }
 
 /// Luồng hiện tại làm việc nền không gấp (lời bài hát, ảnh thu nhỏ, khóa Run,
@@ -165,6 +181,23 @@ impl Services {
         toggle(&mut self.keys, needs.keys, "keys", || {
             try_start("keys", "no Caps Lock or language HUD", keys::KeysService::start(sink.clone()))
         });
+        let city = self.weather_city.clone();
+        toggle(&mut self.weather, needs.weather, "weather", || {
+            try_start("weather", "weather disabled", weather::WeatherService::start(sink.clone(), city))
+        });
+        toggle(&mut self.telemetry, needs.telemetry, "telemetry", || {
+            try_start("telemetry", "telemetry disabled", telemetry::TelemetryService::start(sink.clone()))
+        });
+        toggle(&mut self.notifications, needs.app_notifications, "notifications", || {
+            try_start(
+                "notify",
+                "app notifications disabled",
+                notifications::NotificationService::start(sink.clone()),
+            )
+        });
+        toggle(&mut self.discord, needs.discord, "discord", || {
+            try_start("discord", "discord voice disabled", discord::DiscordService::start(sink.clone()))
+        });
         if let Some(l) = &self.lyrics {
             l.set_online(needs.lyrics);
         }
@@ -190,6 +223,38 @@ impl Services {
         }
     }
 
+    /// Cập nhật thành phố thời tiết và báo dịch vụ nếu đang chạy.
+    pub fn set_weather_city(&mut self, city: &str) {
+        let trimmed = city.trim().to_string();
+        if self.weather_city != trimmed {
+            self.weather_city = trimmed.clone();
+            if let Some(w) = &self.weather {
+                w.set_city(&trimmed);
+            }
+        }
+    }
+
+    /// Yêu cầu làm mới dữ liệu Thời tiết ngay.
+    pub fn refresh_weather(&self) {
+        if let Some(w) = &self.weather {
+            w.refresh();
+        }
+    }
+
+    /// Đảo trạng thái tắt mic mặc định cho Discord.
+    pub fn discord_toggle_mute(&self) {
+        if let Some(d) = &self.discord {
+            d.toggle_mute();
+        }
+    }
+
+    /// Đảo trạng thái tắt tiếng Discord + tắt mic.
+    pub fn discord_toggle_deafen(&self) {
+        if let Some(d) = &self.discord {
+            d.toggle_deafen();
+        }
+    }
+
     /// Dừng dịch vụ phương tiện cho tới khi đóng app: nội dung đang phát sẽ
     /// do các sự kiện kiểm thử cung cấp.
     pub fn simulate_media(&mut self) {
@@ -201,6 +266,13 @@ impl Services {
     pub fn media_cmd(&self, cmd: MediaCmd) {
         if let Some(m) = &self.media {
             m.send(cmd);
+        }
+    }
+
+    /// Cập nhật cờ bật/tắt chi tiết của dịch vụ lời bài hát.
+    pub fn set_lyrics_options(&self, online: bool, sponsorblock: bool, netease: bool) {
+        if let Some(l) = &self.lyrics {
+            l.set_options(online, sponsorblock, netease);
         }
     }
 

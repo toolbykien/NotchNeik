@@ -151,6 +151,17 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             name.clone(),
             format!("{LOW_BATTERY_TEXT} · {}", notchneik_core::i18n::percent(percent)),
         ),
+        PeekKind::AppNotice { app, title, body } => {
+            let head = if title.is_empty() { app.clone() } else { title.clone() };
+            let sub = if body.is_empty() {
+                app.clone()
+            } else if title.is_empty() {
+                body.clone()
+            } else {
+                format!("{app} · {body}")
+            };
+            (head, sub)
+        }
         PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart => (String::new(), String::new()),
     };
     (title, sub)
@@ -211,6 +222,13 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
                 palette::RED,
             );
             ui.c.icon(device_icon(*kind), Rect::from_center(icon_c, 13.0, 13.0), Color::white(0.95));
+        }
+        PeekKind::AppNotice { .. } => {
+            title_w = 236.0;
+            ui.c.fill_circle_glow(icon_c, 21.0, palette::AURORA_VIOLET.with_alpha(0.24));
+            ui.c.fill_circle(icon_c, 16.0, palette::AURORA_VIOLET.with_alpha(0.18));
+            ui.c.stroke_circle(icon_c, 16.0, palette::AURORA_VIOLET.with_alpha(0.32), 1.0);
+            ui.c.icon(Icon::Bell, Rect::from_center(icon_c, 17.0, 17.0), palette::AURORA_VIOLET);
         }
         PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart => return,
     }
@@ -470,13 +488,48 @@ pub fn closed_art_rect(st: &AppState, body: Rect) -> Option<(Rect, f32)> {
     }
 }
 
-/// Notch khi đóng (mục 5.6): vòng pin ở x=20 (hoặc đĩa xoay khi có nhạc /
-/// ảnh thu nhỏ với video), giờ/tên bài/lời bài hát căn giữa và bộ cân bằng âm thanh bên phải.
-pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
+/// Notch khi đóng (mục 5.6): khi đang quay GIF sẽ hiện viên thuốc ghi hình
+/// (chấm đỏ nhấp nháy, MM:SS, nút Tạm dừng/Tiếp tục và Dừng).
+pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
     if body.h < 16.0 {
         return;
     }
     let cy = body.center().y;
+    if st.recording.active {
+        let paused = st.recording.paused;
+        let pulse = if paused {
+            0.85
+        } else {
+            0.45 + 0.55 * ((st.now * 3.8).sin() * 0.5 + 0.5) as f32
+        };
+        let dot_col = if paused { palette::YELLOW } else { palette::RED };
+        let dot_c = Point::new(body.x + 18.0, cy);
+        if !paused {
+            ui.c.fill_circle_glow(dot_c, 7.5, dot_col.with_alpha(0.32 * pulse));
+        }
+        ui.c.fill_circle(dot_c, 4.2, dot_col.with_alpha(pulse));
+        let mins = st.recording.elapsed_s / 60;
+        let secs = st.recording.elapsed_s % 60;
+        let timer = format!("{mins:02}:{secs:02}");
+        ui.c.text(
+            &timer,
+            Rect::new(body.x + 30.0, body.y, (body.w - 92.0).max(40.0), body.h),
+            &TextStyle::new(13.0).weight(Weight::Semibold).tabular().color(palette::TEXT),
+        );
+        let pause_r = Rect::new(body.right() - 52.0, cy - 10.0, 20.0, 20.0);
+        let stop_r = Rect::new(body.right() - 28.0, cy - 10.0, 20.0, 20.0);
+        let pause_ico = if paused { Icon::Play } else { Icon::Pause };
+        if ui.icon_button(wid("rec.pause"), pause_r, pause_ico, palette::TEXT, 11.5).clicked {
+            st.cmds.push(Command::RecordTogglePause);
+        }
+        if ui.icon_button(wid("rec.stop"), stop_r, Icon::Square, palette::RED, 11.0).clicked {
+            st.cmds.push(Command::RecordStop);
+        }
+        if !paused {
+            ui.request_live_fps(12.0);
+        }
+        return;
+    }
     if !st.hide_music_art {
         match closed_video(st) {
             Some(m) => {
@@ -531,16 +584,30 @@ pub fn draw_closed(ui: &mut Ui, st: &AppState, body: Rect) {
         let text = closed_label(st);
         ui.c.text(&text, text_box, &style);
     }
-    if st.settings.closed_lyrics
-        && st.media.as_ref().is_some_and(|m| m.is_playing())
-        && st.lyrics.status == crate::state::LyricsStatus::Found
-    {
-        ui.request_live_fps(12.0);
-    } else if st.settings.closed_song_title && !st.closed_title.last_title.is_empty() && st.media.as_ref().is_none_or(|m| !m.is_playing()) {
+    if st.settings.closed_song_title && !st.closed_title.last_title.is_empty() && st.media.as_ref().is_none_or(|m| !m.is_playing()) {
         ui.request_live_fps(2.0);
     }
     if let Some(m) = st.media.as_ref().filter(|_| st.settings.equalizer) {
         draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now);
+    }
+    if st.discord.in_voice {
+        let dot_c = if st.media.as_ref().is_some_and(|_| st.settings.equalizer) {
+            Point::new(body.right() - 34.0, cy)
+        } else {
+            Point::new(body.right() - 16.0, cy)
+        };
+        let (col, pulse) = if st.discord.muted || st.discord.deafened {
+            (palette::RED, 1.0)
+        } else if st.discord.speaking {
+            ui.request_live_fps(12.0);
+            (palette::GREEN, 0.55 + 0.45 * ((st.now * 6.0).sin() * 0.5 + 0.5) as f32)
+        } else {
+            (palette::AURORA_VIOLET, 0.92)
+        };
+        if st.discord.speaking && !st.discord.muted && !st.discord.deafened {
+            ui.c.fill_circle_glow(dot_c, 6.0, col.with_alpha(0.35 * pulse));
+        }
+        ui.c.fill_circle(dot_c, 2.8, col.with_alpha(pulse));
     }
 }
 
@@ -551,7 +618,7 @@ pub const CLOSED_VIDEO_SIDE: f32 = 52.0;
 const CLOSED_THUMB: (f32, f32) = (35.5, 20.0);
 /// Chiều rộng mặc định và tối đa của notch khi đóng.
 pub const CLOSED_W: f32 = 150.0;
-pub const CLOSED_MAX_W: f32 = 340.0;
+pub const CLOSED_MAX_W: f32 = 420.0;
 /// Chiều rộng tối đa khi hiển thị dòng lời bài hát trên notch đóng.
 pub const CLOSED_LYRIC_MAX_W: f32 = 460.0;
 /// Thời gian giữ tên bài cũ khi đổi bài để không nháy về ngày giờ.
@@ -595,7 +662,17 @@ pub fn closed_side(st: &AppState) -> f32 {
 fn clock_label(st: &AppState) -> String {
     let time = winfmt::time_short(&st.local, st.settings.time_format);
     if st.settings.clock_date {
-        format!("{} · {time}", winfmt::date_long(&st.local, st.settings.date_format))
+        let date = winfmt::date_long(&st.local, st.settings.date_format);
+        if st.settings.show_lunar {
+            let l = notchneik_core::lunar::solar_to_lunar(notchneik_core::datetime::Date {
+                year: st.local.year,
+                month: st.local.month,
+                day: st.local.day,
+            });
+            format!("{date} ({}) · {time}", notchneik_core::lunar::format_short(l))
+        } else {
+            format!("{date} · {time}")
+        }
     } else {
         time
     }
@@ -617,12 +694,53 @@ pub fn current_closed_lyric(st: &AppState) -> Option<String> {
     (!line.is_empty()).then(|| line.to_string())
 }
 
+/// Lấy dòng lời bài hát bằng `LyricClock` mượt (nhận biết tạm dừng & playback_rate).
+fn tick_closed_lyric(st: &mut AppState) -> Option<String> {
+    if !st.settings.closed_lyrics {
+        return None;
+    }
+    let m = st.media.as_ref()?;
+    if st.closed_title.lyric_track_key != m.track_key {
+        st.closed_title.lyric_track_key = m.track_key.clone();
+        st.closed_title.lyric_clock.reset();
+    }
+    let pos = m.timeline.position_at(st.now);
+    let smooth_t = st.closed_title.lyric_clock.tick(st.now, pos, m.is_playing(), m.timeline.rate);
+    if !m.is_playing() || st.lyrics.status != crate::state::LyricsStatus::Found || st.lyrics.track_key != m.track_key {
+        return None;
+    }
+    let lyrics = st.lyrics.lyrics.as_ref().filter(|l| l.synced && !l.is_empty())?;
+    let t = crate::pages::lyrics::sync_time_with_offset(smooth_t, st.settings.lyrics_sync_offset);
+    let idx = lyrics.line_index_at(t)?;
+    let line = lyrics.lines.get(idx)?.text.trim();
+    (!line.is_empty()).then(|| line.to_string())
+}
+
+/// Khoảng chờ (ms) tới đúng dòng lời bài hát kế tiếp để đặt timer đánh thức
+/// hạt nhân, giữ CPU ~0% giữa hai câu hát trên Notch đóng.
+pub fn next_closed_lyric_wait_ms(st: &AppState) -> Option<u32> {
+    if !st.settings.closed_lyrics {
+        return None;
+    }
+    let m = st.media.as_ref().filter(|m| m.is_playing())?;
+    let rate = notchneik_core::timeline::usable_rate(m.timeline.rate);
+    if rate <= 0.0 || st.lyrics.status != crate::state::LyricsStatus::Found || st.lyrics.track_key != m.track_key {
+        return None;
+    }
+    let lyrics = st.lyrics.lyrics.as_ref().filter(|l| l.synced && !l.is_empty())?;
+    let raw_t = m.timeline.position_at(st.now);
+    let t = crate::pages::lyrics::sync_time_with_offset(raw_t, st.settings.lyrics_sync_offset);
+    let next_s = lyrics.next_change_after(t)?;
+    let wait_s = ((next_s - t) / rate).max(0.0);
+    Some((wait_s * 1000.0).ceil().clamp(16.0, 60_000.0) as u32)
+}
+
 /// Cập nhật nhãn notch đóng với lời bài hát trực tiếp (nếu bật và có lời đồng
 /// bộ), thời gian giữ tên bài khi chuyển bài, và chỉ chạy hiệu ứng crossfade
 /// khi liên quan đến lời/tên bài hát (không chạy khi chỉ đổi giờ/phút).
 pub fn update_closed_title(st: &mut AppState) {
     let clock_text = clock_label(st);
-    let (target, is_dynamic, is_lyric) = if let Some(line) = current_closed_lyric(st) {
+    let (target, is_dynamic, is_lyric) = if let Some(line) = tick_closed_lyric(st) {
         if st.settings.closed_song_title {
             if let Some(title) = st
                 .media

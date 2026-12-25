@@ -55,6 +55,8 @@ pub enum PeekKind {
         kind: notchneik_core::devices::DeviceKind,
         percent: u8,
     },
+    /// Thông báo toast từ ứng dụng Windows khác.
+    AppNotice { app: String, title: String, body: String },
 }
 
 /// Một HUD nhỏ gọn kích thước 220×36 (đặc tả thông báo và HUD, mục 5.2; D92).
@@ -197,6 +199,9 @@ pub fn apply_media(st: &mut AppState, session: Option<MediaSession>) -> bool {
     }
     if changed {
         st.lyrics = LyricsState::default();
+        if st.media.is_none() {
+            st.recognize = RecognizeState::Idle;
+        }
     }
     changed
 }
@@ -239,6 +244,37 @@ pub struct LanDropUi {
     pub copied_until: f64,
 }
 
+/// Trạng thái quay GIF màn hình đang hoạt động.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RecordingState {
+    pub active: bool,
+    pub paused: bool,
+    pub elapsed_s: u32,
+}
+
+/// Trạng thái giọng nói Discord đọc từ WASAPI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiscordVoiceState {
+    pub running: bool,
+    pub in_voice: bool,
+    pub speaking: bool,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+/// Trạng thái nhận diện bài hát qua AudD.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RecognizeState {
+    #[default]
+    Idle,
+    Listening {
+        started_at: f64,
+    },
+    Found(notchneik_core::recognize::RecognizedTrack),
+    NotFound,
+    Error(String),
+}
+
 /// Dữ liệu ảnh bộ nhớ tạm lưu trong bộ nhớ (PNG gốc để khôi phục/lưu đĩa và thumbnail vẽ UI).
 #[derive(Clone, Debug)]
 pub struct ClipImageData {
@@ -256,6 +292,8 @@ pub struct ClosedTitleState {
     pub last_playing_at: f64,
     pub showing_song: bool,
     pub showing_lyric: bool,
+    pub lyric_clock: notchneik_core::timeline::LyricClock,
+    pub lyric_track_key: String,
 }
 
 /// Trạng thái tạm thời của các trang (vị trí cuộn, ô nhập liệu…).
@@ -268,6 +306,7 @@ pub struct PageUiState {
     pub planner: crate::pages::planner::PlannerUi,
     pub shelf: crate::pages::shelf::ShelfUi,
     pub clipboard: crate::pages::clipboard::ClipUi,
+    pub dashboard: crate::pages::dashboard::DashboardUi,
 }
 
 pub struct AppState {
@@ -337,6 +376,16 @@ pub struct AppState {
     pub ocr_download: Option<crate::services::ocr::OcrDownloadProgress>,
     /// Trạng thái tiến trình phụ chụp màn hình quyền Admin.
     pub capture_helper_state: crate::services::capture_helper::CaptureHelperState,
+    /// Dữ liệu Thời tiết mới nhất (Open-Meteo).
+    pub weather: Option<notchneik_core::weather::WeatherInfo>,
+    /// Số liệu giám sát hệ thống mới nhất (CPU/RAM/GPU/Mạng).
+    pub telemetry: notchneik_core::telemetry::TelemetrySnapshot,
+    /// Trạng thái quay GIF màn hình (hiện viên thuốc ghi hình trên Notch đóng).
+    pub recording: RecordingState,
+    /// Trạng thái giọng nói Discord (chấm trên Notch đóng & thẻ Dashboard).
+    pub discord: DiscordVoiceState,
+    /// Trạng thái nhận diện bài hát hiện tại.
+    pub recognize: RecognizeState,
 }
 
 impl AppState {
@@ -389,6 +438,11 @@ impl AppState {
             closed_title: ClosedTitleState::default(),
             ocr_download: None,
             capture_helper_state: crate::services::capture_helper::CaptureHelperState::Off,
+            weather: None,
+            telemetry: Default::default(),
+            recording: RecordingState::default(),
+            discord: DiscordVoiceState::default(),
+            recognize: RecognizeState::default(),
         }
     }
 

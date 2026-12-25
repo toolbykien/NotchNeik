@@ -15,33 +15,30 @@ use notchneik_core::spring::Spring;
 
 /// Hàng trên cùng: tâm theo chiều dọc.
 const TOP_Y: f32 = 18.0;
-/// Tâm ngang của thanh tab (tính bằng dp từ thân rộng 420).
-const DOTS_X: f32 = 210.0;
+/// Tâm ngang của thanh tab (tính bằng dp từ thân rộng 460).
+const DOTS_X: f32 = 230.0;
 /// Kích thước của thanh dock nổi tách bên dưới notch và các viên tab.
 const DOCK_GAP: f32 = 7.0;
 const DOCK_H: f32 = 28.0;
 const DOCK_PAD_X: f32 = 5.0;
 const PIN_GAP: f32 = 6.0;
 const TAB_H: f32 = 20.0;
+#[cfg(test)]
 const TAB_BAR_Y: f32 = crate::pages::PAGE_H + DOCK_GAP + DOCK_H / 2.0;
-const TRIGGER_H: f32 = 12.0;
+const TRIGGER_H: f32 = 10.0;
 const TAB_ICON_W: f32 = 26.0;
 const TAB_GAP: f32 = 3.0;
 const TAB_ICON_SIZE: f32 = 13.0;
 const DIVIDER_W: f32 = 9.0;
-const ACTIVE_MIN_W: f32 = 62.0;
-const ACTIVE_MAX_W: f32 = 102.0;
+const ACTIVE_MIN_W: f32 = 60.0;
+const ACTIVE_MAX_W: f32 = 96.0;
 const TAB_LABEL_SIZE: f32 = 10.5;
-/// Mũi tên hai bên: đường kính và tọa độ tâm (ở hàng trên, để ảnh bìa Nhạc
-/// không đè lên).
-const ARROW: f32 = 20.0;
-const ARROW_Y: f32 = 18.0;
-const ARROW_LEFT_X: f32 = 22.0;
-const ARROW_RIGHT_X: f32 = 395.0;
+/// Lề trái tối thiểu của các vòng pin thiết bị trên thanh trạng thái.
+const STATUS_LEFT_MARGIN: f32 = 20.0;
 /// Chiều rộng trang làm chuẩn cho các vị trí cố định.
-const BASE_W: f32 = 420.0;
-/// Tâm biểu tượng pin trên trang 420 và khoảng cách tới ngày.
-const BATTERY_X: f32 = 146.0;
+const BASE_W: f32 = 460.0;
+/// Tâm biểu tượng pin trên trang 460 và khoảng cách tới ngày.
+const BATTERY_X: f32 = 166.0;
 const DATE_GAP: f32 = 17.0;
 /// Ở chế độ Lời bài hát, tâm của pin: mép trái nằm ở cột chữ của Nhạc
 /// (x=100), bên phải ảnh bìa (D118).
@@ -77,7 +74,7 @@ pub struct DeviceBar {
 /// không đủ chỗ được cộng vào "+N".
 pub fn device_ring_rects(right: f32, cy: f32, count: usize, overflow: usize) -> DeviceBar {
     let d = crate::activities::RING_D;
-    let min_x = ARROW_LEFT_X + ARROW / 2.0 + 8.0;
+    let min_x = STATUS_LEFT_MARGIN;
     let width = |n: usize, more: usize| {
         let rings = n as f32 * d + n.saturating_sub(1) as f32 * DEVICE_RING_GAP;
         rings + if more > 0 { MORE_W + DEVICE_RING_GAP } else { 0.0 }
@@ -144,6 +141,17 @@ impl Default for HeaderUi {
     }
 }
 
+impl HeaderUi {
+    /// Đặt lại thanh chọn tab về trạng thái ẩn khi đóng notch.
+    pub fn reset(&mut self) {
+        self.reveal.snap(0.0);
+        self.dock_hit = None;
+        for s in &mut self.tab_w {
+            s.snap(TAB_ICON_W);
+        }
+    }
+}
+
 /// Dải ở mép dưới của notch dùng để mở thanh dock nổi.
 fn trigger_zone(body: Rect) -> Rect {
     Rect::new(body.x + 28.0, body.bottom() - TRIGGER_H, body.w - 56.0, TRIGGER_H + 2.0)
@@ -205,12 +213,8 @@ fn page_icon(p: PageKind) -> Icon {
         PageKind::Todo => Icon::ListChecks,
         PageKind::Devices => Icon::Battery,
         PageKind::Clipboard => Icon::Clipboard,
+        PageKind::Dashboard => Icon::Grid,
     }
-}
-
-/// Tâm x của mũi tên phải cho thân có chiều rộng `body_w` (dp, tương đối theo thân).
-pub fn arrow_right_x(body_w: f32) -> f32 {
-    ARROW_RIGHT_X + (body_w - BASE_W)
 }
 
 /// Tâm x của hàng chấm cho thân có chiều rộng `body_w`.
@@ -249,13 +253,9 @@ fn center_shift(body_w: f32) -> f32 {
     (body_w - BASE_W) / 2.0
 }
 
-/// Vẽ phần đầu trang, thanh tab và các mũi tên, đồng thời yêu cầu chuyển
-/// trang khi người dùng nhấp chọn.
-pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
+/// Vẽ thanh trạng thái phía trên (pin PC, vòng pin thiết bị, ngày và giờ).
+pub fn draw_status(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let page = st.page;
-    // Chỉ các trang được bật trong cài đặt (D105).
-    let pages = crate::pages::enabled_pages(&st.settings.pages);
-    let toggles = st.settings.pages;
     // --- thanh trạng thái
     let cy = body.y + TOP_Y;
     let lyrics = body.w > BASE_W;
@@ -279,21 +279,15 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let x0 = body.x + shift + BATTERY_X + DATE_GAP;
     ui.c.text(&date, Rect::new(x0, cy - 10.0, dw + 2.0, 20.0), &date_st);
     ui.c.text(&time, Rect::new(x0 + dw + 6.0, cy - 10.0, 80.0, 20.0), &time_st);
+}
 
-    // --- mũi tên hai bên (viên mờ tinh tế)
-    let arrow = |ui: &mut Ui, id: &str, x: f32, icon: Icon| -> bool {
-        let r = Rect::from_center(Point::new(body.x + x, body.y + ARROW_Y), ARROW, ARROW);
-        ui.c.fill_circle(r.center(), ARROW / 2.0, Color::white(0.08));
-        ui.icon_button(wid(id), r, icon, palette::TEXT, 11.0).clicked
-    };
-    if pages.first() != Some(&page) && arrow(ui, "hdr.prev", ARROW_LEFT_X, Icon::ChevronLeft) {
-        st.cmd(Command::SetPage(page.prev_on(&toggles)));
-    }
-    if pages.last() != Some(&page) && arrow(ui, "hdr.next", arrow_right_x(body.w), Icon::ChevronRight) {
-        st.cmd(Command::SetPage(page.next_on(&toggles)));
-    }
-
-    // --- thanh tab nổi tách rời (mặc định ẩn; hiện ra khi di chuột qua mép dưới)
+/// Vẽ thanh tab nổi tách rời bên dưới notch (mặc định ẩn; hiện ra khi di chuột
+/// qua mép dưới). Được vẽ ngoài lớp chuyển cảnh `outgoing` / `content_alpha` và
+/// mặt nạ cắt thân để không bao giờ bị đóng/mở lại khi chuyển tab.
+pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
+    let page = st.page;
+    // Chỉ các trang được bật trong cài đặt (D105).
+    let pages = crate::pages::enabled_pages(&st.settings.pages);
     let label_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).color(palette::TEXT);
     let active_label_w = ui.c.measure(page.short_title(), &label_st, ACTIVE_MAX_W).0;
     let active_w = (active_label_w + 30.0).clamp(ACTIVE_MIN_W, ACTIVE_MAX_W);
@@ -312,7 +306,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     }
     let widths: Vec<f32> = pages.iter().map(|p| h.tab_w[p.index()].value.max(TAB_ICON_W)).collect();
     let cx = body.x + dots_x(body.w);
-    let base_layout = tab_bar_layout(cx, body.y + TAB_BAR_Y, &widths);
+    let dock_cy = body.bottom() + DOCK_GAP + DOCK_H / 2.0;
+    let base_layout = tab_bar_layout(cx, dock_cy, &widths);
 
     let want_open = if h.reveal.value > 0.05 {
         ui.hovered(dock_hover_zone(body, base_layout.dock, base_layout.pin))
@@ -549,14 +544,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn device_rings_stay_clear_of_the_arrow() {
-        let min = ARROW_LEFT_X + ARROW / 2.0 + 8.0;
+    fn device_rings_stay_clear_of_the_left_margin() {
+        let min = STATUS_LEFT_MARGIN;
         for right in [device_rings_right(true), device_rings_right(false)] {
             let bar = device_ring_rects(right, TOP_Y, 2, 3);
             assert_eq!(bar.rings.len(), 2);
             assert_eq!(bar.more.map(|m| m.1), Some(3));
             let left = bar.more.map(|m| m.0.x).unwrap_or(bar.rings[0].x);
-            assert!(left >= min, "{left} đè lên mũi tên ({min})");
+            assert!(left >= min, "{left} < {min}");
             // Khi có nhiều thiết bị, "+N" gom các mục không đủ chỗ.
             let many = device_ring_rects(right, TOP_Y, 9, 0);
             let left = many.more.map(|m| m.0.x).unwrap_or(many.rings[0].x);
@@ -579,7 +574,7 @@ mod tests {
     #[test]
     fn the_status_bar_clears_the_video_thumbnail() {
         use notchneik_core::music_layout::{video_layout, VIDEO_TEXT_X};
-        let art = video_layout(Rect::new(0.0, 0.0, 420.0, 140.0)).art;
+        let art = video_layout(Rect::new(0.0, 0.0, 460.0, 156.0)).art;
         let more = device_ring_rects(device_rings_right(true), TOP_Y, 2, 3);
         let rings = device_ring_rects(device_rings_right(false), TOP_Y, 1, 0);
         for left in [
@@ -587,37 +582,36 @@ mod tests {
             status_left(true, Some(&more)),
             status_left(false, Some(&rings)),
         ] {
-            // Phần ngoài cùng bên trái thẳng hàng với tiêu đề.
+            // Phần ngoài cùng bên trái không bao giờ đè lên ảnh thu nhỏ (thẳng hàng
+            // với tiêu đề nếu cần dịch chuyển, hoặc giữ nguyên nếu đã thoáng bên phải).
             let shift = video_shift(left);
-            assert_eq!(left + shift, VIDEO_TEXT_X, "{left}");
+            assert_eq!(left + shift, left.max(VIDEO_TEXT_X), "{left}");
             assert!(left + shift >= art.right() + 8.0);
             // Khi bật đủ mọi thứ, ngày và giờ (khoảng 120 dp ở định dạng 12 giờ)
-            // không chạm tới mũi tên.
-            assert!(BATTERY_X + 17.0 + shift + 120.0 <= ARROW_RIGHT_X - ARROW / 2.0 - 8.0, "{shift}");
+            // vẫn nằm gọn trong chiều rộng notch.
+            assert!(BATTERY_X + 17.0 + shift + 120.0 <= BASE_W - 20.0, "{shift}");
         }
         // Không có vòng thì ngày đã ở bên phải: không dịch chuyển.
         assert_eq!(video_shift(status_left(false, None)), 0.0);
     }
 
     #[test]
-    fn arrows_and_dots_follow_the_body_width() {
-        // Trang 420: như bình thường.
-        assert_eq!(arrow_right_x(420.0), 395.0);
-        assert_eq!(dots_x(420.0), 210.0);
-        // Chế độ Lời bài hát 520: mũi tên ở mép phải, các chấm căn giữa.
-        assert_eq!(arrow_right_x(520.0), 495.0);
-        assert_eq!(dots_x(520.0), 260.0);
+    fn dots_follow_the_body_width() {
+        // Trang 460: như bình thường.
+        assert_eq!(dots_x(460.0), 230.0);
+        // Chế độ Lời bài hát 560: các chấm căn giữa.
+        assert_eq!(dots_x(560.0), 280.0);
     }
 
     #[test]
     fn status_bar_moves_over_the_left_column_in_lyrics_mode() {
         use notchneik_core::geom::Rect;
         use notchneik_core::music_layout::{layout, LYRICS_SPLIT_X};
-        assert_eq!(status_shift(420.0), 0.0);
-        // Ở 520, thanh trạng thái (pin, ngày, giờ) nằm ở cột chữ:
+        assert_eq!(status_shift(460.0), 0.0);
+        // Ở 560, thanh trạng thái (pin, ngày, giờ) nằm ở cột chữ:
         // không đè lên ảnh bìa và không vượt qua vạch chia.
-        let s = status_shift(520.0);
-        let l = layout(Rect::new(0.0, 0.0, 520.0, 140.0), true);
+        let s = status_shift(560.0);
+        let l = layout(Rect::new(0.0, 0.0, 560.0, 156.0), true);
         let battery_left = BATTERY_X + s - crate::activities::RING_D / 2.0;
         assert!(
             battery_left >= l.art.right() + 8.0,
@@ -635,7 +629,7 @@ mod tests {
         use crate::pages::PAGE_H;
         use notchneik_core::geom::Rect;
         use notchneik_core::music_layout::{layout, video_layout};
-        for (w, lyrics) in [(420.0, false), (520.0, true)] {
+        for (w, lyrics) in [(460.0, false), (560.0, true)] {
             let body = Rect::new(0.0, 0.0, w, PAGE_H);
             let l = layout(body, lyrics);
             let zone = trigger_zone(body);
@@ -644,7 +638,7 @@ mod tests {
                 assert!(apart, "{r:?} đè lên vùng dưới {zone:?} (lời bài hát: {lyrics})");
             }
         }
-        let body = Rect::new(0.0, 0.0, 420.0, PAGE_H);
+        let body = Rect::new(0.0, 0.0, 460.0, PAGE_H);
         let (v, zone) = (video_layout(body), trigger_zone(body));
         for r in [v.open_btn, v.lyrics_btn, v.prev, v.back, v.play, v.forward, v.next, v.volume_btn] {
             let apart = r.right() <= zone.x || r.x >= zone.right() || r.bottom() <= zone.y;
@@ -666,7 +660,16 @@ mod tests {
         use crate::island::DETACHED_DOCK_ROOM;
         use crate::pages::{PAGE_H, PAGE_W};
         let body = Rect::new(0.0, 0.0, PAGE_W, PAGE_H);
-        let widths = [ACTIVE_MAX_W, TAB_ICON_W, TAB_ICON_W, TAB_ICON_W, TAB_ICON_W, TAB_ICON_W, TAB_ICON_W];
+        let widths = [
+            ACTIVE_MAX_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+            TAB_ICON_W,
+        ];
         let bar = tab_bar_layout(dots_x(PAGE_W), TAB_BAR_Y, &widths);
         assert_eq!(bar.tabs.len(), PageKind::ALL.len());
         assert!((bar.dock.center().x - dots_x(PAGE_W)).abs() < 1e-3, "centred horizontally");

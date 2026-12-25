@@ -160,6 +160,23 @@ pub enum AppEvent {
     Foreground,
     /// Máy tính vừa thức dậy sau chế độ ngủ.
     Resumed,
+    /// Kết quả thời tiết mới nhất từ Open-Meteo.
+    Weather(notchneik_core::weather::WeatherInfo),
+    /// Số liệu tài nguyên hệ thống (CPU, RAM, GPU VRAM, Mạng).
+    Telemetry(notchneik_core::telemetry::TelemetrySnapshot),
+    /// Tiến độ quay GIF màn hình.
+    RecordTick {
+        elapsed_s: u32,
+        paused: bool,
+    },
+    /// Hoàn tất quay GIF (hoặc lỗi).
+    RecordSaved(Result<String, String>),
+    /// Thông báo ứng dụng Windows bắt được từ toast banner.
+    AppNotice(notchneik_core::app_notify::AppNotice),
+    /// Trạng thái giọng nói Discord (WASAPI).
+    DiscordVoice(crate::state::DiscordVoiceState),
+    /// Kết quả nhận diện bài hát từ AudD.
+    SongRecognized(Result<Option<notchneik_core::recognize::RecognizedTrack>, String>),
     /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE`): câu hỏi khởi động cùng
     /// Windows của tiện ích bổ sung (D148), không kiểm tra khóa Run.
     SimAskAutostart,

@@ -1,9 +1,10 @@
 //! Các mục Nhạc, Pomodoro, Nước và Công việc.
 
 use super::*;
+use crate::ui::PillStyle;
 
 pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    let rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine]);
     switch_row(
         ui,
         ctl,
@@ -17,12 +18,54 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         )),
         &mut s.lyrics_mode,
     );
+    switch_row(
+        ui,
+        ctl,
+        rows[1],
+        "set.lyrics_sb",
+        None,
+        t!(
+            "YouTube MV auto-sync (SponsorBlock)",
+            "Tự căn chỉnh intro MV YouTube (SponsorBlock)"
+        ),
+        Some(t!(
+            "Shifts studio timestamps past MV intros and dialogue",
+            "Dịch mốc lời bài hát qua đoạn mở đầu và hội thoại MV"
+        )),
+        &mut s.lyrics_sponsorblock,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[2],
+        "set.lyrics_netease",
+        None,
+        t!("NetEase Cloud Music fallback", "Nguồn dự phòng NetEase Cloud Music"),
+        Some(t!(
+            "Word-timed YRC and CJK lyrics when LRCLIB misses",
+            "Hỗ trợ YRC từng từ và nhạc CJK khi LRCLIB không có"
+        )),
+        &mut s.lyrics_netease,
+    );
+    switch_row(
+        ui,
+        ctl,
+        rows[3],
+        "set.lyrics_trans",
+        None,
+        t!("Show bilingual translation", "Hiển thị bản dịch song ngữ"),
+        Some(t!(
+            "Shows translated line beneath each synced lyric",
+            "Hiện dòng dịch ngay dưới câu hát chính nếu có"
+        )),
+        &mut s.lyrics_translation,
+    );
     p.note(
         ui,
         ctl,
         t!(
-            "The only thing NotchNeik sends over the internet: the song's title, artist, album and length, to LRCLIB.",
-            "Dữ liệu duy nhất NotchNeik gửi qua Internet: tên bài hát, nghệ sĩ, album và thời lượng tới LRCLIB."
+            "Lyrics lookup sends track metadata to LRCLIB, optional NetEase fallback, and a 4-hex SHA-256 prefix to SponsorBlock for YouTube MVs.",
+            "Tìm lời gửi siêu dữ liệu bài hát tới LRCLIB, nguồn dự phòng NetEase tùy chọn, và tiền tố SHA-256 4 ký tự tới SponsorBlock cho MV YouTube."
         ),
     );
     // Khi không có cả trang lẫn bộ cân bằng âm thanh thì không ai xem thứ đang phát: ảnh thu nhỏ
@@ -120,9 +163,8 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         notchneik_core::tf!("0 (default · {:.2} s)", "0 (mặc định · {:.2} s)", crate::pages::lyrics::SYNC_LAG_S)
     } else {
         format!(
-            "{offset:+} ({:+.1} s · {:.2} s)",
+            "{:+.1} s ({offset:+} · ±60 s)",
             offset as f64 * notchneik_core::settings::LYRICS_SYNC_STEP_S,
-            crate::pages::lyrics::effective_sync_lag(offset)
         )
     };
     let slot = row(
@@ -131,24 +173,104 @@ pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         None,
         t!("Lyrics sync offset", "Bù độ trễ lời bài hát"),
         Some(&sync_sub),
-        SLIDER_W,
+        SLIDER_W + 76.0,
         ctl.c(),
     );
-    if let Some(v) = slider(
-        ui,
-        ctl,
-        wid("set.lyrics_sync"),
-        slot,
-        offset as f32,
-        (
-            notchneik_core::settings::LYRICS_SYNC_MIN as f32,
-            notchneik_core::settings::LYRICS_SYNC_MAX as f32,
-            1.0,
-        ),
-    ) {
+    let btn_w = 22.0;
+    let gap = 4.0;
+    let slider_slot = Rect::new(slot.x, slot.y, (slot.w - (btn_w * 3.0 + gap * 3.0)).max(60.0), slot.h);
+    let clamped_slider = (offset as f32).clamp(-50.0, 50.0);
+    if let Some(v) = slider(ui, ctl, wid("set.lyrics_sync"), slider_slot, clamped_slider, (-50.0, 50.0, 1.0)) {
         s.lyrics_sync_offset =
             (v.round() as i32).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
     }
+    let bx0 = slider_slot.right() + gap;
+    let by = slot.center().y - 11.0;
+    if ui
+        .pill(
+            wid("set.lyrics_sync.m"),
+            Rect::new(bx0, by, btn_w, 22.0),
+            "−1",
+            None,
+            PillStyle::Neutral,
+        )
+        .clicked
+    {
+        s.lyrics_sync_offset =
+            (s.lyrics_sync_offset - 10).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+    }
+    if ui
+        .pill(
+            wid("set.lyrics_sync.z"),
+            Rect::new(bx0 + btn_w + gap, by, btn_w, 22.0),
+            "0",
+            None,
+            PillStyle::Neutral,
+        )
+        .clicked
+    {
+        s.lyrics_sync_offset = 0;
+    }
+    if ui
+        .pill(
+            wid("set.lyrics_sync.p"),
+            Rect::new(bx0 + (btn_w + gap) * 2.0, by, btn_w, 22.0),
+            "+1",
+            None,
+            PillStyle::Neutral,
+        )
+        .clicked
+    {
+        s.lyrics_sync_offset =
+            (s.lyrics_sync_offset + 10).clamp(notchneik_core::settings::LYRICS_SYNC_MIN, notchneik_core::settings::LYRICS_SYNC_MAX);
+    }
+
+    p.header(ui, ctl, t!("Song recognition", "Nhận diện bài hát"));
+    let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine]);
+    let status_slot = row(
+        ui,
+        rows[0],
+        Some((Icon::Search, palette::AURORA_CYAN)),
+        t!("Primary source: Shazam", "Nguồn ưu tiên: Shazam"),
+        Some(t!("Free, no API key needed", "Miễn phí, không cần khóa API")),
+        84.0,
+        ctl.c(),
+    );
+    ui.c.text(
+        t!("Active", "Đang dùng"),
+        status_slot,
+        &TextStyle::footnote().weight(Weight::Semibold).color(ctl.c().selected).right(),
+    );
+    let slot = row(
+        ui,
+        rows[1],
+        None,
+        t!("AudD fallback API token", "Khóa API AudD (dự phòng)"),
+        Some(t!(
+            "Optional; only used when Shazam misses or fails",
+            "Tùy chọn; chỉ dùng khi Shazam không tìm thấy hoặc lỗi"
+        )),
+        FIELD_W,
+        ctl.c(),
+    );
+    let look = field_look(ctl);
+    let field = Rect::new(slot.right() - FIELD_W, slot.center().y - 13.0, FIELD_W, 26.0);
+    ui.text_field_with(
+        wid("set.music.audd"),
+        field,
+        &mut s.audd_api_key,
+        t!("Optional (fallback)", "Tùy chọn (dự phòng)"),
+        128,
+        &look,
+    );
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Captures 6 seconds of system audio via loopback only when you click Identify. Matches via Shazam acoustic fingerprint first (free, no key) and falls back to AudD only if Shazam finds no match or errors.",
+            "Chỉ ghi 6 giây âm thanh hệ thống qua loopback khi bạn nhấn Nhận diện. Ứng dụng ưu tiên gửi dấu vân tay âm thanh tới Shazam trước (miễn phí, không cần khóa) và chỉ dự phòng sang AudD khi Shazam không khớp hoặc gặp lỗi."
+        ),
+    );
 }
 
 pub(super) fn pomodoro(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {

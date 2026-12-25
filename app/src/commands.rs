@@ -90,6 +90,24 @@ pub enum Command {
     Note(NoteCmd),
     /// Yêu cầu một lượt đọc mức pin mới của các thiết bị.
     RefreshDevices,
+    /// Làm mới dữ liệu Thời tiết ngay lập tức.
+    RefreshWeather,
+    /// Tạm dừng / tiếp tục quay GIF màn hình.
+    RecordTogglePause,
+    /// Dừng quay GIF và lưu lên Kệ tệp.
+    RecordStop,
+    /// Đảo trạng thái tắt mic cho Discord.
+    DiscordToggleMute,
+    /// Đảo trạng thái tắt tiếng Discord + mic.
+    DiscordToggleDeafen,
+    /// Bắt đầu thu 5s âm thanh hệ thống để nhận diện bài hát.
+    RecognizeSong,
+    /// Đóng thẻ kết quả nhận diện bài hát.
+    DismissRecognizedSong,
+    /// Sao chép một đoạn văn bản vào clipboard.
+    CopyText(String),
+    /// Mở đường dẫn URL bằng trình duyệt mặc định.
+    OpenUrl(String),
     /// Gửi tới trình phát đang hoạt động.
     Media(MediaCmd),
     /// Đưa cửa sổ của ứng dụng đang phát nhạc ra phía trước (D159).

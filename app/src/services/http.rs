@@ -11,18 +11,26 @@
 //! dùng; dịch vụ lời bài hát sẽ giải phóng nó sau một phút không có yêu cầu (O34).
 
 use std::fmt;
+use std::io::Write;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use windows::core::{h, Interface, RuntimeType, HSTRING};
 use windows::Foundation::{AsyncOperationWithProgressCompletedHandler, AsyncStatus, IAsyncOperationWithProgress, Uri};
-use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions};
+use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions, UnicodeEncoding};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
-use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpResponseMessage, IHttpContent};
+use windows::Web::Http::{
+    HttpClient, HttpCompletionOption, HttpMethod, HttpRequestMessage, HttpResponseMessage, HttpStringContent, IHttpContent,
+};
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 pub use pure::parse_retry_after;
-use pure::{decode_body, network_detail};
+use pure::{decode_body, network_detail, parse_curl_response};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Ngân sách thời gian cho một yêu cầu: kết nối + tiêu đề + nội dung.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -105,6 +113,7 @@ impl Drop for MtaGuard {
 /// phải đi tới được máy chủ. Có giải nén nếu máy chủ nén dữ liệu.
 pub struct Client {
     http: HttpClient,
+    user_agent: String,
 }
 
 /// Bộ lọc của client: không cache, không cookie và bật giải nén. Tùy chọn nào
@@ -137,19 +146,186 @@ impl Client {
         if !parsed && !headers.TryAppendWithoutValidation(h!("User-Agent"), &ua).unwrap_or(false) {
             crate::pwarn!("http: could not set the User-Agent header");
         }
-        Ok(Self { http })
+        Ok(Self {
+            http,
+            user_agent: user_agent.to_string(),
+        })
+    }
+
+    /// GET `url` kèm các header tùy chỉnh (ví dụ `Referer` cho NetEase).
+    pub fn get_with_headers(&self, url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Response, FetchError> {
+        let res = (|| {
+            let deadline = Instant::now() + timeout;
+            let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+            let method = HttpMethod::Get().map_err(classify)?;
+            let req = HttpRequestMessage::Create(&method, &uri).map_err(classify)?;
+            if let Ok(h) = req.Headers() {
+                for (k, v) in headers {
+                    let _ = h.TryAppendWithoutValidation(&HSTRING::from(*k), &HSTRING::from(*v));
+                }
+            }
+            let op = self.http.SendRequestAsync(&req).map_err(classify)?;
+            let resp = wait(&op, deadline)?;
+            let out = read_response(&resp, deadline);
+            let _ = resp.Close();
+            out
+        })();
+        match res {
+            Err(orig @ FetchError::Network(_)) => match curl_get_fallback(url, &self.user_agent, headers, timeout) {
+                Some(Ok(resp)) => Ok(resp),
+                Some(Err(ce)) => {
+                    crate::pdebug!("http: curl fallback failed ({ce})");
+                    Err(orig)
+                }
+                None => Err(orig),
+            },
+            other => other,
+        }
+    }
+
+    /// POST dữ liệu `application/x-www-form-urlencoded` (phục vụ nhận diện bài hát AudD).
+    pub fn post_form(&self, url: &str, form_body: &str, timeout: Duration) -> Result<Response, FetchError> {
+        self.post_with_content_type(url, "application/x-www-form-urlencoded", form_body, &[], timeout)
+    }
+
+    /// POST dữ liệu `application/json` kèm các header tùy chỉnh (phục vụ Shazam).
+    pub fn post_json_with_headers(
+        &self,
+        url: &str,
+        json_body: &str,
+        headers: &[(&str, &str)],
+        timeout: Duration,
+    ) -> Result<Response, FetchError> {
+        self.post_with_content_type(url, "application/json", json_body, headers, timeout)
+    }
+
+    fn post_with_content_type(
+        &self,
+        url: &str,
+        content_type: &str,
+        body: &str,
+        headers: &[(&str, &str)],
+        timeout: Duration,
+    ) -> Result<Response, FetchError> {
+        let res = (|| {
+            let deadline = Instant::now() + timeout;
+            let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+            let method = HttpMethod::Post().map_err(classify)?;
+            let req = HttpRequestMessage::Create(&method, &uri).map_err(classify)?;
+            if let Ok(h) = req.Headers() {
+                for (k, v) in headers {
+                    let _ = h.TryAppendWithoutValidation(&HSTRING::from(*k), &HSTRING::from(*v));
+                }
+            }
+            let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
+                &HSTRING::from(body),
+                UnicodeEncoding::Utf8,
+                &HSTRING::from(content_type),
+            )
+            .map_err(classify)?;
+            let icontent: IHttpContent = content.cast().map_err(classify)?;
+            req.SetContent(&icontent).map_err(classify)?;
+            let op = self.http.SendRequestAsync(&req).map_err(classify)?;
+            let resp = wait(&op, deadline)?;
+            let out = read_response(&resp, deadline);
+            let _ = resp.Close();
+            out
+        })();
+        match res {
+            Err(orig @ FetchError::Network(_)) => match curl_post_fallback(url, &self.user_agent, content_type, headers, body, timeout) {
+                Some(Ok(resp)) => Ok(resp),
+                Some(Err(ce)) => {
+                    crate::pdebug!("http: curl POST fallback failed ({ce})");
+                    Err(orig)
+                }
+                None => Err(orig),
+            },
+            other => other,
+        }
+    }
+
+    /// GET `url` nhưng chỉ đọc tối đa `max_bytes` đầu (phục vụ fallback tìm
+    /// nhanh Video ID trên HTML YouTube mà không tốn băng thông/RAM).
+    pub fn get_prefix(&self, url: &str, timeout: Duration, max_bytes: usize) -> Result<Response, FetchError> {
+        let deadline = Instant::now() + timeout;
+        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+        let op = self
+            .http
+            .GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead)
+            .map_err(classify)?;
+        let resp = wait(&op, deadline)?;
+        let out = (|| {
+            let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;
+            let status = status.0.clamp(0, u16::MAX as i32) as u16;
+            let retry_after_s = resp
+                .Headers()
+                .ok()
+                .and_then(|h| h.RetryAfter().ok())
+                .and_then(|r| r.Delta().ok())
+                .and_then(|d| d.Value().ok())
+                .and_then(|ts| (ts.Duration > 0).then_some((ts.Duration / 10_000_000) as u64));
+            let Ok(content) = resp.Content() else {
+                return Ok(Response {
+                    status,
+                    body: String::new(),
+                    retry_after_s,
+                });
+            };
+            let stream_op = content.ReadAsInputStreamAsync().map_err(classify)?;
+            let stream = wait(&stream_op, deadline)?;
+            let buf = Buffer::Create(32_768).map_err(classify)?;
+            let ibuf: IBuffer = buf.cast().map_err(classify)?;
+            let mut bytes = Vec::with_capacity(max_bytes.min(256 * 1024));
+            while bytes.len() < max_bytes {
+                let want = (max_bytes - bytes.len()).min(32_768) as u32;
+                let read_op = stream.ReadAsync(&ibuf, want, InputStreamOptions::Partial).map_err(classify)?;
+                let got = match wait(&read_op, deadline) {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+                let n = got.Length().unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                let reader = DataReader::FromBuffer(&got).map_err(classify)?;
+                let mut chunk = vec![0u8; n as usize];
+                reader.ReadBytes(&mut chunk).map_err(classify)?;
+                bytes.extend_from_slice(&chunk);
+            }
+            let _ = stream.Close();
+            Ok(Response {
+                status,
+                body: decode_body(&bytes),
+                retry_after_s,
+            })
+        })();
+        let _ = resp.Close();
+        out
     }
 
     /// GET `url`. Mọi mã trạng thái HTTP đều tính là có phản hồi; chỉ khi
     /// không nhận được phản hồi mới coi là lỗi.
     pub fn get(&self, url: &str, timeout: Duration) -> Result<Response, FetchError> {
-        let deadline = Instant::now() + timeout;
-        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
-        let op = self.http.GetAsync(&uri).map_err(classify)?;
-        let resp = wait(&op, deadline)?;
-        let out = read_response(&resp, deadline);
-        let _ = resp.Close();
-        out
+        let res = (|| {
+            let deadline = Instant::now() + timeout;
+            let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+            let op = self.http.GetAsync(&uri).map_err(classify)?;
+            let resp = wait(&op, deadline)?;
+            let out = read_response(&resp, deadline);
+            let _ = resp.Close();
+            out
+        })();
+        match res {
+            Err(orig @ FetchError::Network(_)) => match curl_get_fallback(url, &self.user_agent, &[], timeout) {
+                Some(Ok(resp)) => Ok(resp),
+                Some(Err(ce)) => {
+                    crate::pdebug!("http: curl fallback failed ({ce})");
+                    Err(orig)
+                }
+                None => Err(orig),
+            },
+            other => other,
+        }
     }
 
     /// GET `url` và trả về `(status, bytes)` cho các tệp nhị phân (ví dụ tệp zip cập nhật).
@@ -237,6 +413,140 @@ impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.http.Close();
     }
+}
+
+/// Trả về đường dẫn tuyệt đối tới `curl.exe` tích hợp trong `System32` (không dò PATH).
+fn system_curl() -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let path = PathBuf::from(root).join("System32").join("curl.exe");
+    path.is_file().then_some(path)
+}
+
+/// Dự phòng bằng `System32\curl.exe` khi WinRT `HttpClient` lỗi mạng/TLS (vd. `0x80072F8F`).
+/// Luôn giữ nguyên kiểm tra chứng chỉ TLS (không dùng `-k`/`--insecure`).
+fn curl_get_fallback(url: &str, user_agent: &str, headers: &[(&str, &str)], timeout: Duration) -> Option<Result<Response, FetchError>> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return None;
+    }
+    let curl = system_curl()?;
+    let max_s = timeout.as_secs().max(1);
+    let connect_s = max_s.min(8);
+    let connect_arg = connect_s.to_string();
+    let max_arg = max_s.to_string();
+    let mut cmd = Command::new(curl);
+    cmd.args(["-sSL", "--connect-timeout", &connect_arg, "--max-time", &max_arg, "-A", user_agent]);
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+    cmd.args(["-w", "\n%{http_code}", "--", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+
+    let out = match cmd.output() {
+        Ok(o) => o,
+        Err(e) => return Some(Err(FetchError::Other(format!("curl exec: {e}")))),
+    };
+    if !out.status.success() {
+        let err = match out.status.code() {
+            Some(28) => FetchError::Timeout,
+            Some(c) => FetchError::Network(format!("curl exited with {c}")),
+            None => FetchError::Network("curl interrupted".to_string()),
+        };
+        return Some(Err(err));
+    }
+    let Some((status, body)) = parse_curl_response(&out.stdout) else {
+        return Some(Err(FetchError::Network("invalid curl response".to_string())));
+    };
+    Some(Ok(Response {
+        status,
+        body,
+        retry_after_s: None,
+    }))
+}
+
+/// Dự phòng POST bằng `System32\curl.exe` khi WinRT `HttpClient` lỗi mạng/TLS (vd. `0x80072F8F`).
+/// Luôn giữ nguyên kiểm tra chứng chỉ TLS (không dùng `-k`/`--insecure`).
+fn curl_post_fallback(
+    url: &str,
+    user_agent: &str,
+    content_type: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+    timeout: Duration,
+) -> Option<Result<Response, FetchError>> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return None;
+    }
+    let curl = system_curl()?;
+    let max_s = timeout.as_secs().max(1);
+    let connect_s = max_s.min(8);
+    let connect_arg = connect_s.to_string();
+    let max_arg = max_s.to_string();
+    let ct_header = format!("Content-Type: {content_type}");
+    let mut cmd = Command::new(curl);
+    cmd.args([
+        "-sSL",
+        "--connect-timeout",
+        &connect_arg,
+        "--max-time",
+        &max_arg,
+        "-X",
+        "POST",
+        "-A",
+        user_agent,
+        "-H",
+        "Expect:",
+        "-H",
+        &ct_header,
+    ]);
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+    cmd.args(["--data-binary", "@-", "-w", "\n%{http_code}", "--", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return Some(Err(FetchError::Other(format!("curl spawn: {e}")))),
+    };
+    let writer = child.stdin.take().map(|mut stdin| {
+        let payload = body.as_bytes().to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+        })
+    });
+    let out = match child.wait_with_output() {
+        Ok(o) => o,
+        Err(e) => {
+            if let Some(h) = writer {
+                let _ = h.join();
+            }
+            return Some(Err(FetchError::Other(format!("curl wait: {e}"))));
+        }
+    };
+    if let Some(h) = writer {
+        let _ = h.join();
+    }
+    if !out.status.success() {
+        let err = match out.status.code() {
+            Some(28) => FetchError::Timeout,
+            Some(c) => FetchError::Network(format!("curl exited with {c}")),
+            None => FetchError::Network("curl interrupted".to_string()),
+        };
+        return Some(Err(err));
+    }
+    let Some((status, resp_body)) = parse_curl_response(&out.stdout) else {
+        return Some(Err(FetchError::Network("invalid curl response".to_string())));
+    };
+    Some(Ok(Response {
+        status,
+        body: resp_body,
+        retry_after_s: None,
+    }))
 }
 
 fn read_response(resp: &HttpResponseMessage, deadline: Instant) -> Result<Response, FetchError> {
@@ -428,6 +738,24 @@ mod pure {
         String::from_utf8_lossy(bytes).into_owned()
     }
 
+    /// Tách phần thân và mã HTTP 3 chữ số ở cuối output của `curl -w "\n%{http_code}"`.
+    pub fn parse_curl_response(raw: &[u8]) -> Option<(u16, String)> {
+        let trimmed = raw
+            .iter()
+            .rposition(|&b| b != b'\r' && b != b'\n')
+            .map_or(&[][..], |end| &raw[..=end]);
+        let (body, code_bytes) = match trimmed.iter().rposition(|&b| b == b'\n') {
+            Some(idx) => (&trimmed[..idx], &trimmed[idx + 1..]),
+            None => (&[][..], trimmed),
+        };
+        let code_bytes = code_bytes.trim_ascii();
+        if code_bytes.len() != 3 || !code_bytes.iter().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let status = std::str::from_utf8(code_bytes).ok()?.parse::<u16>().ok()?;
+        Some((status, decode_body(body)))
+    }
+
     /// Mô tả ngắn cho lỗi WinINet/WinHTTP (Win32 12001..=12199).
     pub fn network_detail(win32: u32) -> &'static str {
         match win32 {
@@ -492,6 +820,18 @@ mod pure {
             assert_eq!(network_detail(12007), "server not found");
             assert_eq!(network_detail(12029), "could not connect");
             assert_eq!(network_detail(12100), "network error");
+        }
+
+        #[test]
+        fn parses_curl_status_and_body() {
+            assert_eq!(parse_curl_response(b"{\"ok\":true}\n200"), Some((200, "{\"ok\":true}".to_string())));
+            assert_eq!(
+                parse_curl_response(b"\xEF\xBB\xBFline1\nline2\n404\r\n"),
+                Some((404, "line1\nline2".to_string()))
+            );
+            assert_eq!(parse_curl_response(b"204\n"), Some((204, String::new())));
+            assert_eq!(parse_curl_response(b"oops\n20"), None);
+            assert_eq!(parse_curl_response(b""), None);
         }
     }
 }

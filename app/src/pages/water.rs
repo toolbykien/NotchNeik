@@ -19,21 +19,21 @@ const DRINK: Text = Text::new("Drink", "Uống");
 const REMINDERS: Text = Text::new("Reminders", "Nhắc nhở");
 
 /// Số lít hôm nay, mục tiêu và phần trăm, thanh tiến trình.
-const AMOUNT: (f32, f32, f32, f32) = (48.0, 44.0, 150.0, 26.0);
+const AMOUNT: (f32, f32, f32, f32) = (66.0, 50.0, 150.0, 26.0);
 const AMOUNT_SIZE: f32 = 22.0;
-const GOAL: (f32, f32, f32, f32) = (48.0, 70.0, 150.0, 14.0);
+const GOAL: (f32, f32, f32, f32) = (66.0, 76.0, 150.0, 14.0);
 const GOAL_SIZE: f32 = 11.5;
-const BAR: (f32, f32, f32, f32) = (48.0, 88.0, 150.0, 4.0);
+const BAR: (f32, f32, f32, f32) = (66.0, 94.0, 150.0, 4.0);
 /// Drink, nút trừ (−), nhãn công tắc và công tắc.
-const DRINK_PILL: (f32, f32, f32, f32) = (48.0, 100.0, 68.0, 22.0);
-const UNDRINK_PILL: (f32, f32, f32, f32) = (120.0, 100.0, 24.0, 22.0);
-const REMINDERS_LABEL: (f32, f32, f32, f32) = (146.0, 100.0, 44.0, 22.0);
+const DRINK_PILL: (f32, f32, f32, f32) = (66.0, 106.0, 68.0, 22.0);
+const UNDRINK_PILL: (f32, f32, f32, f32) = (138.0, 106.0, 24.0, 22.0);
+const REMINDERS_LABEL: (f32, f32, f32, f32) = (164.0, 106.0, 44.0, 22.0);
 const SMALL_SIZE: f32 = 9.5;
-const SWITCH: (f32, f32, f32, f32) = (194.0, 103.0, 30.0, 16.0);
+const SWITCH: (f32, f32, f32, f32) = (212.0, 109.0, 30.0, 16.0);
 /// Biểu đồ theo giờ: vùng vẽ, chiều rộng cột, mốc giờ bên dưới.
-const CHART: (f32, f32, f32, f32) = (236.0, 46.0, 140.0, 62.0);
+const CHART: (f32, f32, f32, f32) = (254.0, 52.0, 156.0, 68.0);
 const CHART_BAR_W: f32 = 4.0;
-const CHART_LABEL_Y: f32 = 118.0;
+const CHART_LABEL_Y: f32 = 128.0;
 const CHART_LABEL_HOURS: [usize; 4] = [0, 6, 12, 18];
 /// Độ mờ của các giờ không phải giờ hiện tại.
 const PAST_ALPHA: f32 = 0.45;

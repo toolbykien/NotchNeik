@@ -46,13 +46,17 @@ impl App {
         }
         let rendered_at = clock::mono();
         self.refresh_time();
+        if tick.is_some() {
+            self.tick_hover_in_frame();
+        }
         let shelf_visible = self.expanded && !self.planner_open && self.st.page == PageKind::Shelf;
         if shelf_visible && !self.shelf_visible {
             self.refresh_shelf();
         }
         self.shelf_visible = shelf_visible;
         let target = self.target_mode();
-        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating;
+        let floating = self.st.settings.shape == notchneik_core::settings::NotchShape::Floating
+            || self.st.settings.anchor == notchneik_core::settings::NotchAnchor::BottomCenter;
         self.island.set_floating(floating, top_gap_for(&target, &self.st));
         // Cửa sổ phóng to hoặc thu nhỏ ngay trước một khung hình hoàn chỉnh,
         // không bao giờ giữa chừng hai khung hình (D62).
@@ -196,7 +200,6 @@ impl App {
         }
         self.st.hide_music_art = morph_draw.is_some();
         let morphing = !self.island.settled() || self.outgoing.is_some() || morph_draw.is_some();
-        let mut wheel_left = 0.0;
         // Kính (D113): chỉ sao chép màn hình khi dùng kiểu Mờ hoặc Lỏng, notch
         // đang hiện và GPU thật đang vẽ (không phải software hay WARP); lớp kính
         // được vẽ trước khi bắt đầu khung hình. Nếu không thì dùng nền khói.
@@ -215,7 +218,24 @@ impl App {
             // dừng sao chép màn hình; vẫn hiển thị được, kể cả khi vẽ bằng phần mềm.
             self.gfx.freeze_glass(canvas_px);
         }
-        let copy_on = glass_live && self.gfx.renderer() == Renderer::Gpu { warp: false } && !self.gfx.software_gpu();
+        let use_native_frost = style == notchneik_core::settings::Style::Frost
+            && (self.st.settings.frost_native_backdrop || !self.st.settings.hide_in_capture)
+            && !self.fullscreen
+            && !self.locked;
+        let copy_on = !use_native_frost && glass_live && self.gfx.renderer() == Renderer::Gpu { warp: false } && !self.gfx.software_gpu();
+        let wanted_frost = if use_native_frost {
+            Some((
+                true,
+                ((1.0 - prefs.see_through.clamp(0.0, 1.0)) * 190.0).round().clamp(40.0, 220.0) as u8,
+            ))
+        } else {
+            Some((false, 0))
+        };
+        if self.native_frost_state != wanted_frost {
+            self.native_frost_state = wanted_frost;
+            let (en, alpha) = wanted_frost.unwrap_or((false, 0));
+            crate::gfx::backdrop_native::apply_native_frost(self.hwnd, en, !self.glass_dark_ink, alpha);
+        }
         let window_px = RECT {
             left: self.surface.x,
             top: self.surface.y,
@@ -343,7 +363,7 @@ impl App {
 
                 // Nội dung đi vào hạ xuống từ mép trên khi xuất hiện, gom trong
                 // một lớp để chữ không bị re-hint ở mỗi khung hình.
-                let out = if content_alpha < 1.0 {
+                let mut out = if content_alpha < 1.0 {
                     let grow = scale_about(pivot, CONTENT_SCALE_FROM + (1.0 - CONTENT_SCALE_FROM) * content_alpha);
                     let xf = grow * windows::Foundation::Numerics::Matrix3x2::translation(0.0, -CONTENT_DROP * (1.0 - content_alpha));
                     let (input, st) = (&mut self.input, &mut self.st);
@@ -360,10 +380,22 @@ impl App {
                     canvas.image(img, *rect, *radius);
                     canvas.stroke_rrect(rect.inset(0.5, 0.5), (*radius - 0.5).max(0.0), Color::white(0.16), 1.0);
                 }
-                wheel_left = self.input.wheel;
                 if morphing {
                     canvas.pop_shape_mask();
                     canvas.unclip();
+                }
+                if self.expanded && !self.planner_open && matches!(mode, Mode::Open(_) | Mode::Lyrics) && body.h >= 100.0 {
+                    let mut dock_ui = Ui::new(&mut canvas, &mut self.input, &mut hits, now);
+                    pages::header::draw_dock(&mut dock_ui, &mut self.st, body);
+                    out.0 |= dock_ui.repaint_requested();
+                    out.1 |= dock_ui.anim_requested();
+                    if out.2.is_none() {
+                        out.2 = dock_ui.focus_request();
+                    }
+                    out.3 |= dock_ui.live_requested();
+                    if let Some(fps) = dock_ui.live_fps() {
+                        out.4 = Some(out.4.map_or(fps, |f| f.max(fps)));
+                    }
                 }
                 drawn = true;
                 out
@@ -391,29 +423,6 @@ impl App {
         }
         self.ime_caret = self.input.caret_rect.take();
 
-        // Cuộn chuột chưa được thành phần nào tiêu thụ sẽ chuyển trang: mỗi lần
-        // đủ một nấc nguyên, có thời gian nghỉ ngắn để touchpad không nhảy quá
-        // nhanh. Khi đang mở lời bài hát cũng chuyển được: tính là trang Nhạc (D117).
-        if let Some(p) = wheel_page(&self.mode) {
-            if wheel_left != 0.0 {
-                if now - self.wheel_t > 0.25 || wheel_left.signum() != self.wheel_acc.signum() {
-                    self.wheel_acc = 0.0;
-                }
-                self.wheel_t = now;
-                self.wheel_acc += wheel_left;
-                if self.wheel_acc.abs() >= 1.0 && now - self.page_switch_t > 0.3 {
-                    let toggles = self.st.settings.pages;
-                    let next = if self.wheel_acc < 0.0 {
-                        p.next_on(&toggles)
-                    } else {
-                        p.prev_on(&toggles)
-                    };
-                    self.st.cmds.push(Command::SetPage(next));
-                    self.wheel_acc = 0.0;
-                    self.page_switch_t = now;
-                }
-            }
-        }
         self.input.end_frame();
 
         // Chỉ trình bày những gì đã vẽ: khung hình không bắt đầu được thì không
@@ -461,6 +470,7 @@ impl App {
             }
         }
         self.schedule_pomodoro();
+        self.schedule_lyrics_deadline();
 
         // Quyết định xem đồng hồ khung hình có chạy tiếp không. Chuyển động
         // thật chạy ở tần số đầy đủ; khung hình nền (bộ cân bằng âm thanh) chạy
@@ -997,6 +1007,7 @@ impl App {
             self.hover.force_close();
             self.sync_hover_timer();
             self.hovering = false;
+            self.sync_leave_check_timer();
             self.input.mouse = None;
             // Không chạy hoạt ảnh khi đang ẩn: khi hiện lại thì đã ở trạng thái đóng.
             let g = self.geom_for(&Mode::Closed);
@@ -1280,7 +1291,7 @@ impl App {
                 let _ = windows::Win32::Graphics::Dwm::DwmFlush();
             }
         }
-        let screen = match services::screenshot::capture_active_monitor() {
+        let mut screen = match services::screenshot::capture_active_monitor() {
             Ok(s) => s,
             Err(e) => {
                 pwarn!("capture: failed ({e})");
@@ -1288,6 +1299,17 @@ impl App {
                 return;
             }
         };
+        if !self.capture_restore_notch
+            && self.shown
+            && !self.fullscreen
+            && (self.gfx.renderer() != Renderer::Software || window::is_excluded_from_capture())
+        {
+            self.gfx.request_snapshot();
+            self.frame(None);
+            if let Some((nw, nh, px)) = self.gfx.take_snapshot() {
+                services::screenshot::composite_premul_bgra(&mut screen, &px, nw, nh, self.surface.x, self.surface.y);
+            }
+        }
         let show_shelf = self.st.settings.pages.shelf;
         let ocr_lang = self.st.settings.capture.ocr_lang.clone();
         match crate::capture_window::CaptureWindow::open(screen, ocr_lang, show_shelf, self.st.ocr_download.clone()) {
@@ -1368,6 +1390,16 @@ impl App {
                         self.st.save();
                     }
                     self.close_capture_window();
+                }
+                CaptureAction::StartRecord(crop) => {
+                    let region = services::recorder::RecordRegion {
+                        x: self.capture_win.as_ref().map_or(0, |w| w.screen.origin_x) + crop.x.round() as i32,
+                        y: self.capture_win.as_ref().map_or(0, |w| w.screen.origin_y) + crop.y.round() as i32,
+                        w: crop.w.round().max(4.0) as u32,
+                        h: crop.h.round().max(4.0) as u32,
+                    };
+                    self.close_capture_window();
+                    self.start_record_region(region);
                 }
                 CaptureAction::RunOcr { request_id, rgba, choice } => {
                     services::ocr::run_ocr_async(request_id, rgba, choice, self.sink.clone());
@@ -1470,6 +1502,11 @@ impl App {
                     SettingsAction::DeleteOcrPack(pack) => {
                         let _ = services::ocr::delete_pack(pack);
                         self.refresh_settings_window();
+                    }
+                    SettingsAction::RefreshWeather => {
+                        if let Some(s) = &self.services {
+                            s.refresh_weather();
+                        }
                     }
                 }
             }

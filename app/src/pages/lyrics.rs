@@ -18,8 +18,10 @@ const LOOKING: Text = Text::new("Looking for lyrics\u{2026}", "Đang tìm lời 
 const NO_LYRICS: Text = Text::new("No lyrics for this song", "Không có lời cho bài hát này");
 const INSTRUMENTAL: Text = Text::new("Instrumental", "Nhạc không lời");
 
-/// Cỡ chữ của lời đồng bộ và lời thường, cùng khoảng cách giữa các dòng.
+/// Cỡ chữ của lời đồng bộ, lời dịch song ngữ và lời thường, cùng khoảng cách giữa các dòng.
 const SYNCED_SIZE: f32 = 16.0;
+const TRANS_SIZE: f32 = 11.0;
+const TRANS_GAP: f32 = 2.0;
 const PLAIN_SIZE: f32 = 13.0;
 const SYNCED_GAP: f32 = 5.0;
 const PLAIN_GAP: f32 = 2.0;
@@ -32,6 +34,14 @@ pub const SYNC_LAG_S: f64 = 0.0;
 /// Chiều rộng vùng mờ dần ở đầu và cuối cột (dp).
 const EDGE_FADE: f32 = 14.0;
 
+type LineWordBoxes = Vec<Vec<Rect>>;
+
+struct LineMetrics {
+    heights: Vec<f32>,
+    main_sizes: Vec<(f32, f32)>,
+    word_boxes: Vec<LineWordBoxes>,
+}
+
 /// Trạng thái của cột lời bài hát, nằm trong `PageUiState`.
 #[derive(Clone, Debug, Default)]
 pub struct LyricsUi {
@@ -40,8 +50,12 @@ pub struct LyricsUi {
     scroll: f32,
     /// Để đặt lại đồng hồ và vị trí cuộn khi đổi bài hát.
     track_key: String,
-    /// Chiều cao đã đo của từng dòng, kèm khóa nhận diện lời, kiểu chữ và chiều rộng.
+    /// Chiều cao đã đo của từng dòng, kích thước `(w, h)` dòng chính và khung
+    /// chữ nhật từng từ (hỗ trợ karaoke nhiều dòng), kèm khóa nhận diện để
+    /// không đo lại trên từng khung hình 60 FPS.
     heights: Vec<f32>,
+    main_sizes: Vec<(f32, f32)>,
+    word_boxes: Vec<LineWordBoxes>,
     heights_key: u64,
 }
 
@@ -68,32 +82,144 @@ fn edge_fade(y: f32, viewport_h: f32) -> f32 {
     smoothstep(dist / EDGE_FADE)
 }
 
-/// Dấu vân tay của lời, kiểu chữ và chiều rộng: nếu đổi thì đo lại.
-fn heights_key(lyrics: &Lyrics, synced: bool, w: f32) -> u64 {
+/// Dấu vân tay của lời, kiểu chữ, cờ dịch và chiều rộng: nếu đổi thì đo lại.
+fn heights_key(lyrics: &Lyrics, synced: bool, show_trans: bool, w: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     synced.hash(&mut h);
+    show_trans.hash(&mut h);
     w.to_bits().hash(&mut h);
     for l in &lyrics.lines {
         l.text.hash(&mut h);
+        l.words.len().hash(&mut h);
+        if show_trans {
+            l.translation.hash(&mut h);
+        }
     }
     h.finish()
 }
 
-/// Chiều cao của mỗi dòng khi ngắt ở chiều rộng `w` với `style` (dòng trống tính một hàng).
-fn measure_lines(ui: &mut Ui, lyrics: &Lyrics, style: &TextStyle, w: f32) -> Vec<f32> {
-    let one = ui.c.measure("Ag", style, w).1;
-    lyrics
-        .lines
-        .iter()
-        .map(|l| {
-            if l.text.trim().is_empty() {
-                one
+/// Ánh xạ danh sách từ `words` vào các phạm vi UTF-16 `(start, len)` tuần tự trong `line_text`.
+fn word_utf16_ranges(line_text: &str, words: &[notchneik_core::lrc::LyricWord]) -> Vec<(u32, u32)> {
+    let mut out = Vec::with_capacity(words.len());
+    let mut byte_cursor = 0usize;
+    for w in words {
+        let rest = &line_text[byte_cursor..];
+        let matched = if !w.text.is_empty() {
+            rest.find(&w.text).map(|off| (off, w.text.len())).or_else(|| {
+                let trimmed = w.text.trim();
+                (!trimmed.is_empty())
+                    .then(|| rest.find(trimmed).map(|off| (off, trimmed.len())))
+                    .flatten()
+            })
+        } else {
+            None
+        };
+        if let Some((off, len)) = matched {
+            let start_b = byte_cursor + off;
+            let end_b = start_b + len;
+            let u16_start = line_text[..start_b].encode_utf16().count() as u32;
+            let u16_len = line_text[start_b..end_b].encode_utf16().count() as u32;
+            out.push((u16_start, u16_len));
+            byte_cursor = end_b;
+        } else {
+            out.push((0, 0));
+        }
+    }
+    out
+}
+
+/// Gộp các khung từ đã tô sáng tại thời điểm `t` thành tối đa 1 vùng clip mỗi hàng hiển thị.
+fn word_clip_rects(words: &[notchneik_core::lrc::LyricWord], boxes: &[Vec<Rect>], t: f64) -> Vec<Rect> {
+    let mut rows: Vec<Rect> = Vec::new();
+    let mut push_rect = |r: Rect| {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        if let Some(existing) = rows.iter_mut().find(|e| (e.y - r.y).abs() < 2.0 && (e.h - r.h).abs() < 2.0) {
+            let x0 = existing.x.min(r.x);
+            let y0 = existing.y.min(r.y);
+            let x1 = existing.right().max(r.right());
+            let y1 = existing.bottom().max(r.bottom());
+            *existing = Rect::new(x0, y0, x1 - x0, y1 - y0);
+        } else {
+            rows.push(r);
+        }
+    };
+
+    for (w, w_boxes) in words.iter().zip(boxes) {
+        let wf = if w.duration_s <= 0.0 {
+            if t >= w.time_s {
+                1.0
             } else {
-                ui.c.measure(&l.text, style, w).1.max(one)
+                0.0
             }
-        })
-        .collect()
+        } else if t >= w.time_s + w.duration_s {
+            1.0
+        } else if t > w.time_s {
+            ((t - w.time_s) / w.duration_s).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        if wf <= 0.005 || w_boxes.is_empty() {
+            continue;
+        }
+        if w_boxes.len() == 1 {
+            let b = w_boxes[0];
+            push_rect(Rect::new(b.x, b.y, b.w * wf, b.h));
+        } else {
+            let total_w: f32 = w_boxes.iter().map(|b| b.w).sum();
+            let mut rem = total_w * wf;
+            for b in w_boxes {
+                if rem <= 0.0 {
+                    break;
+                }
+                let take = b.w.min(rem);
+                push_rect(Rect::new(b.x, b.y, take, b.h));
+                rem -= take;
+            }
+        }
+    }
+    rows
+}
+
+/// Chiều cao của mỗi dòng khi ngắt ở chiều rộng `w` với `style` (dòng trống tính một hàng),
+/// cùng kích thước `(w, h)` dòng chính và khung chữ nhật từng từ.
+fn measure_lines(ui: &mut Ui, lyrics: &Lyrics, style: &TextStyle, show_trans: bool, w: f32) -> LineMetrics {
+    let one = ui.c.measure("Ag", style, w).1;
+    let trans_style = TextStyle::new(TRANS_SIZE).color(palette::TEXT_DIM).wrap().line_spacing(1.15);
+    let mut heights = Vec::with_capacity(lyrics.lines.len());
+    let mut main_sizes = Vec::with_capacity(lyrics.lines.len());
+    let mut word_boxes = Vec::with_capacity(lyrics.lines.len());
+    for l in &lyrics.lines {
+        if l.text.trim().is_empty() {
+            heights.push(one);
+            main_sizes.push((0.0, one));
+            word_boxes.push(Vec::new());
+        } else {
+            let (mw, mh) = ui.c.measure(&l.text, style, w);
+            let mut h = mh.max(one);
+            if show_trans {
+                if let Some(tr) = l.translation.as_deref().filter(|s| !s.trim().is_empty()) {
+                    h += TRANS_GAP + ui.c.measure(tr, &trans_style, w).1.max(TRANS_SIZE);
+                }
+            }
+            let boxes = if l.words.is_empty() {
+                Vec::new()
+            } else {
+                let ranges = word_utf16_ranges(&l.text, &l.words);
+                ui.c.measure_word_ranges(&l.text, style, w, &ranges)
+            };
+            heights.push(h);
+            main_sizes.push((mw, mh));
+            word_boxes.push(boxes);
+        }
+    }
+    LineMetrics {
+        heights,
+        main_sizes,
+        word_boxes,
+    }
 }
 
 /// Vẽ cột lời bài hát trong `area` và xử lý tương tác đầu vào.
@@ -129,10 +255,20 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         TextStyle::new(PLAIN_SIZE).color(palette::TEXT)
     }
     .wrap()
-    .line_spacing(LINE_SPACING);
-    let key = heights_key(lyrics, synced, area.w);
-    if lu.heights_key != key || lu.heights.len() != lyrics.lines.len() {
-        lu.heights = measure_lines(ui, lyrics, &style, area.w);
+    .line_spacing(LINE_SPACING)
+    .top();
+    let show_trans = st.settings.lyrics_translation;
+    let trans_style = TextStyle::new(TRANS_SIZE).color(palette::TEXT_DIM).wrap().line_spacing(1.15);
+    let key = heights_key(lyrics, synced, show_trans, area.w);
+    if lu.heights_key != key
+        || lu.heights.len() != lyrics.lines.len()
+        || lu.main_sizes.len() != lyrics.lines.len()
+        || lu.word_boxes.len() != lyrics.lines.len()
+    {
+        let metrics = measure_lines(ui, lyrics, &style, show_trans, area.w);
+        lu.heights = metrics.heights;
+        lu.main_sizes = metrics.main_sizes;
+        lu.word_boxes = metrics.word_boxes;
         lu.heights_key = key;
     }
     ui.c.clip(area);
@@ -153,7 +289,33 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
             if !line.text.trim().is_empty() && alpha > 0.01 {
                 let saved = ui.c.save_transform();
                 ui.c.scale_about(Point::new(area.x, cy), row.scale);
-                ui.c.text(&line.text, r, &style.color(palette::TEXT.with_alpha(alpha)));
+                let (_, main_h) = lu.main_sizes[row.index];
+                let main_r = Rect::new(r.x, r.y, r.w, main_h.min(r.h));
+                let w_boxes = &lu.word_boxes[row.index];
+                if Some(row.index) == current && !line.words.is_empty() && !w_boxes.is_empty() {
+                    ui.c.text(&line.text, main_r, &style.color(palette::TEXT.with_alpha(alpha * 0.48)));
+                    let clips = word_clip_rects(&line.words, w_boxes, t);
+                    for cr in clips {
+                        ui.c.clip(Rect::new(main_r.x + cr.x - 0.5, main_r.y + cr.y, cr.w + 1.0, cr.h));
+                        ui.c.text(&line.text, main_r, &style.color(palette::TEXT.with_alpha(alpha)));
+                        ui.c.unclip();
+                    }
+                } else {
+                    ui.c.text(&line.text, main_r, &style.color(palette::TEXT.with_alpha(alpha)));
+                }
+                if show_trans {
+                    if let Some(tr) = line.translation.as_deref().filter(|s| !s.trim().is_empty()) {
+                        let tr_y = main_r.bottom() + TRANS_GAP;
+                        let tr_h = (r.bottom() - tr_y).max(0.0);
+                        if tr_h > 4.0 {
+                            ui.c.text(
+                                tr,
+                                Rect::new(r.x, tr_y, r.w, tr_h),
+                                &trans_style.color(palette::TEXT_DIM.with_alpha(alpha * 0.78)),
+                            );
+                        }
+                    }
+                }
                 ui.c.restore_transform(saved);
             }
             let (y0, y1) = (r.y.max(area.y), r.bottom().min(area.bottom()));
@@ -222,5 +384,65 @@ mod tests {
         let mid_fade = edge_fade(EDGE_FADE * 0.5, h);
         assert!(mid_fade > 0.0 && mid_fade < 1.0);
         assert!((mid_fade - edge_fade(h - EDGE_FADE * 0.5, h)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn word_utf16_ranges_handles_vietnamese_and_trailing_spaces() {
+        use notchneik_core::lrc::LyricWord;
+        let line = "Uh, áo da, kính";
+        let words = vec![
+            LyricWord {
+                time_s: 0.0,
+                duration_s: 0.4,
+                text: "Uh, ".into(),
+            },
+            LyricWord {
+                time_s: 0.4,
+                duration_s: 0.4,
+                text: "áo ".into(),
+            },
+            LyricWord {
+                time_s: 0.8,
+                duration_s: 0.4,
+                text: "da, ".into(),
+            },
+            LyricWord {
+                time_s: 1.2,
+                duration_s: 0.4,
+                text: "kính".into(),
+            },
+        ];
+        assert_eq!(word_utf16_ranges(line, &words), vec![(0, 4), (4, 3), (7, 4), (11, 4)]);
+    }
+
+    #[test]
+    fn word_clip_rects_merges_rows_for_wrapped_lines() {
+        use notchneik_core::lrc::LyricWord;
+        let words = vec![
+            LyricWord {
+                time_s: 0.0,
+                duration_s: 1.0,
+                text: "one ".into(),
+            },
+            LyricWord {
+                time_s: 1.0,
+                duration_s: 1.0,
+                text: "two ".into(),
+            },
+            LyricWord {
+                time_s: 2.0,
+                duration_s: 1.0,
+                text: "three".into(),
+            },
+        ];
+        let boxes = vec![
+            vec![Rect::new(0.0, 0.0, 40.0, 20.0)],
+            vec![Rect::new(40.0, 0.0, 50.0, 20.0)],
+            vec![Rect::new(0.0, 22.0, 60.0, 20.0)],
+        ];
+        let clips = word_clip_rects(&words, &boxes, 2.5);
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0], Rect::new(0.0, 0.0, 90.0, 20.0));
+        assert_eq!(clips[1], Rect::new(0.0, 22.0, 30.0, 20.0));
     }
 }

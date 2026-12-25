@@ -129,3 +129,35 @@ fn px_rect_grows_outwards_and_clamps() {
     let big = px_rect(Rect::new(-5.0, -5.0, 500.0, 500.0), 1.0, 0, 100, 10);
     assert_eq!((big.left, big.top, big.right, big.bottom), (0, 0, 100, 10));
 }
+
+#[test]
+fn measure_word_ranges_starts_at_top_for_vcentered_style() {
+    let mut gfx = Gfx::new(96.0, HWND::default()).expect("gfx init");
+    let mut canvas = Canvas {
+        g: &mut gfx,
+        alpha: 1.0,
+        snap_text: true,
+    };
+    let style = TextStyle::new(16.0).weight(Weight::Bold).wrap().line_spacing(1.2);
+    assert!(style.vcenter, "default TextStyle should be vertically centered");
+    let text = "alpha beta gamma delta epsilon";
+    let first_len = "alpha ".encode_utf16().count() as u32;
+    let last_start = text.rfind("epsilon").unwrap();
+    let last_u16 = text[..last_start].encode_utf16().count() as u32;
+    let last_len = "epsilon".encode_utf16().count() as u32;
+    let boxes = canvas.measure_word_ranges(text, &style, 110.0, &[(0, first_len), (last_u16, last_len)]);
+    assert_eq!(boxes.len(), 2);
+    assert!(!boxes[0].is_empty(), "first word box missing");
+    assert!(boxes[0][0].w > 0.0 && boxes[0][0].h > 0.0);
+    assert!(
+        boxes[0][0].y >= 0.0 && boxes[0][0].y < 5.0,
+        "expected first word near top (0..5), got y={}",
+        boxes[0][0].y
+    );
+    assert!(!boxes[1].is_empty(), "last word box missing");
+    assert!(
+        boxes[1][0].y >= 15.0 && boxes[1][0].y < 60.0,
+        "expected wrapped last word on lower line (15..60), got y={}",
+        boxes[1][0].y
+    );
+}

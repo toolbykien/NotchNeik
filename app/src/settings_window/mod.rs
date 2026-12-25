@@ -53,6 +53,7 @@ pub enum Section {
     Display,
     Appearance,
     Pages,
+    Widgets,
     Notices,
     /// Pin của các thiết bị (đặc tả thiết bị, 6.3).
     Devices,
@@ -66,11 +67,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 13] = [
+    pub const ALL: [Section; 14] = [
         Section::General,
         Section::Display,
         Section::Appearance,
         Section::Pages,
+        Section::Widgets,
         Section::Notices,
         Section::Devices,
         Section::Mascot,
@@ -88,6 +90,7 @@ impl Section {
             Section::Display => t!("Display", "Màn hình"),
             Section::Appearance => t!("Appearance", "Giao diện"),
             Section::Pages => t!("Pages", "Trang"),
+            Section::Widgets => t!("Widgets & Lunar", "Tiện ích & Lịch Âm"),
             Section::Notices => t!("Notifications and HUD", "Thông báo và HUD"),
             Section::Devices => t!("Devices", "Thiết bị"),
             Section::Mascot => t!("Mascot", "Linh vật"),
@@ -106,6 +109,7 @@ impl Section {
             Section::Display => Icon::Monitor,
             Section::Appearance => Icon::Palette,
             Section::Pages => Icon::Copy,
+            Section::Widgets => Icon::Cloud,
             Section::Notices => Icon::Bell,
             Section::Devices => Icon::Battery,
             Section::Mascot => Icon::Face,
@@ -180,6 +184,7 @@ pub enum SettingsAction {
     SetCaptureAdminHelper(bool),
     DownloadOcrPack(crate::services::ocr::OcrLangPack),
     DeleteOcrPack(crate::services::ocr::OcrLangPack),
+    RefreshWeather,
 }
 
 pub struct SettingsWindow {
@@ -222,6 +227,8 @@ pub struct SettingsWindow {
     recording_hotkey: Option<u8>,
     /// Tổ hợp phím vừa được ghi từ bàn phím hoặc hook PrtSc.
     recorded_hotkey: Option<(u8, String)>,
+    /// Chuỗi tìm kiếm nhanh (`Ctrl + F`).
+    search: String,
 }
 
 impl SettingsWindow {
@@ -274,6 +281,7 @@ impl SettingsWindow {
             capture_helper_state: crate::services::capture_helper::CaptureHelperState::Off,
             recording_hotkey: None,
             recorded_hotkey: None,
+            search: String::new(),
         };
         win.apply_title_bar();
         unsafe {
@@ -515,10 +523,22 @@ impl SettingsWindow {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
         let done = (Some(LRESULT(0)), false);
         let k = VIRTUAL_KEY(vk);
+        let ctrl_down = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        if ctrl_down && k == VIRTUAL_KEY(0x46) {
+            let sid = crate::ui::wid("set.search");
+            self.input.focused = Some(sid);
+            self.scroll = 0.0;
+            self.invalidate();
+            return done;
+        }
         // Khi có ô nhập văn bản đang giữ tiêu điểm, phím thuộc về nó; Escape, Enter
         // và Tab sẽ nhả tiêu điểm (D126).
         if self.input.edit.is_some() {
             if matches!(k, VK_ESCAPE | VK_RETURN | VK_TAB) {
+                if k == VK_ESCAPE && self.input.focused == Some(crate::ui::wid("set.search")) && !self.search.is_empty() {
+                    self.search.clear();
+                    self.scroll = 0.0;
+                }
                 self.input.focused = None;
                 self.input.edit = None;
                 self.invalidate();
@@ -526,7 +546,7 @@ impl SettingsWindow {
                     return done;
                 }
             } else {
-                let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+                let ctrl = ctrl_down;
                 let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
                 let key = if ctrl && k == VIRTUAL_KEY(0x56) {
                     crate::services::clipboard::read_text(self.hwnd).map(crate::ui::KeyInput::Paste)
@@ -541,6 +561,12 @@ impl SettingsWindow {
             }
         }
         if k == VK_ESCAPE {
+            if !self.search.is_empty() {
+                self.search.clear();
+                self.scroll = 0.0;
+                self.invalidate();
+                return done;
+            }
             if self.recording_hotkey.take().is_some() {
                 self.action = Some(SettingsAction::SetHotkeyRecording(false));
                 self.invalidate();
@@ -648,11 +674,12 @@ impl SettingsWindow {
             let accent = self.skin.filter(|s| s.dark == self.dark).map(|s| s.accent);
             let c = colors_with(self.dark, accent);
             self.hits.clear();
+            let mut clear_search_focus = false;
             if let Ok(mut canvas) = self.gfx.begin(full) {
                 let mut ui = Ui::new(&mut canvas, &mut self.input, &mut self.hits, now);
                 self.ctl.begin(c, now, size);
                 let mut section = self.section;
-                let nav_rects = draw_window(&mut ui, c, size, &mut section, self.update.has_update());
+                let nav_rects = draw_window(&mut ui, c, size, &mut section, self.update.has_update(), &mut self.search);
                 if self.keyboard && self.ctl.focus.is_none() {
                     let i = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
                     if let Some(r) = nav_rects.get(i) {
@@ -661,6 +688,7 @@ impl SettingsWindow {
                 }
                 if section != self.section {
                     self.section = section;
+                    self.search.clear();
                     self.scroll = 0.0;
                     self.content_h = 0.0;
                     self.ctl.close_menu();
@@ -676,20 +704,33 @@ impl SettingsWindow {
                     self.scroll = clamp_scroll(self.scroll - wheel * WHEEL_STEP, self.content_h, view_h);
                 }
                 ui.c.clip(panel);
-                let (mut new, content_h) = sections::draw(
-                    &mut ui,
-                    &mut self.ctl,
-                    content_area,
-                    self.scroll,
-                    section,
-                    settings,
-                    &self.displays,
-                    &self.devices,
-                    &self.update,
-                    &self.ocr_download,
-                    self.capture_helper_state,
-                    &mut self.recording_hotkey,
-                );
+                let (mut new, content_h) = if !self.search.trim().is_empty() {
+                    let (picked, ch) = draw_search_results(&mut ui, c, content_area, self.scroll, &self.search);
+                    if let Some(sec) = picked {
+                        self.section = sec;
+                        self.search.clear();
+                        self.scroll = 0.0;
+                        self.content_h = 0.0;
+                        clear_search_focus = true;
+                        ui.request_repaint();
+                    }
+                    (None, ch)
+                } else {
+                    sections::draw(
+                        &mut ui,
+                        &mut self.ctl,
+                        content_area,
+                        self.scroll,
+                        section,
+                        settings,
+                        &self.displays,
+                        &self.devices,
+                        &self.update,
+                        &self.ocr_download,
+                        self.capture_helper_state,
+                        &mut self.recording_hotkey,
+                    )
+                };
                 if let Some((slot, combo)) = self.recorded_hotkey.take() {
                     let mut updated = new.unwrap_or_else(|| settings.clone());
                     if slot == 0 {
@@ -732,6 +773,10 @@ impl SettingsWindow {
                 out = new;
                 anim = ui.anim_requested();
                 let _ = self.gfx.end();
+            }
+            if clear_search_focus {
+                self.input.focused = None;
+                self.input.edit = None;
             }
         }
         unsafe {
@@ -840,7 +885,14 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
 }
 
 /// Vẽ nền không gian, thanh bên trái được phân nhóm và thanh tiêu đề cố định của bảng bên phải.
-fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut Section, has_update: bool) -> Vec<Rect> {
+fn draw_window(
+    ui: &mut Ui,
+    c: &SettingsColors,
+    size: (f32, f32),
+    section: &mut Section,
+    has_update: bool,
+    search: &mut String,
+) -> Vec<Rect> {
     let dark = c.window.luminance() < 0.5;
 
     // 1. Nền cửa sổ phẳng, trung tính, dịu mắt.
@@ -867,9 +919,9 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
     // Các mục được phân nhóm giữ nguyên chính xác thứ tự của `Section::ALL`.
     let groups: [(Option<&str>, std::ops::Range<usize>); 4] = [
         (Some(t!("System", "Hệ thống")), 0..3),
-        (Some("Notch"), 3..7),
-        (Some(t!("Utilities", "Tiện ích")), 7..12),
-        (None, 12..13),
+        (Some("Notch"), 3..8),
+        (Some(t!("Utilities", "Tiện ích")), 8..13),
+        (None, 13..14),
     ];
     let item_x = 8.0;
     let item_w = RAIL_W - 16.0;
@@ -941,12 +993,211 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
         1.0,
     );
     ui.c.icon(section.icon(), Rect::new(title_x, (TOP_BAR_H - 15.0) / 2.0, 15.0, 15.0), c.selected);
+    let search_w = (panel_w * 0.36).clamp(160.0, 224.0);
+    let search_r = Rect::new(size.0 - search_w - 16.0, (TOP_BAR_H - 26.0) / 2.0, search_w, 26.0);
     ui.c.text(
         section.title(),
-        Rect::new(title_x + 22.0, 0.0, (size.0 - title_x - 38.0).max(40.0), TOP_BAR_H),
+        Rect::new(title_x + 22.0, 0.0, (search_r.x - title_x - 32.0).max(40.0), TOP_BAR_H),
         &TextStyle::new(15.5).weight(Weight::Bold).color(c.text),
     );
+    let look = crate::ui::FieldLook {
+        bg: c.hover,
+        hover: c.hover,
+        focus: c.card,
+        border: c.selected,
+        text: c.text,
+        faint: c.text2,
+        selection: c.selected.with_alpha(0.3),
+        caret: c.text,
+    };
+    ui.c.fill_rrect(search_r, 8.0, c.hover);
+    ui.c.stroke_rrect(search_r.inset(0.5, 0.5), 7.5, c.border, 1.0);
+    ui.c.icon(
+        Icon::Search,
+        Rect::new(search_r.x + 8.0, search_r.center().y - 6.0, 12.0, 12.0),
+        c.text2,
+    );
+    let clear_w = if search.is_empty() { 0.0 } else { 20.0 };
+    let input_r = Rect::new(search_r.x + 24.0, search_r.y + 1.0, (search_r.w - 28.0 - clear_w).max(40.0), 24.0);
+    ui.text_field_with(
+        crate::ui::wid("set.search"),
+        input_r,
+        search,
+        t!("Search (Ctrl+F)…", "Tìm cài đặt (Ctrl+F)…"),
+        64,
+        &look,
+    );
+    if !search.is_empty() {
+        let cr = Rect::new(search_r.right() - 21.0, search_r.center().y - 9.0, 18.0, 18.0);
+        if ui
+            .icon_button(crate::ui::wid("set.search.clear"), cr, Icon::Close, c.text2, 10.0)
+            .clicked
+        {
+            search.clear();
+            ui.request_repaint();
+        }
+    }
     rects
+}
+
+struct SearchEntry {
+    section: Section,
+    desc: notchneik_core::i18n::Text,
+    keywords: &'static str,
+}
+
+const SEARCH_INDEX: &[SearchEntry] = &[
+    SearchEntry {
+        section: Section::General,
+        desc: notchneik_core::i18n::Text::new(
+            "Start with Windows, language, hover speed, right click",
+            "Khởi động cùng Windows, ngôn ngữ, tốc độ mở, chuột phải",
+        ),
+        keywords: "autostart startup language english vietnamese hover click minimal",
+    },
+    SearchEntry {
+        section: Section::Display,
+        desc: notchneik_core::i18n::Text::new("Monitor selection & Notch scale", "Chọn màn hình & tỷ lệ kích thước Notch"),
+        keywords: "display monitor screen scale size zoom dpi",
+    },
+    SearchEntry {
+        section: Section::Appearance,
+        desc: notchneik_core::i18n::Text::new(
+            "Shape, Classic / Floating Pill, Frost / Liquid Glass, blur, hide fullscreen",
+            "Hình dáng viên thuốc, Kính mờ / Kính lỏng, độ mờ, ẩn toàn màn hình",
+        ),
+        keywords: "style theme shape floating classic smoke frost liquid light glass blur opacity capture",
+    },
+    SearchEntry {
+        section: Section::Pages,
+        desc: notchneik_core::i18n::Text::new(
+            "Enable, reorder pages, default tab & clipboard history",
+            "Bật/tắt, sắp xếp trang, trang mặc định & lưu bộ nhớ tạm",
+        ),
+        keywords: "pages tabs order default remember clipboard history dashboard",
+    },
+    SearchEntry {
+        section: Section::Widgets,
+        desc: notchneik_core::i18n::Text::new(
+            "Vietnamese Lunar Calendar, Weather & System Telemetry",
+            "Lịch Âm Việt Nam, Thời tiết & Giám sát CPU / RAM / GPU / Mạng",
+        ),
+        keywords: "lunar calendar weather city ip open-meteo telemetry cpu ram gpu network",
+    },
+    SearchEntry {
+        section: Section::Notices,
+        desc: notchneik_core::i18n::Text::new(
+            "Charger, headphones, internet, Windows app notifications, Discord voice & HUD",
+            "Thông báo sạc, tai nghe, mạng, ứng dụng Windows, giọng nói Discord & HUD",
+        ),
+        keywords: "notifications notice toast banner apps discord voice mute deafen hud volume brightness caps lock keyboard language charger wifi bluetooth",
+    },
+    SearchEntry {
+        section: Section::Devices,
+        desc: notchneik_core::i18n::Text::new(
+            "Wireless headset, mouse, gamepad battery monitoring",
+            "Theo dõi pin tai nghe, chuột, tay cầm không dây",
+        ),
+        keywords: "devices battery bluetooth hid xbox low alert threshold",
+    },
+    SearchEntry {
+        section: Section::Mascot,
+        desc: notchneik_core::i18n::Text::new("Mascot kind, idle delay & always show", "Linh vật, thời gian chờ & luôn hiển thị"),
+        keywords: "mascot bolitas neko pixel kitsune mochi pet idle always",
+    },
+    SearchEntry {
+        section: Section::Music,
+        desc: notchneik_core::i18n::Text::new(
+            "Lyrics, SponsorBlock MV sync, NetEase fallback, translation, offset & song recognition",
+            "Lời bài hát, SponsorBlock MV, dự phòng NetEase, dịch song ngữ, bù trễ & nhận diện bài hát",
+        ),
+        keywords: "music video lyrics lrclib sponsorblock netease yrc translation sync offset equalizer thumb border recognize identify audd shazam",
+    },
+    SearchEntry {
+        section: Section::Pomodoro,
+        desc: notchneik_core::i18n::Text::new(
+            "Pomodoro preset, durations, phase names, auto start & sound",
+            "Cấu hình Pomodoro, thời lượng, tên pha, tự chạy & âm báo",
+        ),
+        keywords: "pomodoro focus break timer preset sound auto",
+    },
+    SearchEntry {
+        section: Section::Water,
+        desc: notchneik_core::i18n::Text::new(
+            "Daily water goal, sip size & reminder hours",
+            "Mục tiêu uống nước, lượng mỗi lần & nhắc nhở",
+        ),
+        keywords: "water drink goal ml reminder",
+    },
+    SearchEntry {
+        section: Section::Todo,
+        desc: notchneik_core::i18n::Text::new("Task alerts & snooze duration", "Thông báo công việc & thời gian báo lại"),
+        keywords: "todo tasks planner snooze alert reminder",
+    },
+    SearchEntry {
+        section: Section::Capture,
+        desc: notchneik_core::i18n::Text::new(
+            "Screenshot hotkeys, admin helper & offline OCR language packs",
+            "Phím tắt chụp màn hình, tiến trình phụ & gói mô hình OCR",
+        ),
+        keywords: "capture screenshot hotkey prtsc ocr language onnx shelf",
+    },
+    SearchEntry {
+        section: Section::About,
+        desc: notchneik_core::i18n::Text::new(
+            "Updates, data folder, logs & license",
+            "Cập nhật phiên bản, thư mục dữ liệu, nhật ký & giấy phép",
+        ),
+        keywords: "about version update github log data license",
+    },
+];
+
+fn draw_search_results(ui: &mut Ui, c: &SettingsColors, area: Rect, scroll: f32, query: &str) -> (Option<Section>, f32) {
+    let q = query.trim().to_lowercase();
+    let matches: Vec<&SearchEntry> = SEARCH_INDEX
+        .iter()
+        .filter(|e| {
+            let t_sec = e.section.title().to_lowercase();
+            e.desc.en.to_lowercase().contains(&q) || e.desc.vi.to_lowercase().contains(&q) || e.keywords.contains(&q) || t_sec.contains(&q)
+        })
+        .collect();
+    let mut y = area.y + 14.0 - scroll;
+    let x = area.x + 16.0;
+    let w = (area.w - 32.0).max(80.0);
+    let mut picked = None;
+    if matches.is_empty() {
+        let msg = t!("No matching settings found", "Không tìm thấy cài đặt phù hợp");
+        ui.c.text(msg, Rect::new(x, y + 12.0, w, 24.0), &TextStyle::new(12.5).color(c.text2).center());
+        return (None, 80.0);
+    }
+    for (i, entry) in matches.into_iter().enumerate() {
+        let r = Rect::new(x, y, w, 52.0);
+        controls::card_box(ui, r, c);
+        let resp = ui.interact(wid_n("set.search.hit", i as u64), r, CursorKind::Hand);
+        if resp.hovered {
+            ui.c.fill_rrect(r, 10.0, c.hover);
+        }
+        ui.c.icon(
+            entry.section.icon(),
+            Rect::new(r.x + 14.0, r.center().y - 8.0, 16.0, 16.0),
+            c.selected,
+        );
+        ui.c.text(
+            entry.section.title(),
+            Rect::new(r.x + 40.0, r.y + 8.0, w - 56.0, 18.0),
+            &TextStyle::new(12.5).weight(Weight::Semibold).color(c.text),
+        );
+        ui.c.text(
+            entry.desc.get(),
+            Rect::new(r.x + 40.0, r.y + 27.0, w - 56.0, 16.0),
+            &TextStyle::new(11.0).color(c.text2),
+        );
+        if resp.clicked {
+            picked = Some(entry.section);
+        }
+        y += 60.0;
+    }
+    (picked, y - (area.y - scroll) + 20.0)
 }
 
 #[cfg(test)]
@@ -995,6 +1246,7 @@ mod tests {
                 "Display",
                 "Appearance",
                 "Pages",
+                "Widgets & Lunar",
                 "Notifications and HUD",
                 "Devices",
                 "Mascot",

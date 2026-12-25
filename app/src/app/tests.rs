@@ -415,14 +415,6 @@ fn right_click_acts_unless_busy() {
 }
 
 #[test]
-fn the_wheel_changes_page_from_the_lyrics_too() {
-    assert_eq!(wheel_page(&Mode::Open(PageKind::Water)), Some(PageKind::Water));
-    assert_eq!(wheel_page(&Mode::Lyrics), Some(PageKind::Music));
-    assert_eq!(wheel_page(&Mode::Closed), None);
-    assert_eq!(wheel_page(&Mode::Planner), None);
-}
-
-#[test]
 fn system_news_on_the_closed_notch_do_not_wake_the_gpu() {
     assert!(
         !gpu_wanted_for_motion(false, false, false),
@@ -502,9 +494,42 @@ fn geometry_follows_the_spec() {
     assert_eq!(geom_for_mode(&Mode::Planner, &st, false), Geom::new(760.0, 460.0, 32.0));
     assert_eq!(
         geom_for_mode(&Mode::Open(PageKind::Music), &st, false),
-        Geom::new(420.0, pages::PAGE_H, 32.0)
+        Geom::new(pages::PAGE_W, pages::PAGE_H, 32.0)
     );
-    assert_eq!(geom_for_mode(&Mode::Lyrics, &st, false), Geom::new(520.0, pages::PAGE_H, 32.0));
+    assert_eq!(
+        geom_for_mode(&Mode::Lyrics, &st, false),
+        Geom::new(pages::LYRICS_W, pages::PAGE_H, 32.0)
+    );
+    // Khi đang phát nhạc và đang nhận diện bài hát, trang Nhạc tự động mở rộng thêm RECOGNIZE_EXTRA_H.
+    let mut searching = AppState::new(Settings::default(), Store::default());
+    searching.recognize = state::RecognizeState::Listening { started_at: 0.0 };
+    assert_eq!(
+        geom_for_mode(&Mode::Open(PageKind::Music), &searching, false),
+        Geom::new(pages::PAGE_W, pages::PAGE_H, 32.0),
+        "không mở rộng khi chưa có phiên nhạc"
+    );
+    searching.media = Some(state::MediaSession {
+        app_id: "spotify".into(),
+        app_name: "Spotify".into(),
+        title: "Track".into(),
+        artist: "Artist".into(),
+        album: String::new(),
+        art: None,
+        art_color: None,
+        timeline: notchneik_core::timeline::Timeline::new(0.0, 100.0, 0.0, true),
+        can_prev: true,
+        can_next: true,
+        can_play_pause: true,
+        can_seek: true,
+        reported_video: false,
+        untitled: false,
+        video_pending: false,
+        track_key: "Track\u{1}Artist".into(),
+    });
+    assert_eq!(
+        geom_for_mode(&Mode::Open(PageKind::Music), &searching, false),
+        Geom::new(pages::PAGE_W, pages::PAGE_H + pages::RECOGNIZE_EXTRA_H, 32.0)
+    );
     assert_eq!(
         geom_for_mode(&Mode::Hud(HudKind::CapsLock(true)), &st, false),
         Geom::new(220.0, 36.0, 16.0)
@@ -556,7 +581,7 @@ fn surface_is_centred_on_whole_pixels() {
     let i = Island::new(Geom::new(150.0, 30.0, 14.0));
     for s in [1.0, 1.25, 1.5, 2.0] {
         for mon_w in [1920, 1366, 2560, 3841] {
-            for (bw, bh) in [(520.0, pages::PAGE_H), (760.0, 460.0)] {
+            for (bw, bh) in [(pages::LYRICS_W, pages::PAGE_H), (760.0, 460.0)] {
                 let (w, h) = surface_size(&i, bw, bh, s, mon_w);
                 assert_eq!((mon_w - w) % 2, 0, "{bw}x{bh} at scale {s} on {mon_w}");
                 assert!(w as f32 >= (bw * OVERSHOOT + 2.0 * (MAX_SHOULDER + HIT_MARGIN)) * s);
@@ -736,9 +761,9 @@ fn floating_pill_geometry_mask_and_surface() {
     assert!(!m.contains(Point::new(CX, 2.0)), "top gap passes clicks through");
     assert!(m.contains(Point::new(CX, crate::island::FLOATING_TOP_GAP + 15.0)));
 
-    let (_, h_float) = surface_size(&i, 520.0, pages::PAGE_H, 1.0, 1920);
+    let (_, h_float) = surface_size(&i, pages::LYRICS_W, pages::PAGE_H, 1.0, 1920);
     let classic = Island::new(Geom::new(150.0, 30.0, 14.0));
-    let (_, h_classic) = surface_size(&classic, 520.0, pages::PAGE_H, 1.0, 1920);
+    let (_, h_classic) = surface_size(&classic, pages::LYRICS_W, pages::PAGE_H, 1.0, 1920);
     assert_eq!(h_float, h_classic + crate::island::FLOATING_TOP_GAP.ceil() as i32);
 }
 
@@ -748,4 +773,12 @@ fn turning_pomodoro_off_stops_it() {
     let mut new = Settings::default();
     new.pages.pomodoro = false;
     assert!(settings_effects(&old, &new, PageKind::Music).pomodoro_stop);
+}
+
+#[test]
+fn leave_watchdog_runs_only_when_open_and_hovered() {
+    assert!(!should_poll_leave(false, false));
+    assert!(!should_poll_leave(false, true));
+    assert!(!should_poll_leave(true, false));
+    assert!(should_poll_leave(true, true));
 }

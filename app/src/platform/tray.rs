@@ -58,6 +58,8 @@ impl Tray {
 pub enum MenuCmd {
     /// Chụp ảnh màn hình ngay.
     Capture,
+    /// Quay GIF toàn màn hình ngay.
+    RecordGif,
     /// Mở cửa sổ cài đặt (D106).
     Settings,
     /// Khởi động cùng Windows: đặt sang giá trị này.
@@ -90,6 +92,11 @@ pub fn menu_items(s: &Settings, autostart: Option<bool>) -> Vec<MenuItem> {
     let on = autostart.unwrap_or(s.autostart);
     vec![
         item(notchneik_core::t!("Take screenshot", "Chụp màn hình"), MenuCmd::Capture, false),
+        item(
+            notchneik_core::t!("Record screen GIF", "Quay GIF màn hình"),
+            MenuCmd::RecordGif,
+            false,
+        ),
         item(notchneik_core::t!("Settings\u{2026}", "Cài đặt\u{2026}"), MenuCmd::Settings, false),
         MenuItem::Separator,
         item(
@@ -153,15 +160,16 @@ mod tests {
     fn menu_starts_with_settings() {
         let items = menu_items(&Settings::default(), None);
         assert_eq!(items[0], item("Take screenshot", MenuCmd::Capture, false));
-        assert_eq!(items[1], item("Settings\u{2026}", MenuCmd::Settings, false));
-        assert_eq!(items[2], MenuItem::Separator);
-        assert_eq!(items.len(), 8);
+        assert_eq!(items[1], item("Record screen GIF", MenuCmd::RecordGif, false));
+        assert_eq!(items[2], item("Settings\u{2026}", MenuCmd::Settings, false));
+        assert_eq!(items[3], MenuItem::Separator);
+        assert_eq!(items.len(), 9);
     }
 
     #[test]
     fn menu_has_autostart_mascot_minimal_then_exit() {
         let s = Settings::default();
-        let items = &menu_items(&s, None)[3..];
+        let items = &menu_items(&s, None)[4..];
         assert_eq!(items.len(), 5);
         assert_eq!(
             items[0],
@@ -188,6 +196,7 @@ mod tests {
             labels,
             [
                 "Take screenshot",
+                "Record screen GIF",
                 "Settings\u{2026}",
                 "Start with Windows",
                 "Mascot",
@@ -211,6 +220,7 @@ mod tests {
             labels,
             [
                 "Chụp màn hình",
+                "Quay GIF màn hình",
                 "Cài đặt\u{2026}",
                 "Khởi động cùng Windows",
                 "Linh vật",
@@ -224,6 +234,6 @@ mod tests {
     fn the_run_key_wins_over_the_settings() {
         let s = Settings::default();
         let items = menu_items(&s, Some(false));
-        assert_eq!(items[3], item("Start with Windows", MenuCmd::Autostart(true), false));
+        assert_eq!(items[4], item("Start with Windows", MenuCmd::Autostart(true), false));
     }
 }

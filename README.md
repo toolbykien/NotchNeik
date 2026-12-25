@@ -33,8 +33,8 @@
 
 **NotchNeik** biến cạnh trên màn hình Windows thành một **thanh Notch thông minh** luôn sẵn sàng trong tầm tay. Được viết thuần bằng **Rust** trên nền tảng **Direct2D / DirectComposition**, ứng dụng giữ độ mượt cao, tự động giải phóng GPU khi rảnh và hỗ trợ đầy đủ 3 ngôn ngữ (**Tiếng Việt**, **English**, **Español**).
 
-- **Hai hình dáng linh hoạt:** chọn giữa **Notch cổ điển** (dính cạnh trên có tai lõm) hoặc **Viên thuốc nổi (Floating Pill)** tách khỏi mép trên màn hình và bo tròn 4 góc theo phong cách Dynamic Island.
-- **Đa dạng chất liệu hiển thị:** **Cổ điển**, **Khói**, **Kính mờ**, **Kính lỏng**, **Sáng** cùng chế độ đồng bộ giao diện **Rusty Files**. Hiệu ứng kính sao chép và khúc xạ nền phía sau theo thời gian thực trên Windows 10/11.
+- **Hai hình dáng linh hoạt & neo tự do:** chọn giữa **Notch cổ điển** hoặc **Viên thuốc nổi (Floating Pill)**, đặt vị trí neo (**Giữa trên**, **Trái trên**, **Phải trên**, **Giữa dưới**) hoặc giữ **`Alt` + kéo chuột trái** để đặt tự do trên màn hình.
+- **Đa dạng chất liệu hiển thị:** **Cổ điển**, **Khói**, **Kính mờ** (tùy chọn backend **DWM HostBackdrop / Acrylic** zero-copy gốc), **Kính lỏng**, **Sáng** cùng chế độ đồng bộ giao diện **Rusty Files**.
 - **Thích ứng thông minh:** khi thu gọn hiển thị đồng hồ, vòng pin, sóng nhạc, đĩa xoay, tên bài hoặc **dòng lời bài hát trực tiếp**; khi có sự kiện hệ thống hiện HUD/thông báo gọn rồi tự ẩn; tự ẩn hoàn toàn khi chơi game hoặc trình chiếu toàn màn hình.
 
 ---
@@ -45,12 +45,12 @@
 - **Tương thích rộng rãi:** hoạt động với Spotify, Media Player, YouTube/trình duyệt và mọi trình phát hỗ trợ Windows SMTC.
 - **Lời bài hát trực tiếp trên Notch đóng (Closed Lyric Pill):** hiển thị câu hát đang hát theo thời gian thực, tự động co giãn chiều ngang pill theo độ dài câu kèm hiệu ứng trượt/mờ mượt mà khi đổi câu. Có thể chọn **Hiển thị tên bài hát** *hoặc* **Lời bài hát trực tiếp** trên Notch đóng (đối lập nhau, chỉ bật tối đa 1 trong 2 hoặc cùng tắt).
 - **Hiệu ứng ảnh bìa trượt mượt:** ảnh bìa (từ đĩa xoay tròn hoặc hình thu nhỏ video ở Notch đóng) trượt và biến hình liền mạch vào khung ảnh bìa khi mở trang **Nhạc / Lời bài hát**, và thu mượt ngược lại khi đóng Notch.
-- **Bù độ trễ lời bài hát:** thanh kéo cân giữa từ `-20` đến `+20` (mặc định `0`, mỗi nấc tương ứng `0.1 s` cộng vào `SYNC_LAG_S`), áp dụng đồng thời cho cả trang Lời bài hát và Notch đóng.
-- **Điều khiển đầy đủ:** thanh tua, chuyển bài, âm lượng, tua nhanh `±10s` với video, ảnh thu nhỏ video khi đóng, viền phát sáng theo màu ảnh bìa (tùy chỉnh độ dày), đĩa than xoay khi trình duyệt không trả về siêu dữ liệu/ảnh bìa, và nút nhảy thẳng tới **cửa sổ / tab trình duyệt đang phát**.
-- **Lời bài hát đồng bộ qua LRCLIB:** cuộn mượt theo nhịp bài hát, nhấn vào từng dòng để tua tới đúng đoạn đó.
+- **Lời bài hát đồng bộ thế hệ mới (0ms & đa nguồn):** đồng hồ đơn điệu theo nhịp (`LyricClock`) + lập lịch timer hạt nhân (`~0%` CPU lúc chờ giữa câu hát), tự động căn chỉnh intro/hội thoại MV YouTube qua **SponsorBlock** (`music_offtopic` SHA-256 4-hex k-anonymity), đối sánh chặt chẽ **LRCLIB** + dự phòng **NetEase Cloud Music** (song ngữ `tlyric` & **YRC** từng từ), tự co giãn tốc độ `Slowed` / `Sped Up` / `Nightcore` / `Daycore`, và bộ nhớ đệm đĩa bền vững 5 MB LRU (TTL 14 ngày / âm 3 ngày).
+- **Nhận diện bài hát (Song Recognition):** thu 6 giây âm thanh hệ thống qua WASAPI Loopback ngay từ trang Nhạc, tạo chữ ký âm thanh thuần Rust và nhận diện qua **Shazam** làm mặc định (miễn phí, không cần khóa API), tự động dự phòng sang **AudD** khi cần (hỗ trợ cả khi chưa có trình phát SMTC nào).
+- **Bù độ trễ lời bài hát:** thanh kéo mở rộng từ `-60.0 s` đến `+60.0 s` (`-600..=600`, kèm nút `−1` / `0` / `+1`), áp dụng đồng thời cho cả trang Lời bài hát và Notch đóng.
 
 ### 📸 Chụp màn hình, Chú thích & OCR ngoại tuyến
-- **Phím tắt toàn cục tùy chỉnh:** chụp ẩn Notch (mặc định `PrintScreen`) và chụp kèm Notch (mặc định `Ctrl+Shift+S`).
+- **Chụp màn hình & Quay GIF nhanh:** phím tắt toàn cục tùy chỉnh, công cụ chú thích đầy đủ, kính lúp pixel, nút quay **GIF** trực tiếp trong thanh công cụ chụp và menu khay hệ thống (hiển thị viên thuốc ghi hình trên Notch đóng với chấm đỏ, đồng hồ `MM:SS`, nút Tạm dừng/Dừng và tự thêm `.gif` lên **Kệ tệp**).
 - **Bộ công cụ chú thích đầy đủ:** khung chữ nhật, hình tròn/ellipse, mũi tên, đường thẳng, bút vẽ tự do, đánh số bước, bong bóng thoại, chèn văn bản tiếng Việt sắc nét (tích hợp font **BeVietnamPro**) và **làm mờ (pixelate)** vùng nhạy cảm.
 - **Kính lúp pixel luôn hiển thị:** phóng đại điểm ảnh ngay cạnh con trỏ ở tất cả các công cụ để căn chọn chuẩn xác.
 - **Thanh công cụ gọn gàng & di chuyển tự do:** có thể kéo thả thanh công cụ tới vị trí bất kỳ; hỗ trợ **Hoàn tác / Làm lại (Undo/Redo)**, sao chép ảnh, lưu PNG và gửi thẳng lên **Kệ tệp**.
@@ -71,7 +71,9 @@
 - **Uống nước:** ghi nhận nhanh lượng nước uống, nút **`−`** hoàn tác khi bấm nhầm, mục tiêu ngày, biểu đồ theo giờ và nhắc nhở định kỳ.
 - **Công việc & Lịch biểu:** thêm việc nhanh một dòng; mở giao diện **Lịch** ở chế độ **Tháng** và **7 ngày tới** với kéo-thả đổi ngày, nhãn màu, lặp lại, ghi chú và thông báo *"Đến giờ"* kèm **Báo lại / Xong**.
 - **Thiết bị không dây:** theo dõi pin tai nghe/chuột Bluetooth, tay cầm Xbox và thiết bị HID tương thích, kèm cảnh báo khi pin yếu.
-- **HUD & Thông báo hệ thống:** bộ sạc, tai nghe, Internet, âm lượng, độ sáng, Caps Lock và ngôn ngữ bàn phím.
+- **HUD, Thông báo ứng dụng & Discord:** bộ sạc, tai nghe, Internet, âm lượng, độ sáng, Caps Lock, ngôn ngữ bàn phím, phản chiếu **toast thông báo ứng dụng Windows** (qua UI Automation), và tích hợp **Discord Voice** qua WASAPI (trạng thái thoại trực tiếp, chấm nói trên Notch đóng, nút **Tắt mic / Tắt tai** ngay trên Dashboard).
+- **Trang Tổng quan (Dashboard) dạng lưới Carousel:** 2 cột xoay vòng độc lập 7 mini-widget (**Thời tiết**, **Hệ thống CPU/RAM/GPU/Mạng**, **Pomodoro**, **Nước**, **Lịch & Âm lịch Việt Nam**, **Thiết bị**, **Discord**).
+- **Tìm kiếm Cài đặt & nhập số trực tiếp:** nhấn **`Ctrl + F`** trong cửa sổ Cài đặt để tìm song ngữ tức thì, nhấp vào giá trị cạnh thanh trượt để nhập số trực tiếp.
 - **5 Linh vật tương tác:** chọn giữa **Bolitas**, **Neko**, **Pixel**, **Kitsune** và **Mochi** với nhiều hành động ngẫu nhiên (liếc mắt, ngó nghiêng, tò mò, vẫy chào, ngủ...), hỗ trợ vuốt ve, **xem trước trực tiếp** khi chọn trong Cài đặt và chế độ **Luôn hiển thị linh vật** (tự ẩn khi phát nhạc và chỉ ngủ khi không thao tác quá 3 phút).
 
 ---
@@ -82,7 +84,6 @@
 | :--- | :--- |
 | **Rê chuột / Nhấp vào Notch đóng** | Mở bảng điều khiển (tốc độ mở tùy chỉnh trong Cài đặt). |
 | **Rê chuột cạnh dưới Notch mở** | Hiện thanh tab dock nổi kèm tooltip tên từng trang. |
-| **Cuộn chuột (Scroll)** | Chuyển nhanh giữa các trang (hỗ trợ cả khi đang mở Lời bài hát). |
 | **Nhấp đơn vào khoảng trống** | Đóng Notch (khi không ghim). |
 | **Nhấp đúp vào khoảng trống** | Ghim Notch luôn mở; nhấp đúp lần nữa để bỏ ghim và đóng. |
 | **Nút Ghim tròn cạnh thanh tab** | Bật/tắt chế độ ghim giữ Notch luôn mở. |
@@ -187,7 +188,9 @@ NotchNeik/
 
 - **Hoạt động cục bộ mặc định:** công việc, nhật ký uống nước, kệ tệp, ghi chú nhanh và cài đặt chỉ lưu trên máy của bạn (`%APPDATA%\NotchNeik`, bộ nhớ đệm và nhật ký tại `%LOCALAPPDATA%\NotchNeik`).
 - **Kết nối mạng tùy chọn & minh bạch:**
-  - **Lời bài hát:** khi bật *Lời bài hát* hoặc *Lời bài hát trực tiếp trên notch đóng*, gửi tên bài hát, nghệ sĩ, album và thời lượng tới [LRCLIB](https://lrclib.net).
+  - **Lời bài hát:** khi bật *Lời bài hát* hoặc *Lời bài hát trực tiếp trên notch đóng*, gửi siêu dữ liệu bài hát tới [LRCLIB](https://lrclib.net), nguồn dự phòng tùy chọn **NetEase Cloud Music**, và tiền tố SHA-256 4 ký tự hex tới **SponsorBlock** cho MV YouTube.
+  - **Nhận diện bài hát:** chỉ thu 6 giây âm thanh loopback khi bạn nhấn *Nhận diện*; mặc định gửi chữ ký âm thanh (fingerprint, không gửi file âm thanh gốc) tới **Shazam** (`amp.shazam.com`), và tự động dự phòng sang `api.audd.io` nếu cần.
+  - **Thời tiết:** chỉ gọi `ipwho.is` (nếu để trống tên thành phố) và `api.open-meteo.com` mỗi 30 phút khi bật cả Thời tiết và trang Tổng quan.
   - **Cập nhật phiên bản:** kiểm tra bản phát hành mới từ GitHub Releases (1 lần/ngày hoặc khi bạn bấm kiểm tra thủ công).
   - **Gói ngôn ngữ OCR:** chỉ tải về khi bạn chủ động chọn tải gói mở rộng; quá trình nhận dạng chữ chạy hoàn toàn ngoại tuyến.
   - **LAN Drop:** chỉ mở máy chủ tạm thời trong mạng Wi-Fi nội bộ khi bạn bấm bật và tự dừng khi tắt.

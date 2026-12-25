@@ -30,6 +30,7 @@ pub enum CaptureAction {
     Copy(image::RgbaImage),
     Save(image::RgbaImage),
     AddToShelf(image::RgbaImage),
+    StartRecord(CropRect),
     RunOcr {
         request_id: u64,
         rgba: image::RgbaImage,
@@ -1097,6 +1098,15 @@ impl CaptureWindow {
                     toolbar::TbCmd::Copy => self.pending_action = Some(CaptureAction::Copy(self.render_output())),
                     toolbar::TbCmd::Save => self.pending_action = Some(CaptureAction::Save(self.render_output())),
                     toolbar::TbCmd::AddToShelf => self.pending_action = Some(CaptureAction::AddToShelf(self.render_output())),
+                    toolbar::TbCmd::RecordGif => {
+                        let crop = self.state.selection.unwrap_or(CropRect {
+                            x: 0.0,
+                            y: 0.0,
+                            w: self.screen.width as f32,
+                            h: self.screen.height as f32,
+                        });
+                        self.pending_action = Some(CaptureAction::StartRecord(crop));
+                    }
                     toolbar::TbCmd::Cancel => self.pending_action = Some(CaptureAction::Close),
                     toolbar::TbCmd::Ocr => self.trigger_ocr(),
                     toolbar::TbCmd::DownloadOcrVi => self.pending_action = Some(CaptureAction::DownloadOcrPack(OcrLangPack::ViLatin)),

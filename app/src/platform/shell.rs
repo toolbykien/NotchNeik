@@ -22,8 +22,9 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, TreeScope_Subtree,
-    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_SelectionItemPatternId, UIA_TabItemControlTypeId,
+    CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationValuePattern,
+    TreeScope_Subtree, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_InvokePatternId, UIA_SelectionItemPatternId,
+    UIA_TabItemControlTypeId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -292,6 +293,104 @@ fn select_browser_tab(hwnds: &[isize], media_title: &str) {
             crate::pinfo!("shell: browser tab activated");
             return;
         }
+    }
+}
+
+/// Nguồn phát nhạc đang mở trong tab trình duyệt (tránh nhầm Spotify Web với YouTube).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BrowserMediaSource {
+    YouTube(String),
+    NonYouTube,
+    Unknown,
+}
+
+fn is_non_youtube_music_url(url: &str) -> bool {
+    let raw = url.trim().to_ascii_lowercase();
+    let without_scheme = raw.strip_prefix("https://").or_else(|| raw.strip_prefix("http://")).unwrap_or(&raw);
+    let host = without_scheme.split('/').next().unwrap_or("");
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    matches!(
+        host,
+        "open.spotify.com"
+            | "spotify.com"
+            | "music.apple.com"
+            | "soundcloud.com"
+            | "deezer.com"
+            | "tidal.com"
+            | "zingmp3.vn"
+            | "nhaccuatui.com"
+            | "bandcamp.com"
+    )
+}
+
+/// Xác định nguồn nhạc/video từ thanh địa chỉ của cửa sổ trình duyệt khớp với
+/// `media_title`. Chạy trên luồng nền (không gọi trên UI thread).
+pub fn active_browser_media_source(app_id: &str, media_title: &str) -> BrowserMediaSource {
+    if !notchneik_core::nowplaying::is_browser(app_id) {
+        return BrowserMediaSource::Unknown;
+    }
+    let mut windows = desktop_windows();
+    windows.sort_by_key(|w| w.aside);
+    let infos: Vec<WindowInfo> = windows.iter().map(|w| w.info.clone()).collect();
+    let title_lc = media_title.trim().to_lowercase();
+    let mut candidates: Vec<HWND> = Vec::new();
+    if let Some(i) = pick_window(&infos, app_id, media_title) {
+        candidates.push(windows[i].hwnd);
+    }
+    if !title_lc.is_empty() {
+        for w in &windows {
+            if w.aside || candidates.contains(&w.hwnd) {
+                continue;
+            }
+            let wt = w.info.title.to_lowercase();
+            let exe_match = w.info.app_id.eq_ignore_ascii_case(app_id) || app_id.to_lowercase().contains(&w.info.exe_stem.to_lowercase());
+            if exe_match && wt.contains(&title_lc) {
+                candidates.push(w.hwnd);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return BrowserMediaSource::Unknown;
+    }
+    let _com = crate::services::imaging::ComInit::new(COINIT_MULTITHREADED);
+    let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else {
+        return BrowserMediaSource::Unknown;
+    };
+    let Ok(cond) = (unsafe { uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0)) }) else {
+        return BrowserMediaSource::Unknown;
+    };
+    let mut saw_non_youtube = false;
+    for hwnd in candidates {
+        let Ok(root) = (unsafe { uia.ElementFromHandle(hwnd) }) else {
+            continue;
+        };
+        let Ok(found) = (unsafe { root.FindAll(TreeScope_Subtree, &cond) }) else {
+            continue;
+        };
+        let count = unsafe { found.Length() }.unwrap_or(0).min(24);
+        for i in 0..count {
+            let Ok(el) = (unsafe { found.GetElement(i) }) else {
+                continue;
+            };
+            let Ok(vp) = (unsafe { el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }) else {
+                continue;
+            };
+            let Ok(val) = (unsafe { vp.CurrentValue() }) else {
+                continue;
+            };
+            let s = val.to_string();
+            if let Some(id) = notchneik_core::sponsorblock::extract_youtube_id(&s) {
+                return BrowserMediaSource::YouTube(id);
+            }
+            if is_non_youtube_music_url(&s) {
+                saw_non_youtube = true;
+            }
+        }
+    }
+    if saw_non_youtube {
+        BrowserMediaSource::NonYouTube
+    } else {
+        BrowserMediaSource::Unknown
     }
 }
 

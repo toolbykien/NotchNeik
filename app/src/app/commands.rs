@@ -63,7 +63,10 @@ impl App {
             self.rest_after = new.mascot_after_s as f64;
         }
         if let Some(s) = self.services.as_mut() {
-            s.reconcile(&needs(&new), &self.sink);
+            let n = needs(&new);
+            s.reconcile(&n, &self.sink);
+            s.set_lyrics_options(n.lyrics, new.lyrics_sponsorblock, new.lyrics_netease);
+            s.set_weather_city(&new.weather_city);
         }
         self.sync_clip_listener();
         if old.keep_clipboard != new.keep_clipboard {
@@ -80,7 +83,12 @@ impl App {
         }
         let want_lyrics = new.lyrics_mode || new.closed_lyrics;
         let had_lyrics = old.lyrics_mode || old.closed_lyrics;
-        if want_lyrics && (!had_lyrics || !old.lyrics_online) {
+        if want_lyrics
+            && (!had_lyrics
+                || !old.lyrics_online
+                || old.lyrics_sponsorblock != new.lyrics_sponsorblock
+                || old.lyrics_netease != new.lyrics_netease)
+        {
             self.request_lyrics();
         }
         if old.hide_fullscreen != new.hide_fullscreen {
@@ -492,6 +500,56 @@ impl App {
         }
     }
 
+    /// Bắt đầu quay GIF một vùng cụ thể trên màn hình.
+    pub(super) fn start_record_region(&mut self, region: services::recorder::RecordRegion) {
+        if self.recorder.is_some() {
+            return;
+        }
+        let path = services::recorder::default_record_path();
+        match services::recorder::RecorderHandle::start(region, path, self.sink.clone()) {
+            Ok(h) => {
+                self.recorder = Some(h);
+                self.st.recording = state::RecordingState {
+                    active: true,
+                    paused: false,
+                    elapsed_s: 0,
+                };
+                if self.expanded {
+                    self.collapse();
+                }
+                self.request_frame();
+            }
+            Err(e) => pwarn!("recorder: failed to start ({e})"),
+        }
+    }
+
+    /// Bắt đầu quay GIF toàn bộ màn hình hiện tại (từ menu khay hệ thống).
+    pub(super) fn start_record_fullscreen(&mut self) {
+        let r = self.monitor.rect;
+        let w = (r.right - r.left).max(4) as u32;
+        let h = (r.bottom - r.top).max(4) as u32;
+        self.start_record_region(services::recorder::RecordRegion { x: r.left, y: r.top, w, h });
+    }
+
+    /// Đặt `TIMER_LYRICS` đánh thức đúng thời điểm đổi câu hát trên Notch đóng.
+    pub(super) fn schedule_lyrics_deadline(&mut self) {
+        let wait = if !self.expanded {
+            activities::next_closed_lyric_wait_ms(&self.st)
+        } else {
+            None
+        };
+        unsafe {
+            match wait {
+                Some(ms) => {
+                    SetTimer(self.hwnd, TIMER_LYRICS, ms, None);
+                }
+                None => {
+                    let _ = KillTimer(self.hwnd, TIMER_LYRICS);
+                }
+            }
+        }
+    }
+
     /// Đặt `TIMER_POMODORO` đúng lúc cần thiết, hoặc hủy nếu đồng hồ không chạy.
     pub(super) fn schedule_pomodoro(&mut self) {
         let visible = self.expanded && self.st.page == PageKind::Pomodoro;
@@ -621,6 +679,48 @@ impl App {
                         s.refresh_devices();
                     }
                 }
+                Command::RefreshWeather => {
+                    if let Some(s) = &self.services {
+                        s.refresh_weather();
+                    }
+                }
+                Command::RecordTogglePause => {
+                    if let Some(r) = &self.recorder {
+                        let paused = r.toggle_pause();
+                        self.st.recording.paused = paused;
+                        self.request_frame();
+                    }
+                }
+                Command::RecordStop => {
+                    if let Some(r) = &self.recorder {
+                        r.stop();
+                    }
+                }
+                Command::DiscordToggleMute => {
+                    if let Some(s) = &self.services {
+                        s.discord_toggle_mute();
+                    }
+                }
+                Command::DiscordToggleDeafen => {
+                    if let Some(s) = &self.services {
+                        s.discord_toggle_deafen();
+                    }
+                }
+                Command::RecognizeSong => {
+                    if !matches!(self.st.recognize, state::RecognizeState::Listening { .. }) {
+                        self.st.recognize = state::RecognizeState::Listening { started_at: clock::mono() };
+                        services::recognize::start_once(self.st.settings.audd_api_key.clone(), self.sink.clone());
+                    }
+                }
+                Command::DismissRecognizedSong => {
+                    self.st.recognize = state::RecognizeState::Idle;
+                }
+                Command::CopyText(txt) => {
+                    services::clipboard::set_text(self.hwnd, &txt);
+                }
+                Command::OpenUrl(url) => {
+                    shell::open_url(&url);
+                }
                 Command::Todo(c) => self.todo_cmd(c),
                 Command::Shelf(c) => self.shelf_cmd(c),
                 Command::OpenPlanner(task) => self.open_planner(task),
@@ -711,8 +811,17 @@ impl App {
                 Command::TogglePin => {
                     self.st.pinned = !self.st.pinned;
                     pinfo!("notch: {}", if self.st.pinned { "pinned" } else { "unpinned" });
-                    if !self.st.pinned && !self.hovering {
-                        self.let_go();
+                    if !self.st.pinned {
+                        if !self.cursor_over_notch() {
+                            if self.hovering {
+                                self.pointer_left();
+                            } else {
+                                self.let_go();
+                            }
+                        } else if self.hovering {
+                            self.track_leave();
+                            self.sync_leave_check_timer();
+                        }
                     }
                     self.request_frame();
                 }
