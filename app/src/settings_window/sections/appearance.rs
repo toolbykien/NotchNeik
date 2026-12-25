@@ -1,10 +1,10 @@
-//! Appearance and theme style sections with miniature desktop + live notch cards.
+//! Mục Giao diện và kiểu dáng kèm bản xem trước màn hình thu nhỏ và notch sống.
 
 use super::*;
 
 fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let c = ctl.c();
-    p.header(ui, ctl, t!("Forma del notch", "Notch shape", "Hình dáng notch"));
+    p.header(ui, ctl, t!("Notch shape", "Hình dáng notch"));
     let area = p.free_card(ui, ctl, 122.0);
     let inner = area.inset(14.0, 12.0);
     let gap = 12.0;
@@ -13,18 +13,14 @@ fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         (
             NotchShape::Classic,
             wid("set.shape.classic"),
-            t!("Notch clásico", "Classic Notch", "Notch cổ điển"),
-            t!("Pegado al borde superior", "Attached to top edge", "Dính cạnh trên, có tai lõm"),
+            t!("Classic Notch", "Notch cổ điển"),
+            t!("Attached to top edge", "Dính cạnh trên, có tai lõm"),
         ),
         (
             NotchShape::Floating,
             wid("set.shape.floating"),
-            t!("Píldora flotante", "Floating Pill", "Viên thuốc nổi"),
-            t!(
-                "Separado, 4 esquinas redondeadas",
-                "Detached, 4 rounded corners",
-                "Tách cạnh trên, bo tròn 4 góc"
-            ),
+            t!("Floating Pill", "Viên thuốc nổi"),
+            t!("Detached, 4 rounded corners", "Tách cạnh trên, bo tròn 4 góc"),
         ),
     ];
     for (i, (shape, id, title, desc)) in tiles.iter().enumerate() {
@@ -33,7 +29,7 @@ fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         if choice_tile(ui, ctl, *id, r, chosen) {
             s.shape = *shape;
         }
-        // Miniature screen preview on the left side of the card
+        // Xem trước màn hình thu nhỏ ở bên trái thẻ
         let screen = Rect::new(r.x + 10.0, r.y + 10.0, 108.0, r.h - 20.0);
         draw_shape_preview(ui, screen, *shape);
 
@@ -108,14 +104,14 @@ fn draw_shape_preview(ui: &mut Ui, r: Rect, shape: NotchShape) {
 
 fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let c = ctl.c();
-    p.header(ui, ctl, t!("Estilo", "Style", "Kiểu dáng"));
+    p.header(ui, ctl, t!("Style", "Kiểu dáng"));
     let area = p.free_card(ui, ctl, STYLE_H);
     const STYLES: [(Style, Text); 5] = [
-        (Style::Classic, Text::new("Clásico", "Classic", "Cổ điển")),
-        (Style::Smoke, Text::new("Ahumado", "Smoked", "Khói")),
-        (Style::Frost, Text::new("Esmerilado", "Frosted", "Kính mờ")),
-        (Style::Liquid, Text::new("Líquido", "Liquid", "Kính lỏng")),
-        (Style::Light, Text::new("Claro", "Light", "Sáng")),
+        (Style::Classic, Text::new("Classic", "Cổ điển")),
+        (Style::Smoke, Text::new("Smoked", "Khói")),
+        (Style::Frost, Text::new("Frosted", "Kính mờ")),
+        (Style::Liquid, Text::new("Liquid", "Kính lỏng")),
+        (Style::Light, Text::new("Light", "Sáng")),
     ];
     let addon = crate::addon::layout().is_addon();
     let following = follows_rusty_skin(s);
@@ -160,7 +156,6 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             ui,
             ctl,
             t!(
-                "El notch sigue el tema, el color de énfasis y el fondo de Rusty Files (cristal, acrílico o sólido). Su estilo y su cristal de aquí se guardan para cuando elija otro.",
                 "The notch follows Rusty Files' theme, accent colour and backdrop (glass, acrylic or solid). Your own style and glass here are kept for when you pick another one.",
                 "Notch đồng bộ chủ đề, màu nhấn và nền của Rusty Files (kính, acrylic hoặc đặc). Kiểu dáng và kính riêng của bạn vẫn được giữ lại khi đổi sang kiểu khác."
             ),
@@ -174,18 +169,18 @@ fn draw_selected_badge(ui: &mut Ui, r: Rect, c: &notchneik_core::settings_theme:
     ui.c.stroke_circle(dot, 4.5, c.card, 1.2);
 }
 
-/// Fresh miniature desktop monitor screen showing a sleek wallpaper gradient,
-/// minimal bottom taskbar dock, and live top-edge NotchNeik island for each style.
+/// Màn hình thu nhỏ minh họa hình nền gradient gọn gàng,
+/// thanh tác vụ tối giản ở đáy và notch NotchNeik trực tiếp theo từng kiểu.
 fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: NotchShape, accent: Color) {
     ui.c.clip(r);
     match style {
         None => {
-            // Rusty Files dynamic dual-tone wallpaper
+            // Hình nền hai tông màu động kiểu Rusty Files
             ui.c.fill_rrect_gradient(r, 9.0, Color::hex(0x0F172A), Color::hex(0x1E293B), false);
             ui.c.fill_rect(Rect::new(r.x + r.w * 0.5, r.y, r.w * 0.5, r.h), Color::hex(0xE2E8F0));
         }
         Some(Style::Light) => {
-            // Bright airy sky/alabaster wallpaper
+            // Hình nền sáng thoáng tông trời xanh / trắng sứ
             ui.c.fill_rrect_gradient(r, 9.0, Color::hex(0xDBEAFE), Color::hex(0xEDE9FE), true);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.25, r.y + r.h * 0.35),
@@ -227,7 +222,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
         }
     }
 
-    // Minimalist bottom taskbar dock strip
+    // Thanh tác vụ tối giản ở cạnh dưới
     let dock = Rect::new(r.center().x - r.w * 0.24, r.bottom() - 7.0, r.w * 0.48, 3.5);
     let dock_col = if style == Some(Style::Light) {
         Color::rgba(0.06, 0.09, 0.16, 0.18)
@@ -236,7 +231,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
     };
     ui.c.fill_rrect(dock, 1.75, dock_col);
 
-    // Sculpted live top-edge notch or floating pill preview
+    // Xem trước notch dính cạnh trên hoặc viên thuốc nổi
     let nw = (r.w * 0.58).max(40.0);
     let nh = (r.h * 0.27).max(14.0);
     let is_floating = shape == NotchShape::Floating;
@@ -288,7 +283,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
         }
     }
 
-    // Mini status dot + equalizer bars inside the notch
+    // Chấm trạng thái mini và thanh equalizer trong notch
     let ny = if is_floating { notch.center().y } else { notch.y + nh * 0.56 };
     let dot_col = if style == Some(Style::Light) {
         palette::AURORA_INDIGO
@@ -314,11 +309,7 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
     if !follows_rusty_skin(s) {
         glass_controls::draw(ui, ctl, p, s);
     }
-    p.header(
-        ui,
-        ctl,
-        t!("Reloj y estilo cerrado", "Closed notch & clock", "Notch đóng & đồng hồ"),
-    );
+    p.header(ui, ctl, t!("Closed notch & clock", "Notch đóng & đồng hồ"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);
     switch_row(
         ui,
@@ -326,9 +317,8 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         rows[0],
         "set.minimal",
         Some((Icon::Minus, palette::AURORA_SKY)),
-        t!("Minimalista", "Minimal", "Tối giản"),
+        t!("Minimal", "Tối giản"),
         Some(t!(
-            "El notch cerrado se queda en una raya",
             "The closed notch shrinks to a thin line",
             "Notch khi đóng thu gọn thành một vạch mảnh"
         )),
@@ -340,27 +330,11 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         rows[1],
         "set.clock_date",
         Some((Icon::Clock, palette::AURORA_INDIGO)),
-        t!(
-            "Fecha completa en el notch cerrado",
-            "Full date on the closed notch",
-            "Hiển thị ngày đầy đủ khi đóng"
-        ),
-        Some(t!(
-            "Junto a la hora; el notch se ensancha",
-            "Next to the time; the notch gets wider",
-            "Nằm cạnh đồng hồ; notch sẽ rộng hơn"
-        )),
+        t!("Full date on the closed notch", "Hiển thị ngày đầy đủ khi đóng"),
+        Some(t!("Next to the time; the notch gets wider", "Nằm cạnh đồng hồ; notch sẽ rộng hơn")),
         &mut s.clock_date,
     );
-    let slot = row(
-        ui,
-        rows[2],
-        None,
-        t!("Formato de hora", "Time format", "Định dạng giờ"),
-        None,
-        SEGMENTED_W,
-        ctl.c(),
-    );
+    let slot = row(ui, rows[2], None, t!("Time format", "Định dạng giờ"), None, SEGMENTED_W, ctl.c());
     const FORMATS: [TimeFormat; 3] = [TimeFormat::System, TimeFormat::H24, TimeFormat::H12];
     let at = FORMATS.iter().position(|f| *f == s.time_format).unwrap_or(0);
     if let Some(i) = segmented(
@@ -368,20 +342,12 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         ctl,
         wid("set.time_format"),
         slot,
-        &[t!("Como Windows", "Like Windows", "Theo Windows"), "24 h", "12 h"],
+        &[t!("Like Windows", "Theo Windows"), "24 h", "12 h"],
         at,
     ) {
         s.time_format = FORMATS[i];
     }
-    let slot = row(
-        ui,
-        rows[3],
-        None,
-        t!("Formato de fecha", "Date format", "Định dạng ngày"),
-        None,
-        SEGMENTED_W,
-        ctl.c(),
-    );
+    let slot = row(ui, rows[3], None, t!("Date format", "Định dạng ngày"), None, SEGMENTED_W, ctl.c());
     const DATES: [DateFormat; 4] = [DateFormat::Full, DateFormat::Short, DateFormat::DayMonth, DateFormat::Numeric];
     let at = DATES.iter().position(|f| *f == s.date_format).unwrap_or(0);
     if let Some(i) = segmented(
@@ -390,17 +356,17 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         wid("set.date_format"),
         slot,
         &[
-            t!("Completa", "Full", "Đầy đủ"),
-            t!("Corta", "Short", "Ngắn"),
-            t!("Día y mes", "Day and month", "Ngày/tháng"),
-            t!("Números", "Numbers", "Số"),
+            t!("Full", "Đầy đủ"),
+            t!("Short", "Ngắn"),
+            t!("Day and month", "Ngày/tháng"),
+            t!("Numbers", "Số"),
         ],
         at,
     ) {
         s.date_format = DATES[i];
     }
 
-    p.header(ui, ctl, t!("Ocultar el notch", "Hide the notch", "Ẩn notch"));
+    p.header(ui, ctl, t!("Hide the notch", "Ẩn notch"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine]);
     switch_row(
         ui,
@@ -408,13 +374,8 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         rows[0],
         "set.capture",
         Some((Icon::Monitor, palette::AURORA_VIOLET)),
-        t!(
-            "En capturas y al compartir pantalla",
-            "In screenshots and screen sharing",
-            "Khi chụp và chia sẻ màn hình"
-        ),
+        t!("In screenshots and screen sharing", "Khi chụp và chia sẻ màn hình"),
         Some(t!(
-            "Capturas, grabaciones y videollamadas no lo ven",
             "Screenshots, recordings and video calls don't show it",
             "Ảnh chụp, quay màn hình và gọi video sẽ không thấy notch"
         )),
@@ -426,12 +387,8 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
         rows[1],
         "set.fullscreen",
         Some((Icon::Play, palette::ORANGE)),
-        t!("En pantalla completa", "In full screen", "Khi toàn màn hình"),
-        Some(t!(
-            "Juegos, vídeos y presentaciones",
-            "Games, videos and presentations",
-            "Trò chơi, video và bản trình chiếu"
-        )),
+        t!("In full screen", "Khi toàn màn hình"),
+        Some(t!("Games, videos and presentations", "Trò chơi, video và bản trình chiếu")),
         &mut s.hide_fullscreen,
     );
     if s.style.is_glass() && !s.hide_in_capture {
@@ -439,7 +396,6 @@ pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Sett
             ui,
             ctl,
             t!(
-                "Sin ocultarse en capturas, el Esmerilado y el Líquido se ven como el Ahumado: el cristal necesita copiar lo que hay detrás sin copiarse a sí mismo.",
                 "If the notch isn't hidden from captures, Frosted and Liquid look like Smoked: the glass has to copy what's behind it without copying itself.",
                 "Nếu không ẩn khỏi ảnh chụp, kiểu Kính mờ và Kính lỏng sẽ giống kiểu Khói: hiệu ứng kính cần sao chép nền phía sau mà không tự chụp lại chính nó."
             ),

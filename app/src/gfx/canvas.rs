@@ -1,21 +1,21 @@
-//! Immediate-mode drawing API (`Canvas`) used by pages, activities, and settings.
+//! API vẽ immediate-mode (`Canvas`) dùng cho các trang, activity và cài đặt.
 
 use super::*;
 
 // ---------------------------------------------------------------- Canvas
 
-/// Drawing API used by pages and activities. Coordinates are DIPs.
+/// API vẽ dùng cho các trang và activity. Tọa độ tính bằng DIP.
 pub struct Canvas<'a> {
     pub(super) g: &'a mut Gfx,
-    /// Global opacity multiplier applied to everything drawn.
+    /// Hệ số độ mờ tổng thể áp dụng cho mọi thứ được vẽ.
     pub(super) alpha: f32,
-    /// Text lands on whole pixels vertically (crisp at rest). Off while text
-    /// moves, so it glides instead of ticking a pixel at a time.
+    /// Bám chữ vào pixel nguyên theo chiều dọc (sắc nét khi đứng yên). Tắt khi
+    /// chữ chuyển động để chữ trượt mượt thay vì nhảy từng pixel một.
     pub(super) snap_text: bool,
 }
 
 impl<'a> Canvas<'a> {
-    /// This frame draws on the GPU (the window's bitmap is then the hit mask).
+    /// Khung hình này vẽ trên GPU (bitmap riêng của cửa sổ khi đó là mặt nạ hit-test).
     pub fn on_gpu(&self) -> bool {
         self.g.gpu.is_some()
     }
@@ -28,7 +28,7 @@ impl<'a> Canvas<'a> {
         self.alpha = a.clamp(0.0, 1.0);
     }
 
-    /// Run `f` with opacity multiplied by `a`.
+    /// Chạy `f` với độ mờ được nhân thêm `a`.
     pub fn with_alpha<R>(&mut self, a: f32, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
         let prev = self.alpha;
         self.alpha = (prev * a).clamp(0.0, 1.0);
@@ -37,9 +37,9 @@ impl<'a> Canvas<'a> {
         r
     }
 
-    /// Snap text to whole pixels vertically (`true`, the default: crisp) or
-    /// not (`false`: for text that is moving, which Direct2D would otherwise
-    /// move a whole pixel at a time). Returns the previous setting.
+    /// Bám chữ vào pixel nguyên theo chiều dọc (`true`, mặc định: sắc nét) hoặc
+    /// không (`false`: dùng khi chữ di chuyển, tránh bị Direct2D dịch từng pixel).
+    /// Trả về thiết lập trước đó.
     pub fn set_text_snap(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.snap_text, on)
     }
@@ -54,13 +54,12 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.brush.SetColor(&d2d_color(c.mul_alpha(self.alpha))) };
     }
 
-    /// The theme's look (how the canvas paints the colours it is given).
+    /// Diện mạo (look) của giao diện (cách canvas tô các màu được truyền vào).
     pub fn look(&self) -> &'static Look {
         self.g.look
     }
 
-    /// Run `f` painting colours exactly as given, outside the theme (Oyen's
-    /// own face).
+    /// Chạy `f` với màu giữ nguyên như đã truyền, không áp dụng theme (khuôn mặt riêng của Oyen).
     pub fn unthemed<R>(&mut self, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
         let prev = self.g.look;
         let accent = self.g.accent.take();
@@ -90,7 +89,7 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.FillRoundedRectangle(&rr, &self.g.brush) };
     }
 
-    /// Fill a rounded rectangle with a two-stop linear gradient (`a` → `b`).
+    /// Tô hình chữ nhật bo góc bằng gradient tuyến tính hai điểm dừng (`a` → `b`).
     pub fn fill_rrect_gradient(&mut self, r: Rect, radius: f32, a: Color, b: Color, horizontal: bool) {
         let a = self.g.paint(a);
         let b = self.g.paint(b);
@@ -139,7 +138,7 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.DrawRoundedRectangle(&rr, &self.g.brush, width, &self.g.round_stroke) };
     }
 
-    /// Stroke a rounded rectangle with a subtle diagonal linear gradient rim.
+    /// Vẽ viền hình chữ nhật bo góc bằng gradient tuyến tính chéo nhẹ.
     pub fn stroke_rrect_gradient(&mut self, r: Rect, radius: f32, a: Color, b: Color, width: f32) {
         let a = self.g.paint(a);
         let b = self.g.paint(b);
@@ -188,7 +187,7 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.FillEllipse(&e, &self.g.brush) };
     }
 
-    /// Soft radial glow centered at `c`, fading cleanly to transparent at `radius`.
+    /// Vầng sáng tỏa tròn nhẹ tại tâm `c`, mờ dần về trong suốt tại bán kính `radius`.
     pub fn fill_circle_glow(&mut self, c: Point, radius: f32, color: Color) {
         if radius <= 0.5 || color.a <= 0.001 {
             return;
@@ -254,8 +253,8 @@ impl<'a> Canvas<'a> {
         };
     }
 
-    /// Arc clockwise from 12 o'clock: starts at `start` (0..1 of a turn) and
-    /// spans `sweep` (0..1). Round caps.
+    /// Cung tròn theo chiều kim đồng hồ từ vị trí 12 giờ: bắt đầu ở `start`
+    /// (0..1 của một vòng) và quét góc `sweep` (0..1). Đầu nét bo tròn.
     pub fn arc(&mut self, c: Point, radius: f32, start: f32, sweep: f32, color: Color, width: f32) {
         let sweep = sweep.clamp(0.0, 1.0);
         if sweep <= 0.0005 {
@@ -279,13 +278,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Progress ring: full track circle plus a progress arc on top.
+    /// Vòng tiến trình: vẽ vòng nền đầy đủ rồi vẽ cung tiến trình đè lên.
     pub fn ring(&mut self, c: Point, radius: f32, width: f32, progress: f32, track: Color, fill: Color) {
         self.stroke_circle(c, radius, track, width);
         self.arc(c, radius, 0.0, progress, fill, width);
     }
 
-    /// Fill and/or stroke arbitrary path segments.
+    /// Tô và/hoặc vẽ viền cho các đoạn đường dẫn tùy ý.
     pub fn path(&mut self, segs: &[Seg], fill: Option<Color>, stroke: Option<(Color, f32)>) {
         if let Ok(geo) = self.g.shape(segs, fill.is_some()) {
             unsafe {
@@ -301,8 +300,8 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Fill a path with `c` fading from `alpha0` at height `y0` to `alpha1`
-    /// at `y1` (a vertical gradient, as under Stats' charts).
+    /// Tô đường dẫn bằng màu `c` chuyển độ mờ từ `alpha0` tại cao độ `y0` sang
+    /// `alpha1` tại `y1` (gradient dọc, như dưới biểu đồ của Stats).
     pub fn fill_path_fade(&mut self, segs: &[Seg], c: Color, y0: f32, y1: f32, alpha0: f32, alpha1: f32) {
         let Ok(geo) = self.g.shape(segs, true) else { return };
         let c = self.g.paint(c);
@@ -331,9 +330,9 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// The island silhouette: flat top flush with the screen edge, concave
-    /// "shoulders" flaring into the top edge and rounded bottom corners.
-    /// When `shoulder <= 0.0`, draws a detached 4-corner rounded floating pill.
+    /// Hình dáng island: cạnh trên phẳng sát mép màn hình, hai "vai" lõm xòe
+    /// ra mép trên và hai góc dưới bo tròn.
+    /// Khi `shoulder <= 0.0`, vẽ dạng viên thuốc nổi bo tròn cả 4 góc.
     pub fn notch(&mut self, body: Rect, radius: f32, shoulder: f32, fill: Color, border: Option<Color>) {
         if shoulder <= 0.0 {
             let r = radius.min(body.h / 2.0).min(body.w / 2.0).max(0.0);
@@ -410,14 +409,14 @@ impl<'a> Canvas<'a> {
         true
     }
 
-    /// Mask subsequent drawing to the island silhouette (anti-aliased) until
-    /// [`Canvas::pop_shape_mask`]. Push it before any content scale transform.
+    /// Cắt mặt nạ cho các lệnh vẽ sau theo hình dáng island (có khử răng cưa)
+    /// cho tới [`Canvas::pop_shape_mask`]. Gọi trước mọi phép biến đổi tỉ lệ nội dung.
     pub fn push_shape_mask(&mut self, body: Rect, radius: f32, shoulder: f32) {
         self.push_outline_mask(&notch_segments(body, radius, shoulder));
     }
 
-    /// Mask subsequent drawing to the closed outline `segs` (anti-aliased)
-    /// until [`Canvas::pop_shape_mask`] (the floating island's outline).
+    /// Cắt mặt nạ cho các lệnh vẽ sau theo đường bao khép kín `segs` (có khử
+    /// răng cưa) cho tới [`Canvas::pop_shape_mask`] (đường bao island nổi).
     pub fn push_outline_mask(&mut self, segs: &[Seg]) {
         let pushed = match self.g.shape(segs, true).and_then(|g| g.cast::<ID2D1Geometry>()) {
             Ok(geom) => unsafe {
@@ -450,7 +449,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Draw text in `r`. Single-line text is ellipsized; see [`TextStyle`].
+    /// Vẽ văn bản trong `r`. Văn bản một dòng được rút gọn bằng dấu ba chấm; xem [`TextStyle`].
     pub fn text(&mut self, s: &str, r: Rect, st: &TextStyle) {
         if s.is_empty() || r.w <= 0.0 || r.h <= 0.0 {
             return;
@@ -466,7 +465,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Measure text: (width, height) in DIPs, laid out within `max_w`.
+    /// Đo kích thước văn bản: (chiều rộng, chiều cao) tính bằng DIP, dàn trong `max_w`.
     pub fn measure(&mut self, s: &str, st: &TextStyle, max_w: f32) -> (f32, f32) {
         let mut st = *st;
         st.align = Align::Left;
@@ -532,14 +531,14 @@ impl<'a> Canvas<'a> {
         metrics.iter().map(|m| m.length).collect()
     }
 
-    /// Hit-test a multi-line wrapped string at `(px, py)` relative to the layout top-left,
-    /// returning a Unicode scalar (`char`) index.
+    /// Hit-test chuỗi nhiều dòng có xuống hàng tại `(px, py)` tương đối so với
+    /// góc trên-trái của layout, trả về chỉ số ký tự Unicode scalar (`char`).
     #[allow(dead_code)]
     pub fn hit_test_text(&mut self, s: &str, st: &TextStyle, max_w: f32, px: f32, py: f32) -> usize {
         self.g.hit_test_text(s, st, max_w, px, py)
     }
 
-    /// Caret rectangle relative to the top-left of a multi-line wrapped layout.
+    /// Khung hình chữ nhật của con trỏ tương đối so với góc trên-trái của layout nhiều dòng.
     pub fn caret_rect(&mut self, s: &str, st: &TextStyle, max_w: f32, char_idx: usize) -> Rect {
         let lh = (st.size * 1.35).max(12.0);
         if s.is_empty() {
@@ -562,7 +561,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Selection highlight rectangles relative to the top-left of a multi-line wrapped layout.
+    /// Các hình chữ nhật tô vùng chọn tương đối so với góc trên-trái của layout nhiều dòng.
     pub fn selection_rects(&mut self, s: &str, st: &TextStyle, max_w: f32, from_char: usize, to_char: usize) -> Vec<Rect> {
         if s.is_empty() || from_char >= to_char {
             return Vec::new();
@@ -595,7 +594,7 @@ impl<'a> Canvas<'a> {
             .collect()
     }
 
-    /// Draw an image cover-fitted into `r` with rounded corners.
+    /// Vẽ ảnh chế độ cover vừa khít trong `r` với các góc bo tròn.
     pub fn image(&mut self, img: &Image, r: Rect, radius: f32) {
         if img.width == 0 || img.height == 0 || r.w <= 0.0 || r.h <= 0.0 {
             return;
@@ -610,7 +609,7 @@ impl<'a> Canvas<'a> {
             let Ok(brush) = self.g.rt.CreateBitmapBrush(&bmp, Some(&props), None) else {
                 return;
             };
-            // Bitmaps are created at 96 DPI so their DIP size equals pixel size.
+            // Bitmap được tạo ở 96 DPI nên kích thước DIP bằng đúng kích thước pixel.
             let (iw, ih) = (img.width as f32, img.height as f32);
             let s = (r.w / iw).max(r.h / ih);
             let (dw, dh) = (iw * s, ih * s);
@@ -634,7 +633,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Draw an image cover-fitted inside a circle centered at `c`, rotated by `angle_rad`.
+    /// Vẽ ảnh chế độ cover vừa khít trong hình tròn tâm `c`, xoay một góc `angle_rad`.
     pub fn image_circle_rotated(&mut self, img: &Image, c: Point, radius: f32, angle_rad: f32) {
         if img.width == 0 || img.height == 0 || radius <= 0.0 {
             return;
@@ -673,7 +672,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Draw a vector icon (24×24 design grid) scaled into `r`.
+    /// Vẽ biểu tượng vector (lưới thiết kế 24×24) co giãn vừa khít trong `r`.
     pub fn icon(&mut self, icon: Icon, r: Rect, color: Color) {
         if self.g.icon_geometry(icon).is_empty() {
             return;
@@ -681,7 +680,7 @@ impl<'a> Canvas<'a> {
         let s = r.w.min(r.h) / 24.0;
         let ox = r.x + (r.w - 24.0 * s) / 2.0;
         let oy = r.y + (r.h - 24.0 * s) / 2.0;
-        // Icons are glyphs: they take a coloured label's shade, not a fill's.
+        // Biểu tượng là glyph: dùng sắc độ của nhãn màu thay vì màu tô nền.
         self.set_text_brush(color);
         unsafe {
             let mut prev = Matrix3x2::identity();
@@ -707,7 +706,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Clip subsequent drawing to `r` until [`Canvas::unclip`].
+    /// Cắt vùng vẽ theo hình chữ nhật `r` cho tới [`Canvas::unclip`].
     pub fn clip(&mut self, r: Rect) {
         unsafe { self.g.rt.PushAxisAlignedClip(&rectf(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
     }
@@ -716,7 +715,7 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.PopAxisAlignedClip() };
     }
 
-    /// Translate subsequent drawing by (dx, dy) until [`Canvas::reset_transform`].
+    /// Tịnh tiến các lệnh vẽ sau thêm (dx, dy) cho tới [`Canvas::reset_transform`].
     pub fn translate(&mut self, dx: f32, dy: f32) {
         unsafe {
             let mut prev = Matrix3x2::identity();
@@ -729,8 +728,8 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.SetTransform(&Matrix3x2::identity()) };
     }
 
-    /// The current transform (pair with [`Canvas::restore_transform`]
-    /// instead of `reset_transform`, which would also drop outer transforms).
+    /// Phép biến đổi hiện tại (dùng cùng [`Canvas::restore_transform`] thay cho
+    /// `reset_transform`, vì `reset_transform` sẽ xóa cả biến đổi bên ngoài).
     pub fn save_transform(&self) -> Matrix3x2 {
         let mut m = Matrix3x2::identity();
         unsafe { self.g.rt.GetTransform(&mut m) };
@@ -741,7 +740,7 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.SetTransform(&m) };
     }
 
-    /// Scale subsequent drawing by `s` about point `p` (on top of the current transform).
+    /// Co giãn các lệnh vẽ sau theo tỉ lệ `s` quanh điểm `p` (chồng lên biến đổi hiện tại).
     pub fn scale_about(&mut self, p: Point, s: f32) {
         let prev = self.save_transform();
         let m = Matrix3x2 {
@@ -755,21 +754,20 @@ impl<'a> Canvas<'a> {
         unsafe { self.g.rt.SetTransform(&(m * prev)) };
     }
 
-    /// Draw `f` into an offscreen layer covering `bounds`, then composite the
-    /// layer at opacity `alpha`, moved by `xf` (on top of the current
-    /// transform). The group fades as one image (overlapping parts don't
-    /// show through each other) and its text is rasterised once at rest
-    /// size, so it glides while it scales instead of re-hinting every frame.
-    /// `f` always runs, even when the layer ends up invisible, so hit regions
-    /// and animation state stay continuous.
+    /// Vẽ `f` vào một lớp offscreen phủ vùng `bounds`, sau đó ghép lớp đó ở
+    /// độ mờ `alpha` với phép biến đổi `xf` (chồng lên biến đổi hiện tại).
+    /// Cả nhóm mờ đi như một ảnh duy nhất (các phần chồng lấn không lộ qua nhau)
+    /// và chữ chỉ được rasterize một lần ở kích thước nghỉ nên trượt mượt khi
+    /// co giãn thay vì re-hint mỗi khung hình. `f` luôn chạy kể cả khi lớp cuối
+    /// cùng vô hình, để vùng hit-test và trạng thái animation luôn liền mạch.
     pub fn layered<R>(&mut self, bounds: Rect, alpha: f32, xf: Matrix3x2, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
         let s = self.scale().max(0.1);
-        // Whole pixels: with an identity `xf` the layer lands 1:1 on the frame.
+        // Căn về pixel nguyên: với `xf` đơn vị, lớp sẽ đặt khít 1:1 lên khung hình.
         let (x0, y0) = ((bounds.x * s).floor() / s, (bounds.y * s).floor() / s);
         let (x1, y1) = ((bounds.right() * s).ceil() / s, (bounds.bottom() * s).ceil() / s);
         let b = rectf(Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)));
         let Ok(layer) = self.g.layer() else {
-            // No offscreen target: per-primitive opacity, live transform.
+            // Không có đích offscreen: dùng độ mờ theo từng hình và biến đổi trực tiếp.
             let prev = self.save_transform();
             unsafe { self.g.rt.SetTransform(&(xf * prev)) };
             let r = self.with_alpha(alpha, f);
@@ -816,8 +814,8 @@ impl<'a> Canvas<'a> {
     }
 }
 
-/// The island outline as path segments (flat top, concave shoulders, rounded bottom).
-/// When `shoulder <= 0.0`, emits a closed 4-corner rounded rectangle around `body`.
+/// Đường bao của island dưới dạng các đoạn path (đỉnh phẳng, vai lõm, đáy bo tròn).
+/// Khi `shoulder <= 0.0`, xuất ra hình chữ nhật bo 4 góc khép kín quanh `body`.
 pub fn notch_segments(body: Rect, radius: f32, shoulder: f32) -> Vec<Seg> {
     if shoulder <= 0.0 {
         let (x0, y0, x1, y1) = (body.x, body.y, body.right(), body.bottom());

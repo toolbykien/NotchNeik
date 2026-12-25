@@ -1,4 +1,4 @@
-//! Domain module: `productivity`.
+//! Mô-đun miền nghiệp vụ: `productivity`.
 
 pub mod cliphist;
 pub mod datetime;

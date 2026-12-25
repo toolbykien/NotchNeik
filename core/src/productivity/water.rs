@@ -341,9 +341,9 @@ mod tests {
 
     #[test]
     fn fmt_liters_trims_zeros() {
-        assert_eq!(fmt_liters(250), "0,25 L");
-        assert_eq!(fmt_liters(750), "0,75 L");
-        assert_eq!(fmt_liters(1500), "1,5 L");
+        assert_eq!(fmt_liters(250), "0.25 L");
+        assert_eq!(fmt_liters(750), "0.75 L");
+        assert_eq!(fmt_liters(1500), "1.5 L");
         assert_eq!(fmt_liters(2000), "2 L");
     }
 
@@ -377,11 +377,11 @@ mod tests {
             at: at(28, 11, 0),
             ml: 150,
         });
-        // Removes 150 from 11:00 and 100 from 9:00, leaving 100 today and 500 yesterday.
+        // Trừ 150 từ 11:00 và 100 từ 9:00, còn lại 100 hôm nay và 500 hôm qua.
         assert_eq!(remove_sip(&mut entries, &today, 250), 250);
         assert_eq!(today_ml(&entries, &today), 100);
         assert_eq!(today_ml(&entries, &yesterday), 500);
-        // Asking for more than remaining today stops at 0 without touching yesterday.
+        // Yêu cầu trừ nhiều hơn lượng còn lại hôm nay thì dừng ở 0, không chạm vào hôm qua.
         assert_eq!(remove_sip(&mut entries, &today, 250), 100);
         assert_eq!(today_ml(&entries, &today), 0);
         assert_eq!(entries.len(), 1);

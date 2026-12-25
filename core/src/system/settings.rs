@@ -146,6 +146,62 @@ pub enum NotchShape {
 /// ứng dụng; có test kiểm tra điều này).
 pub const PAGE_KEYS: [&str; 7] = ["music", "pomodoro", "water", "shelf", "todo", "devices", "clipboard"];
 
+/// Trang mặc định mỗi khi mở notch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultPage {
+    /// Ghi nhớ trang mở gần nhất.
+    #[default]
+    Remember,
+    Music,
+    Pomodoro,
+    Water,
+    Shelf,
+    Todo,
+    Devices,
+    Clipboard,
+}
+
+impl DefaultPage {
+    pub const ALL: [DefaultPage; 8] = [
+        DefaultPage::Remember,
+        DefaultPage::Music,
+        DefaultPage::Pomodoro,
+        DefaultPage::Water,
+        DefaultPage::Shelf,
+        DefaultPage::Todo,
+        DefaultPage::Devices,
+        DefaultPage::Clipboard,
+    ];
+
+    /// Khóa tương ứng trong [`PAGE_KEYS`], hoặc `None` nếu là `Remember`.
+    pub fn page_key(self) -> Option<&'static str> {
+        match self {
+            DefaultPage::Remember => None,
+            DefaultPage::Music => Some("music"),
+            DefaultPage::Pomodoro => Some("pomodoro"),
+            DefaultPage::Water => Some("water"),
+            DefaultPage::Shelf => Some("shelf"),
+            DefaultPage::Todo => Some("todo"),
+            DefaultPage::Devices => Some("devices"),
+            DefaultPage::Clipboard => Some("clipboard"),
+        }
+    }
+
+    pub fn from_page_key(key: &str) -> Option<Self> {
+        match key {
+            "music" => Some(DefaultPage::Music),
+            "pomodoro" => Some(DefaultPage::Pomodoro),
+            "water" => Some(DefaultPage::Water),
+            "shelf" => Some(DefaultPage::Shelf),
+            "todo" => Some(DefaultPage::Todo),
+            "devices" => Some(DefaultPage::Devices),
+            "clipboard" => Some(DefaultPage::Clipboard),
+            _ => None,
+        }
+    }
+}
+
 /// Thứ tự các trang mà người dùng muốn (D128): một hoán vị của các chỉ số
 /// trong [`PAGE_KEYS`]. Lưu dưới dạng danh sách khóa; khóa không nhận diện
 /// được sẽ bị bỏ qua và trang bị thiếu sẽ được xếp xuống cuối theo thứ tự mặc
@@ -274,6 +330,22 @@ impl Default for PageToggles {
             devices: false,
             clipboard: true,
             order: PageOrder::default(),
+        }
+    }
+}
+
+impl PageToggles {
+    /// Trang `page` có đang được bật không (`Remember` luôn trả về `true`).
+    pub fn is_on(&self, page: DefaultPage) -> bool {
+        match page {
+            DefaultPage::Remember => true,
+            DefaultPage::Music => self.music,
+            DefaultPage::Pomodoro => self.pomodoro,
+            DefaultPage::Water => self.water,
+            DefaultPage::Shelf => self.shelf,
+            DefaultPage::Todo => self.todo,
+            DefaultPage::Devices => self.devices,
+            DefaultPage::Clipboard => self.clipboard,
         }
     }
 }
@@ -481,6 +553,13 @@ pub struct CaptureSettings {
     /// Ngôn ngữ OCR mặc định: `"auto"`, `"vi"`, `"cjk"`, `"ko"`, `"cyr"`, `"th"`.
     #[serde(deserialize_with = "or_string")]
     pub ocr_lang: String,
+    /// Chạy tiến trình phụ nhẹ quyền Admin qua Task Scheduler để phím tắt chụp
+    /// màn hình (đặc biệt là `PrtSc`) hoạt động cả trên cửa sổ quyền Admin.
+    #[serde(deserialize_with = "or_bool::<_, true>")]
+    pub admin_helper: bool,
+    /// Đã từng hỏi cài đặt tiến trình phụ quyền Admin ở lần đầu khởi chạy hay chưa.
+    #[serde(deserialize_with = "or_bool::<_, false>")]
+    pub admin_helper_asked: bool,
 }
 
 impl Default for CaptureSettings {
@@ -490,8 +569,15 @@ impl Default for CaptureSettings {
             hotkey_with_notch: "ctrl+shift+s".to_string(),
             add_to_shelf: true,
             ocr_lang: "auto".to_string(),
+            admin_helper: true,
+            admin_helper_asked: false,
         }
     }
+}
+
+/// Có tự động hỏi cấp quyền UAC để cài tiến trình phụ chụp màn hình khi khởi động hay không.
+pub fn should_prompt_admin_helper(simulate: bool, c: &CaptureSettings) -> bool {
+    !simulate && c.admin_helper && !c.admin_helper_asked
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -538,6 +624,9 @@ pub struct Settings {
     pub language_chosen: bool,
     #[serde(deserialize_with = "lenient")]
     pub pages: PageToggles,
+    /// Trang mặc định mỗi khi mở notch (mặc định: ghi nhớ trang cũ).
+    #[serde(deserialize_with = "lenient")]
+    pub default_page: DefaultPage,
     #[serde(deserialize_with = "lenient")]
     pub notices: NoticeToggles,
     #[serde(deserialize_with = "lenient")]
@@ -632,6 +721,7 @@ impl Default for Settings {
             language_chosen: false,
             autostart_asked: false,
             pages: PageToggles::default(),
+            default_page: DefaultPage::Remember,
             notices: NoticeToggles::default(),
             huds: HudToggles::default(),
             hover: HoverOpen::Normal,
@@ -846,6 +936,9 @@ impl Settings {
         if !(pg.music || pg.pomodoro || pg.water || pg.shelf || pg.todo || pg.devices || pg.clipboard) {
             self.pages.music = true;
         }
+        if !self.pages.is_on(self.default_page) {
+            self.default_page = DefaultPage::Remember;
+        }
         let norm_hk = |s: &str| {
             let t = s.trim();
             if t.is_empty() {
@@ -866,6 +959,62 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_admin_helper_defaults_true_and_prompts_once() {
+        let def = Settings::default();
+        assert!(def.capture.admin_helper);
+        assert!(!def.capture.admin_helper_asked);
+        assert!(should_prompt_admin_helper(false, &def.capture));
+        assert!(!should_prompt_admin_helper(true, &def.capture));
+
+        let mut s = Settings::default();
+        s.capture.admin_helper = false;
+        s.capture.admin_helper_asked = true;
+        let json = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!back.capture.admin_helper);
+        assert!(back.capture.admin_helper_asked);
+        assert!(!should_prompt_admin_helper(false, &back.capture));
+
+        let mut asked_on = Settings::default();
+        asked_on.capture.admin_helper_asked = true;
+        assert!(!should_prompt_admin_helper(false, &asked_on.capture));
+
+        let missing: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert!(missing.capture.admin_helper);
+        assert!(!missing.capture.admin_helper_asked);
+        let invalid: Settings = serde_json::from_str(r#"{"capture":{"admin_helper":"yes","admin_helper_asked":123}}"#).unwrap();
+        assert!(invalid.capture.admin_helper);
+        assert!(!invalid.capture.admin_helper_asked);
+    }
+
+    #[test]
+    fn default_page_defaults_round_trips_falls_back_and_sanitizes() {
+        assert_eq!(Settings::default().default_page, DefaultPage::Remember);
+        for dp in DefaultPage::ALL {
+            let mut s = Settings::default();
+            s.default_page = dp;
+            let json = serde_json::to_string(&s).unwrap();
+            let back: Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.default_page, dp);
+            if let Some(k) = dp.page_key() {
+                assert!(PAGE_KEYS.contains(&k), "unknown key {k}");
+                assert_eq!(DefaultPage::from_page_key(k), Some(dp));
+            } else {
+                assert_eq!(dp, DefaultPage::Remember);
+            }
+        }
+        let missing: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(missing.default_page, DefaultPage::Remember);
+        let invalid: Settings = serde_json::from_str(r#"{"default_page":"nope"}"#).unwrap();
+        assert_eq!(invalid.default_page, DefaultPage::Remember);
+
+        let mut s = Settings::default();
+        s.default_page = DefaultPage::Water;
+        s.pages.water = false;
+        assert_eq!(s.sanitized().default_page, DefaultPage::Remember);
+    }
 
     #[test]
     fn notch_shape_defaults_round_trips_and_falls_back() {
@@ -1380,7 +1529,7 @@ b	c"
     fn round_trips_through_json() {
         let mut s = Settings::default();
         s.monitor = MonitorChoice::Named(r"\\.\DISPLAY2".into());
-        s.language = Language::Es;
+        s.language = Language::Vi;
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
     }

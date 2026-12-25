@@ -8,7 +8,7 @@ use notchneik_core::i18n::Text;
 use windows::Gaming::Input::{Gamepad, RawGameController};
 use windows::System::Power::BatteryStatus;
 
-const NAME: Text = Text::new("Mando de Xbox", "Xbox controller", "Tay cầm Xbox");
+const NAME: Text = Text::new("Xbox controller", "Tay cầm Xbox");
 
 /// Một bản đọc cho mỗi tay cầm đang kết nối có báo pin.
 pub fn read_all() -> Vec<DeviceReading> {

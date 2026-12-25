@@ -18,9 +18,10 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GetCursorPos, LoadCursorW, SetCursor, SetForegroundWindow, ShowWindow, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM,
-    IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, SW_SHOW, WM_CHAR, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR,
+    BringWindowToTop, DestroyWindow, GetCursorPos, LoadCursorW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST,
+    IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_SHOW, WM_CHAR, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR,
 };
 
 /// Hành động trả về cho `App` sau khi người dùng tương tác trên overlay chụp màn hình.
@@ -107,7 +108,9 @@ impl CaptureWindow {
         };
         state.cursor_img = (cx, cy);
         unsafe {
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
         }
         ocr::prewarm_async(&ocr_lang_setting);
@@ -645,15 +648,15 @@ impl CaptureWindow {
                 }
             }
             0x0D => {
-                // Enter -> Copy
+                // Enter -> Sao chép
                 self.pending_action = Some(CaptureAction::Copy(self.render_output()));
             }
             0x43 if ctrl => {
-                // Ctrl+C -> Copy
+                // Ctrl+C -> Sao chép
                 self.pending_action = Some(CaptureAction::Copy(self.render_output()));
             }
             0x53 if ctrl => {
-                // Ctrl+S -> Save
+                // Ctrl+S -> Lưu
                 self.pending_action = Some(CaptureAction::Save(self.render_output()));
             }
             0x5A if ctrl && !shift => {
@@ -669,7 +672,7 @@ impl CaptureWindow {
                 self.state.select_all();
             }
             0x2E | 0x08 => {
-                // Delete / Backspace
+                // Delete / Backspace: xóa chú thích đang chọn
                 self.state.delete_selected();
             }
             0x25 => {
@@ -1060,11 +1063,7 @@ impl CaptureWindow {
                     ocr_text_box = out.ocr_text_box;
                     ocr_text_inner = out.ocr_text_inner;
                 } else if self.state.draft_selection.is_none() {
-                    let hint = notchneik_core::t!(
-                        "Arrastra para seleccionar · Esc cancelar",
-                        "Drag to select · Esc to cancel",
-                        "Kéo chuột để chọn vùng · Esc để hủy"
-                    );
+                    let hint = notchneik_core::t!("Drag to select · Esc to cancel", "Kéo chuột để chọn vùng · Esc để hủy");
                     let st = TextStyle::new(13.0).weight(Weight::Semibold).center();
                     let w = (ui.c.measure(hint, &st, 420.0).0 + 32.0).max(210.0);
                     let pill = Rect::from_center(Point::new(vp_w * 0.5, 36.0), w, 32.0);

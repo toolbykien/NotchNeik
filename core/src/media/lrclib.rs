@@ -1,9 +1,9 @@
-//! LRCLIB (https://lrclib.net) request building and response parsing.
+//! Dựng yêu cầu và phân tích phản hồi LRCLIB (https://lrclib.net).
 //!
-//! LRCLIB is a free, open lyrics database with an open API (no key; a
-//! descriptive User-Agent is requested). HTTP itself lives in the Windows
-//! crate; this module only builds URLs, cleans up messy media metadata and
-//! picks the best record.
+//! LRCLIB là cơ sở dữ liệu lời bài hát miễn phí, mở với API công khai (không
+//! cần khóa; chỉ yêu cầu User-Agent mô tả rõ). Phần HTTP nằm ở crate Windows;
+//! mô-đun này chỉ dựng URL, làm sạch siêu dữ liệu media lộn xộn và chọn bản ghi
+//! khớp nhất.
 
 use crate::lrc::parse_lrc;
 use crate::urlenc::with_query;
@@ -11,19 +11,18 @@ use serde::{Deserialize, Serialize};
 
 pub const API_BASE: &str = "https://lrclib.net/api";
 
-/// Lyrics with fewer lines of text than this are stubs (a title, a lone
-/// "♪"), not lyrics to show.
+/// Lời bài hát ít dòng chữ hơn ngưỡng này chỉ là bản cụt (một tiêu đề, một
+/// ký tự "♪" đơn lẻ), không phải lời để hiển thị.
 pub const MIN_LINES: usize = 4;
 
-/// Synced lyrics stay in sync only when the record is about as long as what
-/// plays; a music video with an intro or a radio edit would otherwise light
-/// up the wrong lines.
+/// Lời đồng bộ chỉ khớp đúng khi bản ghi có thời lượng xấp xỉ bài đang phát;
+/// MV có đoạn mở đầu hoặc bản radio edit nếu không sẽ sáng sai dòng.
 pub const MAX_SYNC_DRIFT_S: f64 = 15.0;
 
-/// Lowest [`match_score`] that counts as the same song.
+/// Điểm [`match_score`] thấp nhất để được coi là cùng một bài hát.
 pub const MIN_SCORE: i32 = 40;
 
-/// Separators between artist and song in video titles: hyphen, en dash, em dash.
+/// Dấu phân cách giữa nghệ sĩ và tên bài trong tiêu đề video: gạch nối, en dash, em dash.
 const SEPARATORS: [&str; 3] = [" - ", " \u{2013} ", " \u{2014} "];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -31,7 +30,7 @@ pub struct TrackQuery {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// Whole seconds; 0 when unknown.
+    /// Số giây nguyên; 0 khi không rõ.
     pub duration_s: u32,
 }
 
@@ -63,14 +62,14 @@ impl LrclibRecord {
     pub fn has_plain(&self) -> bool {
         self.plain_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
     }
-    /// Synced lyrics with at least [`MIN_LINES`] timed lines of text.
+    /// Lời đồng bộ có ít nhất [`MIN_LINES`] dòng chữ gắn thời gian.
     pub fn has_full_synced(&self) -> bool {
         self.synced_lyrics.as_deref().is_some_and(|s| {
             let l = parse_lrc(s);
             l.synced && l.text_lines() >= MIN_LINES
         })
     }
-    /// Plain lyrics with at least [`MIN_LINES`] lines of text.
+    /// Lời thuần có ít nhất [`MIN_LINES`] dòng chữ.
     pub fn has_full_plain(&self) -> bool {
         self.plain_lyrics
             .as_deref()
@@ -78,8 +77,8 @@ impl LrclibRecord {
     }
 }
 
-/// Whether lyrics timed for a `record_s`-second recording line up with a
-/// `playing_s`-second track. Unknown lengths pass.
+/// Kiểm tra lời đồng bộ cho bản ghi dài `record_s` giây có khớp với bài đang
+/// phát dài `playing_s` giây không. Thời lượng không rõ sẽ cho qua.
 pub fn timing_fits(record_s: Option<f64>, playing_s: u32) -> bool {
     match record_s {
         Some(d) if d > 0.0 && playing_s > 0 => (d - playing_s as f64).abs() <= MAX_SYNC_DRIFT_S,
@@ -87,7 +86,7 @@ pub fn timing_fits(record_s: Option<f64>, playing_s: u32) -> bool {
     }
 }
 
-/// `/api/get` — exact signature match (title, artist, album, duration ±2 s).
+/// `/api/get` — khớp chính xác theo chữ ký (tên bài, nghệ sĩ, album, thời lượng ±2 giây).
 pub fn get_url(q: &TrackQuery) -> String {
     let dur = if q.duration_s > 0 {
         q.duration_s.to_string()
@@ -105,7 +104,7 @@ pub fn get_url(q: &TrackQuery) -> String {
     )
 }
 
-/// `/api/search` — fuzzy fallback by title + artist.
+/// `/api/search` — dự phòng tìm mờ theo tên bài + nghệ sĩ.
 pub fn search_url(q: &TrackQuery) -> String {
     with_query(
         &format!("{API_BASE}/search"),
@@ -121,15 +120,15 @@ pub fn parse_search(json: &str) -> Result<Vec<LrclibRecord>, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
 
-/// Pick the best search hit: prefer synced lyrics, close duration and a
-/// matching normalised title/artist. Stubs (see [`MIN_LINES`]) never win.
+/// Chọn kết quả tìm kiếm tốt nhất: ưu tiên lời đồng bộ, thời lượng sát và tên
+/// bài/nghệ sĩ sau chuẩn hóa khớp nhau. Bản cụt (xem [`MIN_LINES`]) không bao giờ thắng.
 pub fn best_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Option<&'a LrclibRecord> {
     best_of(records.iter(), q)
 }
 
-/// Like [`best_match`] for a search by title alone: only hits that credit
-/// one of the query's artists count, so a song with the same name by
-/// someone else never wins (D119).
+/// Giống [`best_match`] cho trường hợp tìm chỉ bằng tên bài: chỉ tính các kết
+/// quả có ghi nhận một trong các nghệ sĩ của truy vấn, để bài trùng tên của
+/// người khác không bao giờ thắng (D119).
 pub fn best_title_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Option<&'a LrclibRecord> {
     best_of(records.iter().filter(|r| shares_artist(&q.artist, &r.artist_name)), q)
 }
@@ -157,9 +156,9 @@ fn best_of<'a>(records: impl Iterator<Item = &'a LrclibRecord>, q: &TrackQuery) 
         .map(|(_, r)| r)
 }
 
-/// How well a candidate fits the query; `None` when the title doesn't match
-/// at all. Title, artist, duration and synced lyrics add up; compare with
-/// [`MIN_SCORE`].
+/// Mức độ khớp giữa ứng viên và truy vấn; trả về `None` khi tên bài không khớp
+/// chút nào. Điểm gồm tên bài, nghệ sĩ, thời lượng và lời đồng bộ; đối chiếu
+/// với [`MIN_SCORE`].
 pub fn match_score(q: &TrackQuery, title: &str, artist: &str, duration_s: Option<f64>, synced: bool) -> Option<i32> {
     Wanted::new(q)
         .score(title, artist, duration_s)
@@ -227,7 +226,7 @@ impl<'q> Wanted<'q> {
     }
 }
 
-/// Lowercase, strip punctuation and collapse whitespace for comparisons.
+/// Chuyển chữ thường, bỏ dấu câu và gộp khoảng trắng để so sánh.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut last_space = true;
@@ -243,12 +242,11 @@ pub fn fold(s: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// Clean media metadata coming from players and browsers so it matches the
-/// database: strips "(Official Video)", "[4K UPGRADE]", "M/V", "[Lyrics]",
-/// "[Sub Thai]", "(Lirik dan Terjemahan)", "- Remastered 2011",
-/// "VEVO"/" - Topic" channel suffixes, and splits
-/// "Artist - Title" (or "Title – Artist") titles that browsers report with
-/// the channel as artist.
+/// Làm sạch siêu dữ liệu media từ trình phát và trình duyệt để khớp cơ sở dữ
+/// liệu: loại bỏ "(Official Video)", "[4K UPGRADE]", "M/V", "[Lyrics]",
+/// "[Sub Thai]", "(Lirik dan Terjemahan)", "- Remastered 2011", các hậu tố kênh
+/// "VEVO"/" - Topic", và tách tiêu đề "Artist - Title" (hoặc "Title – Artist")
+/// khi trình duyệt báo tên kênh làm nghệ sĩ.
 pub fn normalize_query(q: &TrackQuery) -> TrackQuery {
     let mut artist = q.artist.trim().to_string();
     let mut title = q.title.trim().to_string();
@@ -259,7 +257,7 @@ pub fn normalize_query(q: &TrackQuery) -> TrackQuery {
         }
     }
 
-    // "Artist - Title", "Title – Artist", or "Artist | Title" (YouTube/browser sessions).
+    // "Artist - Title", "Title – Artist", hoặc "Artist | Title" (phiên YouTube/trình duyệt).
     if let Some((left, right, from_pipe)) = split_title(&title) {
         if artist.is_empty() || names_artist(left, &artist) {
             (artist, title) = (strip_decorations(left), right.to_string());
@@ -278,12 +276,12 @@ pub fn normalize_query(q: &TrackQuery) -> TrackQuery {
     }
 }
 
-/// A song name without upload noise, "feat." parts or wrapping quotes.
+/// Tên bài hát đã bỏ tạp âm tải lên, phần "feat." và dấu ngoặc kép bao quanh.
 fn clean_title(s: &str) -> String {
     let mut title = strip_decorations(s);
-    // Remove "feat." parts from the title; LRCLIB keys usually omit them.
-    // ASCII-only matching keeps byte offsets valid for the original string
-    // (`to_lowercase` changes the length of e.g. "İ" and the Kelvin sign).
+    // Bỏ phần "feat." khỏi tên bài; khóa LRCLIB thường không chứa nó.
+    // Chỉ khớp không phân biệt hoa thường ASCII để chỉ số byte luôn hợp lệ trên
+    // chuỗi gốc (`to_lowercase` làm đổi độ dài của vd. "İ" và ký hiệu Kelvin).
     for marker in ["(feat.", "(ft.", "[feat.", "[ft.", "feat.", "ft.", "(with "] {
         if let Some(i) = find_marker(&title, marker) {
             title = title[..i].trim().to_string();
@@ -292,7 +290,7 @@ fn clean_title(s: &str) -> String {
     unquote(&title)
 }
 
-/// The first credited artist ("A, B & C" → "A", "A y B" → "A").
+/// Nghệ sĩ được ghi nhận đầu tiên ("A, B & C" → "A", "A & B" → "A").
 pub fn primary_artist(artist: &str) -> String {
     split_credits(artist)
         .into_iter()
@@ -300,11 +298,11 @@ pub fn primary_artist(artist: &str) -> String {
         .unwrap_or_else(|| artist.trim().to_string())
 }
 
-/// Words that join credited artists: English, the Spanish "y" that YouTube
-/// Music uses in Spanish ("Israel B y LOWLIGHT"), and "feat." (D119).
+/// Các từ nối nghệ sĩ: tiếng Anh, từ nối `"y"` của YouTube Music tiếng Tây
+/// Ban Nha (vd. `"A y B"`), và `"feat."` (D119).
 const CREDIT_JOINERS: [&str; 6] = [" feat. ", " feat ", " ft. ", " y ", " and ", " x "];
 
-/// Every credited artist, as written ("A, B y C" → ["A", "B", "C"]).
+/// Mọi nghệ sĩ được ghi nhận, giữ nguyên cách viết ("A, B y C" → ["A", "B", "C"]).
 fn split_credits(artist: &str) -> Vec<String> {
     let mut parts: Vec<String> = artist.split([',', '&', ';', '/', '•', '·']).map(str::to_string).collect();
     for joiner in CREDIT_JOINERS {
@@ -325,23 +323,22 @@ fn split_credits(artist: &str) -> Vec<String> {
     parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }
 
-/// Every credited artist, folded for comparison (see [`fold`]).
+/// Mọi nghệ sĩ được ghi nhận, đã chuẩn hóa để so sánh (xem [`fold`]).
 pub fn credited_artists(artist: &str) -> Vec<String> {
     split_credits(artist).iter().map(|a| fold(a)).filter(|a| !a.is_empty()).collect()
 }
 
-/// Whether two artist credits name at least one artist in common
-/// ("Unidad 0 y Cruzzi" and "Unidad 0, Cruz Cafuné").
+/// Kiểm tra hai chuỗi ghi nhận nghệ sĩ có ít nhất một nghệ sĩ chung không.
 pub fn shares_artist(a: &str, b: &str) -> bool {
     let theirs = credited_artists(b);
     credited_artists(a).iter().any(|x| theirs.contains(x))
 }
 
-/// For a browser tab whose channel names neither side of "A - B" (a lyric
-/// channel, a record label): the title read as "Artist - Song", the usual
-/// order, then as "Song - Artist", to try in turn when the query as reported
-/// finds nothing. Only for browser sessions: player titles like
-/// "Song - Live" have no artist in them.
+/// Dành cho tab trình duyệt mà tên kênh không khớp vế nào của "A - B" (kênh lời
+/// bài hát, hãng đĩa): đọc tiêu đề theo thứ tự thường gặp "Artist - Song", rồi
+/// ngược lại "Song - Artist", để thử lần lượt khi truy vấn gốc không tìm thấy.
+/// Chỉ dùng cho phiên trình duyệt: tiêu đề trình phát như "Song - Live" không
+/// chứa tên nghệ sĩ.
 pub fn title_guesses(q: &TrackQuery) -> Vec<TrackQuery> {
     let Some((left, right, _)) = split_title(&q.title) else {
         return Vec::new();
@@ -371,7 +368,7 @@ pub fn title_guesses(q: &TrackQuery) -> Vec<TrackQuery> {
     out
 }
 
-/// The title split into artist/song sides. Returns `(left, right, from_pipe)`.
+/// Tiêu đề sau khi tách thành hai vế nghệ sĩ/tên bài. Trả về `(left, right, from_pipe)`.
 fn split_title(title: &str) -> Option<(&str, &str, bool)> {
     if title.contains('|') {
         let segs: Vec<&str> = title
@@ -397,28 +394,28 @@ fn split_by_separator(title: &str) -> Option<(&str, &str)> {
         .filter(|(l, r)| !l.is_empty() && !r.is_empty())
 }
 
-/// Folded and without spaces: channel names are often "TheLanterns".
+/// Đã chuẩn hóa và bỏ dấu cách: tên kênh thường viết liền như "TheLanterns".
 fn squash(s: &str) -> String {
     fold(s).replace(' ', "")
 }
 
-/// Whether the left side of "A - B" names `artist` (often the channel:
+/// Vế trái của "A - B" có nhắc tới `artist` không (thường là tên kênh:
 /// "TheLanternsVEVO", "The Lanterns Music").
 fn names_artist(side: &str, artist: &str) -> bool {
     let (side, artist) = (squash(&strip_decorations(side)), squash(artist));
     !side.is_empty() && !artist.is_empty() && (artist.contains(&side) || side.contains(&artist))
 }
 
-/// Whether the right side of "A - B" is the artist itself, so the title is
-/// "Song – Artist". Stricter than [`names_artist`]: "Song - Band Remix" by
-/// "Band" stays one title.
+/// Vế phải của "A - B" có đúng là nghệ sĩ không, tức tiêu đề dạng
+/// "Song – Artist". Nghiêm ngặt hơn [`names_artist`]: "Song - Band Remix" của
+/// "Band" vẫn giữ nguyên một tiêu đề.
 fn is_artist(side: &str, artist: &str) -> bool {
     let (side, artist) = (squash(&strip_decorations(side)), squash(artist));
     !side.is_empty() && (side == artist || artist.starts_with(&side))
 }
 
-/// Words that mark a bracketed part ("(Official Video)", "[4K UPGRADE]") as
-/// upload noise rather than part of the song's name.
+/// Các từ đánh dấu phần trong ngoặc ("(Official Video)", "[4K UPGRADE]") là tạp
+/// âm tải lên chứ không phải tên bài hát.
 const NOISE_WORDS: &[&str] = &[
     "official",
     "oficial",
@@ -437,7 +434,7 @@ const NOISE_WORDS: &[&str] = &[
     "8k",
     "mv",
     "explicit",
-    // Lyrics, subtitles and translations on fan and label uploads: "[Sub Thai]",
+    // Lời bài hát, phụ đề và bản dịch trên video của fan và hãng đĩa: "[Sub Thai]",
     // "(Lirik dan Terjemahan)", "[Vietsub]", "(Legendado)", "(Letra)".
     "letra",
     "paroles",
@@ -472,12 +469,11 @@ const NOISE_WORDS: &[&str] = &[
     "übersetzung",
 ];
 
-/// The same tags where words aren't split by spaces, found anywhere in the
-/// bracket: Thai "ซับไทย" (Thai subs), "แปลไทย" / "คำแปล" (translation),
-/// "เนื้อเพลง" (lyrics); Korean "자막" (subtitles), "가사" (lyrics), "해석" /
-/// "번역" (translation); Chinese and Japanese "字幕" / "中字" (subtitles),
-/// "歌詞" / "歌词" (lyrics), "和訳" / "翻譯" / "翻译" (translation). Vietnamese
-/// "lời bài hát" (lyrics) is a phrase.
+/// Các thẻ tương tự ở ngôn ngữ không tách từ bằng khoảng trắng, tìm ở bất cứ
+/// đâu trong ngoặc: tiếng Thái "ซับไทย" (phụ đề Thái), "แปลไทย" / "คำแปล" (bản dịch),
+/// "เนื้อเพลง" (lời); tiếng Hàn "자막" (phụ đề), "가사" (lời), "해석" / "번역"
+/// (bản dịch); tiếng Trung và Nhật "字幕" / "中字" (phụ đề), "歌詞" / "歌词" (lời),
+/// "和訳" / "翻譯" / "翻译" (bản dịch). Tiếng Việt "lời bài hát" là một cụm từ.
 const NOISE_PARTS: &[&str] = &[
     "ซับไทย",
     "แปลไทย",
@@ -497,9 +493,9 @@ const NOISE_PARTS: &[&str] = &[
     "lời bài hát",
 ];
 
-/// Unbracketed tags at the end of a title ("GANGNAM STYLE M/V"). Single words
-/// like "Video" are left alone: "Home Video" is a song. Longer tags come
-/// before the tags they end with.
+/// Các thẻ không có ngoặc ở cuối tiêu đề ("GANGNAM STYLE M/V"). Từ đơn như
+/// "Video" được giữ lại vì "Home Video" là một tên bài. Thẻ dài đặt trước thẻ
+/// ngắn mà nó kết thúc bằng.
 const NOISE_TAILS: &[&str] = &[
     " official music video",
     " official lyric video",
@@ -525,8 +521,8 @@ const NOISE_TAILS: &[&str] = &[
 
 fn is_noise(inner: &str) -> bool {
     let f = fold(inner);
-    // Thai tone marks aren't alphanumeric, so `fold` would split "เนื้อเพลง":
-    // match the parts against the bracket as written.
+    // Dấu thanh tiếng Thái không phải chữ-số nên `fold` sẽ tách vỡ "เนื้อเพลง":
+    // khớp trực tiếp trên nội dung trong ngoặc nguyên bản.
     let lower = inner.to_lowercase();
     f.contains("remaster") || f == "m v" || f.split(' ').any(|w| NOISE_WORDS.contains(&w)) || NOISE_PARTS.iter().any(|p| lower.contains(p))
 }
@@ -550,7 +546,7 @@ fn is_pipe_noise(seg: &str) -> bool {
 
 fn strip_decorations(s: &str) -> String {
     let mut out = s.trim().to_string();
-    // Bracketed noise anywhere: (Official Video), [Lyrics], (4K Remaster), …
+    // Tạp âm trong ngoặc ở bất kỳ đâu: (Official Video), [Lyrics], (4K Remaster), …
     'groups: loop {
         for (open, close) in [('(', ')'), ('[', ']'), ('\u{3010}', '\u{3011}')] {
             let mut end = out.len();
@@ -576,15 +572,15 @@ fn strip_decorations(s: &str) -> String {
             break;
         }
     }
-    // Unbracketed tags at the end; never down to nothing.
+    // Thẻ không ngoặc ở cuối; không bao giờ cắt đến mức rỗng.
     while let Some(rest) = NOISE_TAILS.iter().find_map(|t| strip_suffix_ascii_ci(&out, t)) {
         if rest.trim().is_empty() {
             break;
         }
         out = rest.trim().to_string();
     }
-    // " - Remastered 2011" style suffixes. The separator is searched in `out`
-    // itself so the index is valid for slicing it.
+    // Hậu tố kiểu " - Remastered 2011". Tìm dấu phân cách ngay trên `out` để
+    // chỉ số luôn hợp lệ khi cắt chuỗi.
     if let Some(i) = out.rfind(" - ") {
         let tail = out[i + 3..].to_lowercase();
         if tail.contains("remaster") || tail.contains("live") && tail.contains("version") || tail.starts_with("mono") {
@@ -594,13 +590,13 @@ fn strip_decorations(s: &str) -> String {
     out
 }
 
-/// `s` without a trailing ASCII `suffix`, compared case-insensitively.
+/// Bỏ hậu tố ASCII `suffix` ở cuối `s`, so sánh không phân biệt hoa thường.
 fn strip_suffix_ascii_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
     let at = s.len().checked_sub(suffix.len())?;
     (s.is_char_boundary(at) && s.as_bytes()[at..].eq_ignore_ascii_case(suffix.as_bytes())).then(|| &s[..at])
 }
 
-/// A song name wrapped in quotes ("'Paper Boats'", K-pop uploads) without them.
+/// Tên bài hát được bọc dấu ngoặc kép/đơn ("'Paper Boats'", video K-pop) sau khi bỏ ngoặc.
 fn unquote(s: &str) -> String {
     for (open, close) in [
         ('\'', '\''),
@@ -618,9 +614,9 @@ fn unquote(s: &str) -> String {
     s.to_string()
 }
 
-/// Byte index of the first ASCII-case-insensitive occurrence of `needle` in
-/// `hay`. Only ASCII letters are folded, so the index always lies on a char
-/// boundary of `hay` and can be used to slice it.
+/// Chỉ số byte của lần xuất hiện đầu tiên không phân biệt hoa thường ASCII của
+/// `needle` trong `hay`. Chỉ gấp chữ ASCII nên chỉ số luôn nằm trên ranh giới
+/// ký tự của `hay` và cắt chuỗi an toàn.
 pub fn find_ascii_ci(hay: &str, needle: &str) -> Option<usize> {
     find_ascii_ci_from(hay, needle, 0)
 }
@@ -636,8 +632,8 @@ fn find_ascii_ci_from(hay: &str, needle: &str, from: usize) -> Option<usize> {
     (from..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
-/// Where a "feat." style `marker` starts in `title`, if it does so after some
-/// text and at a word start ("Defeat." and "Left." are not markers).
+/// Vị trí bắt đầu của `marker` kiểu "feat." trong `title`, nếu đứng sau một
+/// ít chữ và ngay đầu từ ("Defeat." và "Left." không phải marker).
 fn find_marker(title: &str, marker: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = find_ascii_ci_from(title, marker, from) {
@@ -646,7 +642,7 @@ fn find_marker(title: &str, marker: &str) -> Option<usize> {
             return Some(i);
         }
         from = i + 1;
-        // Step to the next char boundary (the match start is ASCII, so i + 1 is one).
+        // Nhảy sang ranh giới ký tự tiếp theo (đầu chuỗi khớp là ASCII nên i + 1 là ranh giới).
         while from < title.len() && !title.is_char_boundary(from) {
             from += 1;
         }
@@ -654,9 +650,9 @@ fn find_marker(title: &str, marker: &str) -> Option<usize> {
     None
 }
 
-/// Stable file-name-safe cache key for a query.
+/// Khóa bộ nhớ đệm ổn định, an toàn làm tên tệp cho một truy vấn.
 pub fn cache_key(q: &TrackQuery) -> String {
-    // FNV-1a 64-bit over the folded fields.
+    // FNV-1a 64-bit trên các trường đã chuẩn hóa.
     let mut h: u64 = 0xcbf29ce484222325;
     for part in [fold(&q.artist), fold(&q.title), q.duration_s.to_string()] {
         for b in part.bytes().chain(std::iter::once(0u8)) {
@@ -701,7 +697,7 @@ mod tests {
         let n = normalize_query(&q("Paper Boats (feat. Someone)", "The Lanterns - Topic", "", 0));
         assert_eq!(n.title, "Paper Boats");
         assert_eq!(n.artist, "The Lanterns");
-        // A hyphen in a real title with a non-matching artist stays put.
+        // Dấu gạch nối trong tên bài thật khi nghệ sĩ không khớp phải được giữ nguyên.
         let n = normalize_query(&q("Up - Down", "Other Band", "", 0));
         assert_eq!(n.title, "Up - Down");
     }
@@ -713,7 +709,7 @@ mod tests {
             (n.artist, n.title)
         };
         let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
-        // Song first, en dash, extra tags.
+        // Tên bài đứng trước, dấu en dash, kèm thêm các thẻ.
         assert_eq!(
             n(
                 "Paper Boats (Official Music Video) [4K UPGRADE] \u{2013} The Lanterns",
@@ -755,7 +751,7 @@ mod tests {
             n("Paper Boats | Official Video", "The Lanterns"),
             pair("The Lanterns", "Paper Boats")
         );
-        // Noise anywhere, not only in the last bracket; real parts stay.
+        // Tạp âm ở bất cứ đâu, không chỉ ngoặc cuối; phần tên thật vẫn giữ lại.
         assert_eq!(n("Paper Boats (Official Video) (Live)", "The Lanterns").1, "Paper Boats (Live)");
         assert_eq!(
             n(
@@ -765,7 +761,7 @@ mod tests {
             .1,
             "Paper Boats (This Time for the Harbor)"
         );
-        // Titles that only look like tags or "Song - Artist" stay whole.
+        // Tiêu đề chỉ giống thẻ hoặc "Song - Artist" thì giữ nguyên.
         assert_eq!(n("Home Video", "Someone").1, "Home Video");
         assert_eq!(n("Official", "Someone").1, "Official");
         assert_eq!(n("Official Video", "Someone").1, "Official Video");
@@ -803,8 +799,7 @@ mod tests {
             n("The Lanterns - Paper Boats | Lirik Terjemahan Indonesia", "The Lanterns"),
             pair("The Lanterns", "Paper Boats")
         );
-        // A record label's channel names neither side: the tag goes, the
-        // title stays whole for `title_guesses`.
+        // Kênh của hãng đĩa không nhắc vế nào: bỏ thẻ, giữ nguyên tiêu đề cho `title_guesses`.
         assert_eq!(
             n("[Sub Thai] Paper Boats - The Lanterns", "Harbor Music Thailand"),
             pair("Harbor Music Thailand", "Paper Boats - The Lanterns")
@@ -822,15 +817,14 @@ mod tests {
             "Paper Boats\u{3010}中字\u{3011}",
             "Paper Boats\u{3010}和訳\u{3011}",
             "Paper Boats (Lời bài hát)",
-            // Unbracketed at the end.
+            // Không có ngoặc ở cuối.
             "Paper Boats Sub Indo",
             "Paper Boats Lyrics + Vietsub",
             "Paper Boats Lirik dan Terjemahan",
         ] {
             assert_eq!(n(title, "The Lanterns").1, "Paper Boats", "{title}");
         }
-        // Words that only start like a tag, and tags outside brackets that
-        // could be a song's name, stay.
+        // Từ chỉ có tiền tố giống thẻ, và thẻ ngoài ngoặc có thể là tên bài, được giữ lại.
         assert_eq!(n("Paper Boats (Submarine Mix)", "The Lanterns").1, "Paper Boats (Submarine Mix)");
         assert_eq!(n("Sub Rosa", "Someone").1, "Sub Rosa");
         assert_eq!(n("Vietsub", "Someone").1, "Vietsub");
@@ -840,7 +834,7 @@ mod tests {
     fn reads_unknown_channel_titles_both_ways() {
         let read = |g: &TrackQuery| (g.artist.clone(), g.title.clone());
         let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
-        // A lyric-video channel names neither side: "Artist - Song" first.
+        // Kênh lời bài hát không nhắc vế nào: thử "Artist - Song" trước.
         let n = normalize_query(&q("The Lanterns - Paper Boats (Lyrics)", "Lyric Channel", "", 180));
         assert_eq!(n.title, "The Lanterns - Paper Boats");
         let g = title_guesses(&n);
@@ -854,10 +848,10 @@ mod tests {
             ]
         );
         assert!(g.iter().all(|g| g.duration_s == 180 && g.album.is_empty()));
-        // A record label's upload with the song first: the second reading finds it.
+        // Video của hãng đĩa để tên bài trước: cách đọc thứ hai sẽ tìm ra.
         let n = normalize_query(&q("[Sub Thai] Paper Boats - The Lanterns", "Harbor Music Thailand", "", 236));
         assert_eq!(read(&title_guesses(&n)[1]), pair("The Lanterns", "Paper Boats"));
-        // Nothing to read as "A - B".
+        // Không có dạng "A - B" để tách.
         assert!(title_guesses(&q("Paper Boats", "The Lanterns", "", 0)).is_empty());
         assert!(title_guesses(&q(" - Paper Boats", "", "", 0)).is_empty());
     }
@@ -935,7 +929,7 @@ mod tests {
         let records = vec![stub.clone(), rec(2, Some(full), None)];
         assert_eq!(best_match(&records, &q("Paper Boats", "The Lanterns", "", 201)).unwrap().id, 2);
         assert!(best_match(&[stub], &q("Paper Boats", "The Lanterns", "", 201)).is_none());
-        // Blank rows don't count as lines; plain-only records need text too.
+        // Dòng trống không tính là dòng chữ; bản chỉ có lời thuần cũng phải đủ chữ.
         assert!(!rec(3, Some("[00:01.00]one\n[00:02.00]\n[00:03.00]\n[00:04.00]two"), None).has_full_synced());
         assert!(rec(4, None, Some("one\ntwo\n\nthree\nfour")).has_full_plain());
         assert!(!rec(5, None, Some("one\n\ntwo")).has_full_plain());
@@ -949,7 +943,7 @@ mod tests {
         assert!(timing_fits(Some(201.0), 186));
         assert!(!timing_fits(Some(201.0), 217));
         assert!(!timing_fits(Some(201.0), 185));
-        // Unknown on either side: nothing to compare.
+        // Một bên không rõ thời lượng: không có gì để so sánh.
         assert!(timing_fits(None, 230));
         assert!(timing_fits(Some(201.0), 0));
         assert!(timing_fits(Some(0.0), 230));
@@ -968,7 +962,7 @@ mod tests {
             id: 1,
             track_name: "My Song".into(),
             artist_name: "Artist".into(),
-            duration: Some(184.0), // 16s away
+            duration: Some(184.0), // lệch 16 giây
             synced_lyrics: Some(lrc.into()),
             ..Default::default()
         };
@@ -976,7 +970,7 @@ mod tests {
             id: 2,
             track_name: "My Song".into(),
             artist_name: "Artist".into(),
-            duration: Some(190.0), // 10s away
+            duration: Some(190.0), // lệch 10 giây
             synced_lyrics: Some(lrc.into()),
             ..Default::default()
         };
@@ -985,8 +979,8 @@ mod tests {
 
     #[test]
     fn non_ascii_case_folding_does_not_panic() {
-        // "İ" lowercases to 3 bytes (from 2) and the Kelvin sign "K" to 1 byte
-        // (from 3), so lowercase indexes do not fit the original string.
+        // Chữ "İ" viết thường nở thành 3 byte (từ 2) và ký hiệu Kelvin "K" co về 1 byte
+        // (từ 3), nên chỉ số của chuỗi viết thường không khớp trên chuỗi gốc.
         let n = normalize_query(&q("İzmir - Çiçek", "Other", "", 0));
         assert_eq!(n.title, "İzmir - Çiçek");
         let n = normalize_query(&q("İİ - X", "", "", 0));
@@ -1028,7 +1022,7 @@ mod tests {
         assert_eq!(find_ascii_ci("\u{212A} ft.", "ft."), Some(4));
         assert_eq!(find_ascii_ci("abc", "abcd"), None);
         assert_eq!(find_ascii_ci("abc", ""), Some(0));
-        // The Kelvin sign is not ASCII "k".
+        // Ký hiệu Kelvin không phải chữ "k" ASCII.
         assert_eq!(find_ascii_ci("\u{212A}", "k"), None);
     }
 

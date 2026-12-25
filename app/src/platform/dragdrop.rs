@@ -11,27 +11,29 @@
 //! từ một `Deferred`, bên ngoài lần mượn.
 
 use crate::app::with_app;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::core::{implement, Interface, Result, HRESULT, HSTRING};
+use windows::core::{implement, w, Interface, Result, HRESULT, HSTRING, PCSTR, PCWSTR};
 use windows::Win32::Foundation::{
     GlobalFree, BOOL, DATA_S_SAMEFORMATETC, DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
-    DV_E_FORMATETC, E_NOTIMPL, HWND, OLE_E_ADVISENOTSUPPORTED, POINT, POINTL, S_OK,
+    DV_E_FORMATETC, E_NOTIMPL, HGLOBAL, HWND, OLE_E_ADVISENOTSUPPORTED, POINT, POINTL, S_OK,
 };
+use windows::Win32::Globalization::{WideCharToMultiByte, CP_ACP};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoTaskMemFree, IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, CLSCTX_INPROC_SERVER,
     DATADIR_GET, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT};
 use windows::Win32::System::Ole::{
-    DoDragDrop, IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP,
-    CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, MK_ALT,
+    DoDragDrop, IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_DIB,
+    CF_HDROP, CF_TEXT, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, MK_ALT,
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, CLSID_DragDropHelper, DragQueryFileW, IDragSourceHelper, IDragSourceHelper2, IDropTargetHelper, IShellItemArray,
-    SHCreateShellItemArrayFromIDLists, SHCreateStdEnumFmtEtc, SHParseDisplayName, DSH_ALLOWDROPDESCRIPTIONTEXT, HDROP,
+    SHCreateShellItemArrayFromIDLists, SHCreateStdEnumFmtEtc, SHParseDisplayName, DROPFILES, DSH_ALLOWDROPDESCRIPTIONTEXT, HDROP,
 };
 
 /// Số đường dẫn tối đa đọc từ một lần kéo (hàng nghìn đường dẫn đằng nào cũng không vừa).
@@ -356,9 +358,9 @@ impl Drop for DraggingOutGuard {
     }
 }
 
-fn unicode_text_format() -> FORMATETC {
+fn format_etc(cf: u16) -> FORMATETC {
     FORMATETC {
-        cfFormat: CF_UNICODETEXT.0,
+        cfFormat: cf,
         ptd: std::ptr::null_mut(),
         dwAspect: DVASPECT_CONTENT.0,
         lindex: -1,
@@ -366,49 +368,154 @@ fn unicode_text_format() -> FORMATETC {
     }
 }
 
-fn matches_unicode_text(fmt: *const FORMATETC) -> bool {
+fn register_format(name: PCWSTR) -> u16 {
+    unsafe { RegisterClipboardFormatW(name) as u16 }
+}
+
+fn matches_hglobal_aspect(fmt: *const FORMATETC) -> bool {
     if fmt.is_null() {
         return false;
     }
     let f = unsafe { &*fmt };
-    f.cfFormat == CF_UNICODETEXT.0 && f.dwAspect == DVASPECT_CONTENT.0 && f.lindex == -1 && (f.tymed & TYMED_HGLOBAL.0 as u32) != 0
+    (f.dwAspect == 0 || f.dwAspect == DVASPECT_CONTENT.0) && (f.lindex == -1 || f.lindex == 0) && (f.tymed & TYMED_HGLOBAL.0 as u32) != 0
 }
 
-#[implement(IDataObject)]
-struct TextDataObject {
-    wide: Vec<u16>,
-}
-
-impl TextDataObject {
-    fn new(text: &str) -> Self {
-        let mut wide: Vec<u16> = text.encode_utf16().collect();
-        wide.push(0);
-        Self { wide }
-    }
-}
-
-impl IDataObject_Impl for TextDataObject_Impl {
-    fn GetData(&self, pformatetcin: *const FORMATETC) -> Result<STGMEDIUM> {
-        if !matches_unicode_text(pformatetcin) {
-            return Err(DV_E_FORMATETC.into());
-        }
-        let bytes = self.wide.len() * std::mem::size_of::<u16>();
-        unsafe {
-            let mem = GlobalAlloc(GMEM_MOVEABLE, bytes)?;
-            let dst = GlobalLock(mem) as *mut u16;
+fn hglobal_from_bytes(bytes: &[u8]) -> Result<HGLOBAL> {
+    unsafe {
+        let alloc_len = bytes.len().max(1);
+        let mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, alloc_len)?;
+        if !bytes.is_empty() {
+            let dst = GlobalLock(mem) as *mut u8;
             if dst.is_null() {
                 let err = windows::core::Error::from_win32();
                 let _ = GlobalFree(mem);
                 return Err(err);
             }
-            std::ptr::copy_nonoverlapping(self.wide.as_ptr(), dst, self.wide.len());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
             let _ = GlobalUnlock(mem);
-            Ok(STGMEDIUM {
-                tymed: TYMED_HGLOBAL.0 as u32,
-                u: STGMEDIUM_0 { hGlobal: mem },
-                pUnkForRelease: std::mem::ManuallyDrop::new(None),
-            })
         }
+        Ok(mem)
+    }
+}
+
+fn wide_nul_bytes(text: &str) -> (Vec<u16>, Vec<u8>) {
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    wide.push(0);
+    let mut bytes = Vec::with_capacity(wide.len() * 2);
+    for u in &wide {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    (wide, bytes)
+}
+
+fn ansi_bytes(wide: &[u16], fallback: &str) -> Vec<u8> {
+    let needed = unsafe { WideCharToMultiByte(CP_ACP, 0, wide, None, PCSTR::null(), None) };
+    if needed > 0 {
+        let mut out = vec![0u8; needed as usize];
+        let written = unsafe { WideCharToMultiByte(CP_ACP, 0, wide, Some(&mut out), PCSTR::null(), None) };
+        if written > 0 {
+            out.truncate(written as usize);
+            if out.last() != Some(&0) {
+                out.push(0);
+            }
+            return out;
+        }
+    }
+    let mut out: Vec<u8> = fallback.bytes().collect();
+    out.push(0);
+    out
+}
+
+fn build_hdrop_bytes(path: &str) -> Vec<u8> {
+    let header_size = std::mem::size_of::<DROPFILES>();
+    let header = DROPFILES {
+        pFiles: header_size as u32,
+        pt: POINT::default(),
+        fNC: BOOL(0),
+        fWide: BOOL(1),
+    };
+    let mut out = vec![0u8; header_size];
+    unsafe {
+        std::ptr::copy_nonoverlapping(&header as *const DROPFILES as *const u8, out.as_mut_ptr(), header_size);
+    }
+    for u in path.encode_utf16() {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out
+}
+
+#[implement(IDataObject)]
+struct MemoryDataObject {
+    entries: RefCell<Vec<(u16, Vec<u8>)>>,
+}
+
+impl MemoryDataObject {
+    fn new(entries: Vec<(u16, Vec<u8>)>) -> Self {
+        Self {
+            entries: RefCell::new(entries),
+        }
+    }
+
+    fn for_text(text: &str) -> Self {
+        let (wide, wide_bytes) = wide_nul_bytes(text);
+        let ansi = ansi_bytes(&wide, text);
+        let mut entries = vec![(CF_UNICODETEXT.0, wide_bytes), (CF_TEXT.0, ansi)];
+        let trimmed = text.trim();
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            let (url_wide, url_wide_bytes) = wide_nul_bytes(trimmed);
+            let url_ansi = ansi_bytes(&url_wide, trimmed);
+            let cf_url_w = register_format(w!("UniformResourceLocatorW"));
+            let cf_url_a = register_format(w!("UniformResourceLocator"));
+            if cf_url_w != 0 {
+                entries.push((cf_url_w, url_wide_bytes));
+            }
+            if cf_url_a != 0 {
+                entries.push((cf_url_a, url_ansi));
+            }
+        }
+        let cf_pref = register_format(w!("Preferred DropEffect"));
+        if cf_pref != 0 {
+            entries.push((cf_pref, DROPEFFECT_COPY.0.to_le_bytes().to_vec()));
+        }
+        Self::new(entries)
+    }
+
+    fn for_image(path: &str, png: &[u8]) -> Self {
+        let mut entries = vec![(CF_HDROP.0, build_hdrop_bytes(path))];
+        let cf_png = register_format(w!("PNG"));
+        if cf_png != 0 && !png.is_empty() {
+            entries.push((cf_png, png.to_vec()));
+        }
+        if let Some(rgba) = crate::services::clipboard::decode_clip_png(png) {
+            if let Some(dib) = crate::services::clipboard::encode_dib_bytes(&rgba) {
+                entries.push((CF_DIB.0, dib));
+            }
+        }
+        let cf_pref = register_format(w!("Preferred DropEffect"));
+        if cf_pref != 0 {
+            entries.push((cf_pref, DROPEFFECT_COPY.0.to_le_bytes().to_vec()));
+        }
+        Self::new(entries)
+    }
+}
+
+impl IDataObject_Impl for MemoryDataObject_Impl {
+    fn GetData(&self, pformatetcin: *const FORMATETC) -> Result<STGMEDIUM> {
+        if !matches_hglobal_aspect(pformatetcin) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        let cf = unsafe { (*pformatetcin).cfFormat };
+        let entries = self.entries.borrow();
+        let Some((_, data)) = entries.iter().find(|(k, _)| *k == cf) else {
+            return Err(DV_E_FORMATETC.into());
+        };
+        let hglobal = hglobal_from_bytes(data)?;
+        Ok(STGMEDIUM {
+            tymed: TYMED_HGLOBAL.0 as u32,
+            u: STGMEDIUM_0 { hGlobal: hglobal },
+            pUnkForRelease: std::mem::ManuallyDrop::new(None),
+        })
     }
 
     fn GetDataHere(&self, _pformatetc: *const FORMATETC, _pmedium: *mut STGMEDIUM) -> Result<()> {
@@ -416,7 +523,11 @@ impl IDataObject_Impl for TextDataObject_Impl {
     }
 
     fn QueryGetData(&self, pformatetc: *const FORMATETC) -> HRESULT {
-        if matches_unicode_text(pformatetc) {
+        if !matches_hglobal_aspect(pformatetc) {
+            return DV_E_FORMATETC;
+        }
+        let cf = unsafe { (*pformatetc).cfFormat };
+        if self.entries.borrow().iter().any(|(k, _)| *k == cf) {
             S_OK
         } else {
             DV_E_FORMATETC
@@ -430,13 +541,45 @@ impl IDataObject_Impl for TextDataObject_Impl {
         DATA_S_SAMEFORMATETC
     }
 
-    fn SetData(&self, _pformatetc: *const FORMATETC, _pmedium: *const STGMEDIUM, _frelease: BOOL) -> Result<()> {
-        Err(E_NOTIMPL.into())
+    fn SetData(&self, pformatetc: *const FORMATETC, pmedium: *const STGMEDIUM, frelease: BOOL) -> Result<()> {
+        if pformatetc.is_null() || pmedium.is_null() {
+            return Err(DV_E_FORMATETC.into());
+        }
+        let fmt = unsafe { &*pformatetc };
+        let med = unsafe { &*pmedium };
+        if med.tymed != TYMED_HGLOBAL.0 as u32 {
+            return Err(E_NOTIMPL.into());
+        }
+        let bytes = unsafe {
+            let h = med.u.hGlobal;
+            let len = GlobalSize(h);
+            let ptr = GlobalLock(h) as *const u8;
+            if ptr.is_null() {
+                return Err(windows::core::Error::from_win32());
+            }
+            let copied = std::slice::from_raw_parts(ptr, len).to_vec();
+            let _ = GlobalUnlock(h);
+            copied
+        };
+        let mut entries = self.entries.borrow_mut();
+        if let Some((_, existing)) = entries.iter_mut().find(|(k, _)| *k == fmt.cfFormat) {
+            *existing = bytes;
+        } else {
+            entries.push((fmt.cfFormat, bytes));
+        }
+        if frelease.as_bool() {
+            unsafe {
+                let mut m = med.clone();
+                ReleaseStgMedium(&mut m);
+            }
+        }
+        Ok(())
     }
 
     fn EnumFormatEtc(&self, dwdirection: u32) -> Result<IEnumFORMATETC> {
         if dwdirection == DATADIR_GET.0 as u32 {
-            unsafe { SHCreateStdEnumFmtEtc(&[unicode_text_format()]) }
+            let formats: Vec<FORMATETC> = self.entries.borrow().iter().map(|(cf, _)| format_etc(*cf)).collect();
+            unsafe { SHCreateStdEnumFmtEtc(&formats) }
         } else {
             Err(E_NOTIMPL.into())
         }
@@ -455,13 +598,37 @@ impl IDataObject_Impl for TextDataObject_Impl {
     }
 }
 
-/// Kéo một đoạn văn bản thuần (`CF_UNICODETEXT`) ra ngoài sang trình duyệt
-/// hoặc trình soạn thảo bằng thao tác kéo OLE dạng modal.
+/// Kéo một đoạn văn bản hoặc liên kết URL ra ngoài sang trình duyệt / trình
+/// soạn thảo bằng thao tác kéo OLE đa định dạng (`CF_UNICODETEXT`, `CF_TEXT`,
+/// `UniformResourceLocatorW/A` khi là URL và `Preferred DropEffect`).
 pub fn drag_out_text(text: &str) -> Result<bool> {
     if text.is_empty() {
         return Ok(false);
     }
-    let data: IDataObject = TextDataObject::new(text).into();
+    let data: IDataObject = MemoryDataObject::for_text(text).into();
+    let source: IDropSource = DropSource.into();
+    let mut effect = DROPEFFECT_NONE;
+    let _guard = DraggingOutGuard::enter();
+    let hr = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect) };
+    hr.ok()?;
+    Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
+}
+
+/// Kéo một ảnh ra ngoài ứng dụng khác (`CF_HDROP`, `PNG`, `CF_DIB` và
+/// `Preferred DropEffect = COPY`) để tương thích Explorer, trình duyệt, Paint, Word.
+pub fn drag_out_image(path: &str, png: &[u8]) -> Result<bool> {
+    if path.is_empty() && png.is_empty() {
+        return Ok(false);
+    }
+    let data: IDataObject = MemoryDataObject::for_image(path, png).into();
+    unsafe {
+        if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
+            if let Ok(h2) = helper.cast::<IDragSourceHelper2>() {
+                let _ = h2.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32);
+            }
+            let _ = helper.InitializeFromWindow(None, None, &data);
+        }
+    }
     let source: IDropSource = DropSource.into();
     let mut effect = DROPEFFECT_NONE;
     let _guard = DraggingOutGuard::enter();
@@ -473,41 +640,91 @@ pub fn drag_out_text(text: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::Memory::GlobalSize;
+
+    unsafe fn read_hglobal_bytes(data: &IDataObject, fmt: &FORMATETC) -> Vec<u8> {
+        let mut medium = data.GetData(fmt).unwrap();
+        assert_eq!(medium.tymed, TYMED_HGLOBAL.0 as u32);
+        let hglobal = medium.u.hGlobal;
+        let size = GlobalSize(hglobal);
+        let ptr = GlobalLock(hglobal) as *const u8;
+        assert!(!ptr.is_null());
+        let bytes = std::slice::from_raw_parts(ptr, size).to_vec();
+        let _ = GlobalUnlock(hglobal);
+        ReleaseStgMedium(&mut medium);
+        bytes
+    }
 
     #[test]
-    fn text_data_object_serves_unicode_text() {
-        let sample = "Xin chào NotchNeik!";
-        let data: IDataObject = TextDataObject::new(sample).into();
-        let fmt = unicode_text_format();
+    fn text_data_object_serves_unicode_ansi_url_and_lindex_zero() {
+        let sample = "https://example.com/xin-chao";
+        let data: IDataObject = MemoryDataObject::for_text(sample).into();
+        let mut fmt_u = format_etc(CF_UNICODETEXT.0);
+        fmt_u.lindex = 0; // Some drop targets pass lindex = 0 instead of -1.
         unsafe {
-            assert_eq!(data.QueryGetData(&fmt), S_OK);
-            let bad = FORMATETC {
-                cfFormat: CF_HDROP.0,
-                ..fmt
-            };
+            assert_eq!(data.QueryGetData(&fmt_u), S_OK);
+            let bad = format_etc(CF_HDROP.0);
             assert_eq!(data.QueryGetData(&bad), DV_E_FORMATETC);
 
-            let mut medium = data.GetData(&fmt).unwrap();
-            assert_eq!(medium.tymed, TYMED_HGLOBAL.0 as u32);
-            let hglobal = medium.u.hGlobal;
-            let size = GlobalSize(hglobal);
-            let ptr = GlobalLock(hglobal) as *const u16;
-            assert!(!ptr.is_null());
-            let units = std::slice::from_raw_parts(ptr, size / 2);
+            let bytes = read_hglobal_bytes(&data, &fmt_u);
+            let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
             let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-            let text = String::from_utf16_lossy(&units[..end]);
-            let _ = GlobalUnlock(hglobal);
-            ReleaseStgMedium(&mut medium);
-            assert_eq!(text, sample);
+            assert_eq!(String::from_utf16_lossy(&units[..end]), sample);
+
+            let fmt_a = format_etc(CF_TEXT.0);
+            assert_eq!(data.QueryGetData(&fmt_a), S_OK);
+            let ansi = read_hglobal_bytes(&data, &fmt_a);
+            let a_end = ansi.iter().position(|&b| b == 0).unwrap_or(ansi.len());
+            assert_eq!(&ansi[..a_end], sample.as_bytes());
+
+            let cf_url_w = register_format(w!("UniformResourceLocatorW"));
+            assert_eq!(data.QueryGetData(&format_etc(cf_url_w)), S_OK);
+
+            let cf_pref = register_format(w!("Preferred DropEffect"));
+            let pref = read_hglobal_bytes(&data, &format_etc(cf_pref));
+            assert_eq!(u32::from_le_bytes(pref[..4].try_into().unwrap()), DROPEFFECT_COPY.0);
 
             let enum_fmt = data.EnumFormatEtc(DATADIR_GET.0 as u32).unwrap();
-            let mut got = [FORMATETC::default(); 1];
+            let mut got = [FORMATETC::default(); 8];
             let mut fetched = 0u32;
-            let hr = enum_fmt.Next(&mut got, Some(&mut fetched));
-            assert!(hr.is_ok());
-            assert_eq!(fetched, 1);
-            assert_eq!(got[0].cfFormat, CF_UNICODETEXT.0);
+            let _ = enum_fmt.Next(&mut got, Some(&mut fetched));
+            assert!(fetched >= 4);
+            assert!(got[..fetched as usize].iter().any(|f| f.cfFormat == CF_UNICODETEXT.0));
+            assert!(got[..fetched as usize].iter().any(|f| f.cfFormat == CF_TEXT.0));
+        }
+    }
+
+    #[test]
+    fn image_data_object_serves_hdrop_png_and_dib() {
+        let mut rgba = image::RgbaImage::new(2, 2);
+        rgba.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        rgba.put_pixel(1, 0, image::Rgba([0, 255, 0, 255]));
+        rgba.put_pixel(0, 1, image::Rgba([0, 0, 255, 255]));
+        rgba.put_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
+        let png = crate::services::clipboard::encode_clip_png(&rgba).unwrap();
+        let path = r"C:\Temp\clip_1.png";
+        let data: IDataObject = MemoryDataObject::for_image(path, &png).into();
+        unsafe {
+            let hdrop_bytes = read_hglobal_bytes(&data, &format_etc(CF_HDROP.0));
+            let hdr_len = std::mem::size_of::<DROPFILES>();
+            assert!(hdrop_bytes.len() > hdr_len + 4);
+            let units: Vec<u16> = hdrop_bytes[hdr_len..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
+                .collect();
+            let end = units.iter().position(|&u| u == 0).unwrap();
+            assert_eq!(String::from_utf16_lossy(&units[..end]), path);
+
+            let cf_png = register_format(w!("PNG"));
+            let got_png = read_hglobal_bytes(&data, &format_etc(cf_png));
+            assert_eq!(got_png, png);
+
+            let dib_bytes = read_hglobal_bytes(&data, &format_etc(CF_DIB.0));
+            let decoded = crate::services::clipboard::decode_dib(&dib_bytes).unwrap();
+            assert_eq!(decoded.dimensions(), (2, 2));
+            assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
+            assert_eq!(decoded.get_pixel(1, 1).0, [255, 255, 255, 255]);
         }
     }
 }

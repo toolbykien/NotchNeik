@@ -5,6 +5,7 @@ pub mod audio;
 pub mod backdrop;
 pub mod bluetooth;
 pub mod brightness;
+pub mod capture_helper;
 pub mod clipboard;
 pub mod fullscreen;
 pub mod gamepad;

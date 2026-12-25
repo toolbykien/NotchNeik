@@ -7,9 +7,14 @@ license.workspace = true
 description = "NotchNeik: Thanh notch sống động cho Windows 10/11"
 build = "build.rs"
 
+[lib]
+name = "notchneik_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "notchneik"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 notchneik-core = { path = "../core" }

@@ -12,34 +12,22 @@ use notchneik_core::geom::{palette, Color, Rect};
 use notchneik_core::i18n::Text;
 
 // Văn bản giao diện (đủ 3 ngôn ngữ).
-const TAB_CLIP: Text = Text::new("Portapapeles", "Clipboard", "Nhớ tạm");
-const TAB_NOTES: Text = Text::new("Notas", "Notes", "Ghi chú");
-const EMPTY: Text = Text::new(
-    "Todavía no se ha copiado nada",
-    "Nothing copied yet",
-    "Chưa có nội dung nào được sao chép",
-);
-const NOTES_EMPTY: Text = Text::new(
-    "Añade una nota rápida o un enlace",
-    "Add a quick note or link",
-    "Thêm ghi chú nhanh hoặc liên kết",
-);
-const NOTE_PLACEHOLDER: Text = Text::new(
-    "Nota o enlace https://...",
-    "Note or https:// link...",
-    "Ghi chú hoặc link https://...",
-);
-const ONE: Text = Text::new("1 copiado", "1 copied", "1 mục");
-const MANY: Text = Text::new("copiados", "copied", "mục");
-const NOTES_ONE: Text = Text::new("1 nota", "1 note", "1 ghi chú");
-const NOTES_MANY: Text = Text::new("notas", "notes", "ghi chú");
-const COPIED: Text = Text::new("Copiado", "Copied", "Đã sao chép");
-const IMG_LABEL: Text = Text::new("Imagen", "Image", "Ảnh");
-const CLEAR: Text = Text::new("Borrar todo", "Clear all", "Xóa tất cả");
-const SURE: Text = Text::new("¿Seguro?", "Sure?", "Chắc chắn?");
+const TAB_CLIP: Text = Text::new("Clipboard", "Nhớ tạm");
+const TAB_NOTES: Text = Text::new("Notes", "Ghi chú");
+const EMPTY: Text = Text::new("Nothing copied yet", "Chưa có nội dung nào được sao chép");
+const NOTES_EMPTY: Text = Text::new("Add a quick note or link", "Thêm ghi chú nhanh hoặc liên kết");
+const NOTE_PLACEHOLDER: Text = Text::new("Note or https:// link...", "Ghi chú hoặc link https://...");
+const ONE: Text = Text::new("1 copied", "1 mục");
+const MANY: Text = Text::new("copied", "mục");
+const NOTES_ONE: Text = Text::new("1 note", "1 ghi chú");
+const NOTES_MANY: Text = Text::new("notes", "ghi chú");
+const COPIED: Text = Text::new("Copied", "Đã sao chép");
+const IMG_LABEL: Text = Text::new("Image", "Ảnh");
+const CLEAR: Text = Text::new("Clear all", "Xóa tất cả");
+const SURE: Text = Text::new("Sure?", "Chắc chắn?");
 
 /// Khoảng cách kéo chuột (dp) để kích hoạt kéo-thả OLE ra ứng dụng khác.
-const DRAG_START: f32 = 5.0;
+const DRAG_START: f32 = 4.0;
 /// Kích thước thumbnail ảnh nhỏ trên mỗi hàng lịch sử.
 const THUMB_W: f32 = 28.0;
 const THUMB_H: f32 = 18.0;
@@ -269,14 +257,12 @@ fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tab
             age_r,
             &TextStyle::new(AGE_SIZE).color(palette::TEXT_FAINT).right(),
         );
-        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r);
-        if !on_btn {
-            if let Some((dx, dy)) = resp.drag {
-                if dx * dx + dy * dy >= DRAG_START * DRAG_START {
-                    cmds.push(Command::Clip(ClipCmd::DragOut(id)));
-                }
+        if let Some((dx, dy)) = resp.drag {
+            if dx * dx + dy * dy >= DRAG_START * DRAG_START {
+                cmds.push(Command::Clip(ClipCmd::DragOut(id)));
             }
         }
+        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r);
         if over
             && ui
                 .icon_button(wid_n("clip.close", id), close_r, Icon::Close, palette::TEXT_DIM, 8.0)
@@ -468,14 +454,12 @@ fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_
                 action_hit = true;
             }
         }
-        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r) || (is_url && ui.hovered(copy_r));
-        if !on_btn {
-            if let Some((dx, dy)) = row_resp.drag {
-                if dx * dx + dy * dy >= DRAG_START * DRAG_START {
-                    cmds.push(Command::Note(NoteCmd::DragOut(item.text.clone())));
-                }
+        if let Some((dx, dy)) = row_resp.drag {
+            if dx * dx + dy * dy >= DRAG_START * DRAG_START {
+                cmds.push(Command::Note(NoteCmd::DragOut(item.text.clone())));
             }
         }
+        let on_btn = ui.hovered(pin_r) || ui.hovered(close_r) || (is_url && ui.hovered(copy_r));
         if row_resp.clicked && !action_hit && !on_btn {
             if is_url {
                 cmds.push(Command::Note(NoteCmd::OpenUrl(item.text.clone())));
@@ -504,7 +488,7 @@ mod tests {
 
     #[test]
     fn the_count_is_singular_for_one() {
-        assert_eq!(count_label(1), "1 copiado");
-        assert_eq!(count_label(4), "4 copiados");
+        assert_eq!(count_label(1), "1 copied");
+        assert_eq!(count_label(4), "4 copied");
     }
 }

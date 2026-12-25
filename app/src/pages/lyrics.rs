@@ -14,17 +14,9 @@ use notchneik_core::lyrics_layout::{content_height, offsets, rows, synced_view};
 use notchneik_core::timeline::LyricClock;
 
 // Văn bản giao diện (D111).
-const LOOKING: Text = Text::new(
-    "Buscando la letra\u{2026}",
-    "Looking for lyrics\u{2026}",
-    "Đang tìm lời bài hát\u{2026}",
-);
-const NO_LYRICS: Text = Text::new(
-    "No hay letra para esta canción",
-    "No lyrics for this song",
-    "Không có lời cho bài hát này",
-);
-const INSTRUMENTAL: Text = Text::new("Instrumental", "Instrumental", "Nhạc không lời");
+const LOOKING: Text = Text::new("Looking for lyrics\u{2026}", "Đang tìm lời bài hát\u{2026}");
+const NO_LYRICS: Text = Text::new("No lyrics for this song", "Không có lời cho bài hát này");
+const INSTRUMENTAL: Text = Text::new("Instrumental", "Nhạc không lời");
 
 /// Cỡ chữ của lời đồng bộ và lời thường, cùng khoảng cách giữa các dòng.
 const SYNCED_SIZE: f32 = 16.0;
@@ -35,8 +27,8 @@ const PLAIN_GAP: f32 = 2.0;
 const LINE_SPACING: f32 = 1.2;
 /// Số pixel cuộn mỗi nấc con lăn chuột ở chế độ lời thường.
 const WHEEL_STEP: f32 = 36.0;
-/// Bù độ trễ (GSMTC thường đi trước âm thanh nghe được khoảng ~500 ms).
-pub const SYNC_LAG_S: f64 = 0.65;
+/// Bù độ trễ lời bài hát mặc định (0 s; có thể chỉnh trong Cài đặt Nhạc & video).
+pub const SYNC_LAG_S: f64 = 0.0;
 /// Chiều rộng vùng mờ dần ở đầu và cuối cột (dp).
 const EDGE_FADE: f32 = 14.0;
 

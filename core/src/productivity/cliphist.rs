@@ -280,19 +280,19 @@ impl ClipHistory {
 pub fn age_label(now: i64, at: i64) -> String {
     let secs = (now - at).max(0);
     match secs {
-        s if s < 60 => crate::t!("ahora", "now", "vừa xong").to_string(),
+        s if s < 60 => crate::t!("now", "vừa xong").to_string(),
         s if s < 3600 => {
             let m = s / 60;
-            crate::tf!("{m} min", "{m} min", "{m} phút")
+            crate::tf!("{m} min", "{m} phút")
         }
         s if s < 86_400 => {
             let h = s / 3600;
-            crate::tf!("{h} h", "{h} h", "{h} giờ")
+            crate::tf!("{h} h", "{h} giờ")
         }
-        s if s < 2 * 86_400 => crate::t!("ayer", "yesterday", "hôm qua").to_string(),
+        s if s < 2 * 86_400 => crate::t!("yesterday", "hôm qua").to_string(),
         s => {
             let d = s / 86_400;
-            crate::tf!("{d} d", "{d} d", "{d} ngày")
+            crate::tf!("{d} d", "{d} ngày")
         }
     }
 }
@@ -436,13 +436,13 @@ mod tests {
 
     #[test]
     fn ages_read_naturally() {
-        assert_eq!(age_label(100, 100), "ahora");
-        assert_eq!(age_label(100, 50), "ahora");
+        assert_eq!(age_label(100, 100), "now");
+        assert_eq!(age_label(100, 50), "now");
         assert_eq!(age_label(1000, 1000 - 5 * 60), "5 min");
         assert_eq!(age_label(10_000, 10_000 - 2 * 3600), "2 h");
-        assert_eq!(age_label(200_000, 200_000 - 30 * 3600), "ayer");
+        assert_eq!(age_label(200_000, 200_000 - 30 * 3600), "yesterday");
         assert_eq!(age_label(1_000_000, 1_000_000 - 3 * 86_400), "3 d");
-        assert_eq!(age_label(0, 100), "ahora", "đồng hồ bị chạy ngược");
+        assert_eq!(age_label(0, 100), "now", "đồng hồ bị chạy ngược");
     }
 
     #[test]

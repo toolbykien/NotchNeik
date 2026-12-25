@@ -1,6 +1,6 @@
-//! Damped spring used for every island animation (size, corner radius,
-//! content opacity). Springs keep momentum when the target changes mid-flight,
-//! which is what makes the island feel "alive" rather than tweened.
+//! Lò xo giảm chấn dùng cho mọi hoạt ảnh của notch (kích thước, bán kính góc,
+//! độ mờ nội dung). Lò xo giữ nguyên quán tính khi mục tiêu đổi giữa chừng,
+//! giúp notch chuyển động "sống động" thay vì chỉ nội suy tuyến tính.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
@@ -22,18 +22,18 @@ impl Spring {
         }
     }
 
-    /// A slightly under-damped spring (small overshoot), good for the island outline.
+    /// Lò xo giảm chấn nhẹ (vượt đích một chút), phù hợp cho viền notch.
     pub fn bouncy(value: f32) -> Self {
         Self::new(value, 420.0, 30.0)
     }
 
-    /// A critically damped spring (no overshoot), good for opacity.
+    /// Lò xo giảm chấn tới hạn (không vượt đích), phù hợp cho độ mờ.
     pub fn smooth(value: f32) -> Self {
         let k = 380.0f32;
         Self::new(value, k, 2.0 * k.sqrt())
     }
 
-    /// Change stiffness/damping in flight, keeping value and velocity.
+    /// Đổi độ cứng / độ giảm chấn khi đang chạy, giữ nguyên giá trị và vận tốc.
     pub fn retune(&mut self, stiffness: f32, damping: f32) {
         self.stiffness = stiffness;
         self.damping = damping;
@@ -49,14 +49,14 @@ impl Spring {
         self.velocity += dv;
     }
 
-    /// Jump to `value` with no motion.
+    /// Nhảy thẳng tới `value` không kèm chuyển động.
     pub fn snap(&mut self, value: f32) {
         self.value = value;
         self.target = value;
         self.velocity = 0.0;
     }
 
-    /// Advance by `dt` seconds (semi-implicit Euler with fixed sub-steps).
+    /// Bước tiến `dt` giây (tích phân Euler bán ẩn với bước con cố định).
     pub fn step(&mut self, dt: f32) {
         if self.is_settled() {
             self.value = self.target;
@@ -78,8 +78,8 @@ impl Spring {
         }
     }
 
-    /// Settled when within 0.05 units of the target and nearly still. For
-    /// opacity-style springs (0..1) callers should use [`Spring::is_settled_eps`].
+    /// Coi như ổn định khi cách mục tiêu dưới 0,05 đơn vị và gần như đứng yên.
+    /// Với lò xo độ mờ (0..1), nên gọi [`Spring::is_settled_eps`].
     pub fn is_settled(&self) -> bool {
         self.is_settled_eps(0.05)
     }

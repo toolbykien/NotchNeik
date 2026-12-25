@@ -30,11 +30,11 @@ impl MascotKind {
 
     pub fn name(self) -> Text {
         match self {
-            MascotKind::Bolitas => Text::new("Bolitas", "Bolitas", "Bolitas"),
-            MascotKind::Neko => Text::new("Neko", "Neko", "Mèo Neko"),
-            MascotKind::Pixel => Text::new("Pixel", "Pixel", "Robot Pixel"),
-            MascotKind::Kitsune => Text::new("Kitsune", "Kitsune", "Cáo Kitsune"),
-            MascotKind::Mochi => Text::new("Mochi", "Mochi", "Bé Mochi"),
+            MascotKind::Bolitas => Text::new("Bolitas", "Bolitas"),
+            MascotKind::Neko => Text::new("Neko", "Mèo Neko"),
+            MascotKind::Pixel => Text::new("Pixel", "Robot Pixel"),
+            MascotKind::Kitsune => Text::new("Kitsune", "Cáo Kitsune"),
+            MascotKind::Mochi => Text::new("Mochi", "Bé Mochi"),
         }
     }
 }

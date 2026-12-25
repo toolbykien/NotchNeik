@@ -1,8 +1,41 @@
-//! Pages, Devices, Notifications, and Mascot sections.
+//! Các mục Trang, Thiết bị, Thông báo và Linh vật.
 
 use super::*;
 
 pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
+    let default_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let mut choices = vec![DefaultPage::Remember];
+    let mut labels = vec![t!("Remember last tab", "Ghi nhớ trang cũ")];
+    for page in crate::pages::enabled_pages(&s.pages) {
+        if let Some(dp) = DefaultPage::from_page_key(page.key()) {
+            choices.push(dp);
+            labels.push(page.title());
+        }
+    }
+    let cur_dp = if s.pages.is_on(s.default_page) {
+        s.default_page
+    } else {
+        DefaultPage::Remember
+    };
+    let selected = choices.iter().position(|&c| c == cur_dp).unwrap_or(0);
+    let slot = row(
+        ui,
+        default_rows[0],
+        Some((Icon::Grid, Color::hex(0x0A84FF))),
+        t!("Default tab on open", "Trang mặc định khi mở"),
+        Some(t!(
+            "Remember the last tab or always open a fixed one",
+            "Ghi nhớ trang cũ hoặc luôn mở một trang cố định"
+        )),
+        196.0,
+        ctl.c(),
+    );
+    if let Some(i) = dropdown(ui, ctl, wid("set.page.default"), slot, &labels, selected) {
+        if let Some(&picked) = choices.get(i) {
+            s.default_page = picked;
+        }
+    }
+
     let rows = p.card(ui, ctl, &[RowKind::Plain; 7]);
     let on = [
         s.pages.music,
@@ -23,28 +56,13 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     let c = ctl.c();
     for (slot, (&page, r)) in order.0.iter().zip(rows).enumerate() {
         let (key, title, icon, color) = match page {
-            0 => (
-                "set.page.music",
-                t!("Música y vídeo", "Music & video", "Nhạc & video"),
-                Icon::Music,
-                0xFF375F,
-            ),
+            0 => ("set.page.music", t!("Music & video", "Nhạc & video"), Icon::Music, 0xFF375F),
             1 => ("set.page.pomodoro", "Pomodoro", Icon::Timer, 0xFF7A59),
-            2 => ("set.page.water", t!("Agua", "Water", "Nước"), Icon::Drop, 0x4AB3FF),
-            3 => ("set.page.shelf", t!("Estante", "Shelf", "Kệ tệp"), Icon::Tray, 0xFF9F0A),
-            4 => ("set.page.todo", t!("Tareas", "Tasks", "Công việc"), Icon::ListChecks, 0xA78BFA),
-            5 => (
-                "set.page.devices",
-                t!("Dispositivos", "Devices", "Thiết bị"),
-                Icon::Battery,
-                0x30D158,
-            ),
-            _ => (
-                "set.page.clipboard",
-                t!("Portapapeles", "Clipboard", "Bộ nhớ tạm"),
-                Icon::Clipboard,
-                0x0A84FF,
-            ),
+            2 => ("set.page.water", t!("Water", "Nước"), Icon::Drop, 0x4AB3FF),
+            3 => ("set.page.shelf", t!("Shelf", "Kệ tệp"), Icon::Tray, 0xFF9F0A),
+            4 => ("set.page.todo", t!("Tasks", "Công việc"), Icon::ListChecks, 0xA78BFA),
+            5 => ("set.page.devices", t!("Devices", "Thiết bị"), Icon::Battery, 0x30D158),
+            _ => ("set.page.clipboard", t!("Clipboard", "Bộ nhớ tạm"), Icon::Clipboard, 0x0A84FF),
         };
         let value = match page {
             0 => &mut s.pages.music,
@@ -79,11 +97,13 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
     if let Some((slot, by)) = shift {
         s.pages.order.shift(slot, by);
     }
+    if !s.pages.is_on(s.default_page) {
+        s.default_page = DefaultPage::Remember;
+    }
     p.note(
         ui,
         ctl,
         t!(
-            "Las flechas cambian el orden de las páginas. Siempre queda al menos una encendida.",
             "The arrows change the order of the pages. At least one page always stays on.",
             "Dùng mũi tên để đổi thứ tự các trang. Luôn giữ lại ít nhất một trang được bật."
         ),
@@ -96,13 +116,8 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         rows[0],
         "set.clip.keep",
         Some((Icon::Clipboard, Color::hex(0x0A84FF))),
-        t!(
-            "Guardar el historial del portapapeles",
-            "Save clipboard history",
-            "Lưu lịch sử bộ nhớ tạm"
-        ),
+        t!("Save clipboard history", "Lưu lịch sử bộ nhớ tạm"),
         Some(t!(
-            "Si no, se borra al cerrar NotchNeik",
             "Otherwise it's cleared when NotchNeik closes",
             "Nếu tắt, lịch sử sẽ bị xóa khi đóng NotchNeik"
         )),
@@ -112,7 +127,6 @@ pub(super) fn pages(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings)
         ui,
         ctl,
         t!(
-            "Lo que los gestores de contraseñas marcan como privado nunca entra en el historial, y nada sale del PC.",
             "Anything password managers mark as private never enters the history, and nothing leaves your PC.",
             "Mọi mục được trình quản lý mật khẩu đánh dấu riêng tư sẽ không bao giờ được lưu, và dữ liệu không rời khỏi máy tính."
         ),
@@ -130,16 +144,8 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
         rows[0],
         "set.dev.enabled",
         Some((Icon::Battery, green)),
-        t!(
-            "Leer la batería de los dispositivos inalámbricos",
-            "Read the battery of wireless devices",
-            "Đọc mức pin của thiết bị không dây"
-        ),
-        Some(t!(
-            "Pregunta a los dispositivos cada pocos minutos",
-            "Asks the devices every few minutes",
-            "Tự kiểm tra mức pin sau mỗi vài phút"
-        )),
+        t!("Read the battery of wireless devices", "Đọc mức pin của thiết bị không dây"),
+        Some(t!("Asks the devices every few minutes", "Tự kiểm tra mức pin sau mỗi vài phút")),
         &mut s.devices.enabled,
     );
     switch_row(
@@ -148,7 +154,7 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
         rows[1],
         "set.dev.bar",
         None,
-        t!("Mostrar en la barra", "Show in the bar", "Hiển thị trên thanh"),
+        t!("Show in the bar", "Hiển thị trên thanh"),
         None,
         &mut s.devices.in_bar,
     );
@@ -158,7 +164,7 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
         rows[2],
         "set.dev.page",
         None,
-        t!("Página Dispositivos", "Devices page", "Trang Thiết bị"),
+        t!("Devices page", "Trang Thiết bị"),
         None,
         &mut s.pages.devices,
     );
@@ -170,7 +176,7 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
         rows[0],
         "set.dev.alert",
         Some((Icon::Bell, Color::hex(0xFF453A))),
-        t!("Avisar con batería baja", "Low battery alert", "Cảnh báo pin yếu"),
+        t!("Low battery alert", "Cảnh báo pin yếu"),
         None,
         &mut s.devices.low_alert,
     );
@@ -182,26 +188,22 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
         ctl,
         rows[1],
         "set.dev.threshold",
-        t!("Umbral", "Threshold", "Ngưỡng cảnh báo"),
+        t!("Threshold", "Ngưỡng cảnh báo"),
         &mut t,
         (lo as u32, hi as u32, 5),
         &label,
     );
     s.devices.low_threshold = t as u8;
 
-    p.header(ui, ctl, t!("Detectados", "Detected", "Đã phát hiện"));
+    p.header(ui, ctl, t!("Detected", "Đã phát hiện"));
     if list.is_empty() {
-        p.note(
-            ui,
-            ctl,
-            t!("Ninguno detectado todavía.", "None detected yet.", "Chưa phát hiện thiết bị nào."),
-        );
+        p.note(ui, ctl, t!("None detected yet.", "Chưa phát hiện thiết bị nào."));
         return;
     }
     let rows = p.card(ui, ctl, &vec![RowKind::TwoLine; list.len()]);
     for (i, (d, r)) in list.iter().zip(rows).enumerate() {
         let family = match d.source {
-            Source::Vendor => t!("Marca", "Brand", "Hãng"),
+            Source::Vendor => t!("Brand", "Hãng"),
             Source::HidStandard => "HID",
             Source::Bluetooth => "Bluetooth",
             Source::Gamepad => "Xbox",
@@ -224,7 +226,7 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
 }
 
 pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
-    p.header(ui, ctl, t!("Avisos", "Notifications", "Thông báo"));
+    p.header(ui, ctl, t!("Notifications", "Thông báo"));
     let rows = p.card(ui, ctl, &[RowKind::Plain; 3]);
     let n = &mut s.notices;
     switch_row(
@@ -233,7 +235,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[0],
         "set.n.charger",
         Some((Icon::Bolt, Color::hex(0x30D158))),
-        t!("Cargador", "Charger", "Bộ sạc"),
+        t!("Charger", "Bộ sạc"),
         None,
         &mut n.charger,
     );
@@ -243,7 +245,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[1],
         "set.n.headphones",
         Some((Icon::Headphones, Color::hex(0x0A84FF))),
-        t!("Auriculares", "Headphones", "Tai nghe"),
+        t!("Headphones", "Tai nghe"),
         None,
         &mut n.headphones,
     );
@@ -266,7 +268,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[0],
         "set.h.volume",
         Some((Icon::Volume, Color::hex(0xFF375F))),
-        t!("Volumen", "Volume", "Âm lượng"),
+        t!("Volume", "Âm lượng"),
         None,
         &mut h.volume,
     );
@@ -276,7 +278,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[1],
         "set.h.brightness",
         Some((Icon::Sun, Color::hex(0xFF9F0A))),
-        t!("Brillo", "Brightness", "Độ sáng"),
+        t!("Brightness", "Độ sáng"),
         None,
         &mut h.brightness,
     );
@@ -286,7 +288,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[2],
         "set.h.caps",
         Some((Icon::CapsLock, Color::hex(0x8E8E93))),
-        t!("Bloq Mayús", "Caps Lock", "Caps Lock"),
+        t!("Caps Lock", "Caps Lock"),
         None,
         &mut h.caps_lock,
     );
@@ -296,7 +298,7 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         rows[3],
         "set.h.language",
         Some((Icon::Keyboard, Color::hex(0x8E8E93))),
-        t!("Idioma del teclado", "Keyboard language", "Ngôn ngữ bàn phím"),
+        t!("Keyboard language", "Ngôn ngữ bàn phím"),
         None,
         &mut h.language,
     );
@@ -304,7 +306,6 @@ pub(super) fn notices(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setting
         ui,
         ctl,
         t!(
-            "Con Bloq Mayús e Idioma del teclado apagados, NotchNeik deja de mirar el teclado.",
             "With Caps Lock and Keyboard language off, NotchNeik stops watching the keyboard.",
             "Khi tắt cả Caps Lock và Ngôn ngữ bàn phím, NotchNeik sẽ ngừng theo dõi bàn phím."
         ),
@@ -320,9 +321,8 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         rows[0],
         "set.mascot",
         None,
-        t!("Mascota", "Mascot", "Linh vật"),
+        t!("Mascot", "Linh vật"),
         Some(t!(
-            "Sale en el notch cuando no usa el PC",
             "Appears on the notch when you're away from the PC",
             "Xuất hiện trên notch khi bạn tạm rời máy tính"
         )),
@@ -338,9 +338,8 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         rows[1],
         "set.mascot.always",
         None,
-        t!("Mostrar siempre la mascota", "Always show mascot", "Luôn hiển thị linh vật"),
+        t!("Always show mascot", "Luôn hiển thị linh vật"),
         Some(t!(
-            "Reemplaza el notch cerrado; duerme tras 3 min sin actividad",
             "Replaces the closed notch; sleeps after 3 min idle",
             "Hiển thị thay cho notch mặc định; chỉ ngủ khi không hoạt động quá 3 phút"
         )),
@@ -349,15 +348,7 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
     if !prev_always && s.mascot_always {
         s.mascot = true;
     }
-    let slot = row(
-        ui,
-        rows[2],
-        None,
-        t!("Sale tras", "Appears after", "Xuất hiện sau"),
-        None,
-        SEGMENTED_W,
-        ctl.c(),
-    );
+    let slot = row(ui, rows[2], None, t!("Appears after", "Xuất hiện sau"), None, SEGMENTED_W, ctl.c());
     let at = MASCOT_AFTER_OPTIONS.iter().position(|v| *v == s.mascot_after_s).unwrap_or(2);
     if let Some(i) = segmented(
         ui,
@@ -365,16 +356,16 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         wid("set.mascot.after"),
         slot,
         &[
-            t!("30 s", "30 s", "30 giây"),
-            t!("1 min", "1 min", "1 phút"),
-            t!("1,5 min", "1.5 min", "1,5 phút"),
-            t!("3 min", "3 min", "3 phút"),
+            t!("30 s", "30 giây"),
+            t!("1 min", "1 phút"),
+            t!("1.5 min", "1,5 phút"),
+            t!("3 min", "3 phút"),
         ],
         at,
     ) {
         s.mascot_after_s = MASCOT_AFTER_OPTIONS[i];
     }
-    p.header(ui, ctl, t!("Elige tu mascota", "Choose your mascot", "Chọn linh vật"));
+    p.header(ui, ctl, t!("Choose your mascot", "Chọn linh vật"));
     let area = p.free_card(ui, ctl, 98.0);
     let c = ctl.c();
     let kinds = notchneik_core::mascot::MascotKind::ALL;
@@ -427,7 +418,6 @@ pub(super) fn mascot(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings
         ui,
         ctl,
         t!(
-            "No sale con música sonando, en pantalla completa ni en minimalista.",
             "It doesn't appear while music is playing, in full screen or in minimal mode.",
             "Không xuất hiện khi đang phát nhạc, ở chế độ toàn màn hình hoặc tối giản."
         ),

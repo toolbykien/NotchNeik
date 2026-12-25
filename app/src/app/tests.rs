@@ -1,4 +1,4 @@
-//! Unit tests for `App` orchestration helpers.
+//! Kiểm thử đơn vị cho các hàm điều phối của `App`.
 
 use super::*;
 

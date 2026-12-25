@@ -847,7 +847,7 @@ impl EditorState {
         }
     }
 
-    // -- Hit testing ------------------------------------------------------
+    // -- Kiểm tra va chạm (hit testing) ------------------------------------
 
     /// Kiểm tra annotation có chứa điểm ảnh `(ix, iy)` không (sai số `tol` px ảnh).
     fn annotation_hit(ann: &Annotation, ix: f32, iy: f32, tol: f32) -> bool {
@@ -1484,17 +1484,17 @@ mod tests {
 
     #[test]
     fn image_viewport_rect_contain_and_roundtrip() {
-        // Single screen same aspect.
+        // Một màn hình cùng tỷ lệ khung hình.
         assert_eq!(image_viewport_rect(1920.0, 1080.0, 1920.0, 1080.0), (0.0, 0.0, 1920.0, 1080.0));
-        // HiDPI same aspect.
+        // HiDPI cùng tỷ lệ khung hình.
         assert_eq!(image_viewport_rect(1920.0, 1080.0, 3840.0, 2160.0), (0.0, 0.0, 1920.0, 1080.0));
-        // Multi-monitor wide image into single-screen viewport: letterbox.
+        // Ảnh rộng đa màn hình trong khung một màn hình: chèn dải đen (letterbox).
         let (ox, oy, rw, rh) = image_viewport_rect(1920.0, 1080.0, 3840.0, 1080.0);
         assert_eq!(rw, 1920.0);
         assert_eq!(rh, 540.0);
         assert_eq!(ox, 0.0);
         assert_eq!(oy, 270.0);
-        // Roundtrip log<->img within 1e-3.
+        // Chuyển đổi khứ hồi log<->img với sai số trong 1e-3.
         let st = EditorState::new(3840.0, 1080.0);
         for (x, y) in [(0.0f32, 0.0f32), (123.4, 567.8), (3840.0, 1080.0), (1920.0, 540.0)] {
             let (lx, ly) = st.img_to_log(x, y, 1920.0, 1080.0);
@@ -1502,13 +1502,13 @@ mod tests {
             assert!((bx - x).abs() < 1e-3, "roundtrip x {x} -> {bx}");
             assert!((by - y).abs() < 1e-3, "roundtrip y {y} -> {by}");
         }
-        // Free functions agree with method.
+        // Các hàm rời cho cùng kết quả với phương thức.
         assert_eq!(st.image_rect(1920.0, 1080.0), (0.0, 270.0, 1920.0, 540.0));
         let (lx, ly) = img_to_log(3840.0, 1080.0, 1920.0, 1080.0, 3840.0, 1080.0);
         let (ix, iy) = log_to_img(lx, ly, 1920.0, 1080.0, 3840.0, 1080.0);
         assert!((ix - 3840.0).abs() < 1e-3);
         assert!((iy - 1080.0).abs() < 1e-3);
-        // Degenerate image size fills viewport.
+        // Kích thước ảnh suy biến sẽ lấp đầy khung nhìn.
         assert_eq!(image_viewport_rect(800.0, 600.0, 0.0, 0.0), (0.0, 0.0, 800.0, 600.0));
     }
 
@@ -1606,21 +1606,21 @@ mod tests {
         let bar_w = 580.0;
         let bar_h = 92.0;
         let cases = [
-            // Near right edge -> should move left of selection
+            // Gần mép phải -> nên chuyển sang bên trái vùng chọn
             CropRect {
                 x: 1500.0,
                 y: 200.0,
                 w: 380.0,
                 h: 320.0,
             },
-            // Near left edge -> should move right of selection
+            // Gần mép trái -> nên chuyển sang bên phải vùng chọn
             CropRect {
                 x: 20.0,
                 y: 200.0,
                 w: 380.0,
                 h: 320.0,
             },
-            // Wide selection spanning middle -> should move below or above selection
+            // Vùng chọn rộng ngang giữa -> nên chuyển xuống dưới hoặc lên trên
             CropRect {
                 x: 120.0,
                 y: 350.0,
@@ -1687,7 +1687,7 @@ mod tests {
             y2: 50.0,
         });
         assert_eq!(st.annotations.len(), 3);
-        // Simulate empty text creation canceled immediately.
+        // Mô phỏng việc hủy ngay khi vừa tạo chữ rỗng.
         let t = st.add_kind(AnnotationKind::Text {
             x: 30.0,
             y: 30.0,

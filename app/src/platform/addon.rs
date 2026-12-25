@@ -227,6 +227,7 @@ pub fn uninstall() -> i32 {
     if crate::autostart::forget_inside(&root) {
         crate::pinfo!("uninstall: autostart value removed");
     }
+    crate::services::capture_helper::cleanup_on_uninstall();
     if signal_running(Remote::Uninstall).is_some() {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
         // SAFETY: chỉ tìm cửa sổ theo tên lớp.

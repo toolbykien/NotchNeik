@@ -1,4 +1,4 @@
-//! Unit tests for the graphics subsystem.
+//! Kiểm thử đơn vị cho hệ thống đồ họa.
 
 use super::*;
 
@@ -92,7 +92,7 @@ fn notch_contains_body_and_shoulders() {
     assert!(!m.contains(pt(91.5, 0.2)), "and out along the edge");
     assert!(!m.contains(pt(90.0, 0.0)) && !m.contains(pt(194.5, 0.0)), "past the shoulders");
     assert!(!m.contains(pt(142.0, 30.0)), "below");
-    // A body shorter than the shoulder (the minimal strip): the shoulders shrink with it.
+    // Phần thân thấp hơn vai (dải tối giản): hai vai thu nhỏ theo chiều cao.
     let strip = Rect::new(100.0, 0.0, 150.0, 5.0);
     let h = HitMask {
         rect: None,

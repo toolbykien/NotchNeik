@@ -14,10 +14,10 @@ use notchneik_core::i18n::Text;
 use notchneik_core::todo::{fmt_time, Task};
 use notchneik_core::water::{fmt_liters, today_ml};
 
-// Các chuỗi của thông báo "Es la hora" (bằng tiếng Tây Ban Nha, D111).
-const TIMES_UP: Text = Text::new("Es la hora", "It's time", "Đến giờ");
-const SNOOZE: Text = Text::new("Posponer", "Snooze", "Báo lại");
-const DONE: Text = Text::new("Hecho", "Done", "Xong");
+// Các chuỗi của thông báo đến giờ.
+const TIMES_UP: Text = Text::new("It's time", "Đến giờ");
+const SNOOZE: Text = Text::new("Snooze", "Báo lại");
+const DONE: Text = Text::new("Done", "Xong");
 
 /// Nội dung mà mỗi chế độ hiển thị: hai chế độ có cùng khóa sẽ dùng chung
 /// nội dung (không có hiệu ứng chuyển mờ chéo giữa chúng).
@@ -77,11 +77,11 @@ pub fn draw_equalizer(ui: &mut Ui, c: Point, playing: bool, now: f64) {
     }
 }
 
-// Các chuỗi của lời nhắc uống nước (bằng tiếng Tây Ban Nha, D111).
-const WATER_TITLE: Text = Text::new("Hora de beber agua", "Time to drink some water", "Đến giờ uống nước");
-const DRINK: Text = Text::new("Beber", "Drink", "Uống");
-const OF: Text = Text::new("de", "of", "/");
-const TODAY: Text = Text::new("hoy", "today", "hôm nay");
+// Các chuỗi của lời nhắc uống nước.
+const WATER_TITLE: Text = Text::new("Time to drink some water", "Đến giờ uống nước");
+const DRINK: Text = Text::new("Drink", "Uống");
+const OF: Text = Text::new("of", "/");
+const TODAY: Text = Text::new("today", "hôm nay");
 
 /// Lời nhắc uống nước (D52) trên phần thân 310×60 dp: giọt nước,
 /// "Time to drink some water", lượng đã uống hôm nay so với mục tiêu và nút Drink.
@@ -117,14 +117,14 @@ pub fn draw_water_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
 }
 
 // Các chuỗi của thông báo hệ thống (bằng tiếng Tây Ban Nha, D111).
-const CHARGING: Text = Text::new("Cargando", "Charging", "Đang sạc");
-const ON_BATTERY: Text = Text::new("Con batería", "On battery", "Dùng pin");
-const CONNECTED: Text = Text::new("Conectado", "Connected", "Đã kết nối");
-const NO_INTERNET: Text = Text::new("Sin Internet", "No internet", "Mất kết nối mạng");
-const CONNECTION_LOST: Text = Text::new("Conexión perdida", "Connection lost", "Đã ngắt kết nối");
-const BACK_ONLINE: Text = Text::new("Conectado de nuevo", "Back online", "Đã có mạng trở lại");
-const ETHERNET: Text = Text::new("Ethernet", "Ethernet", "Ethernet");
-const LOW_BATTERY_TEXT: Text = Text::new("Batería baja", "Low battery", "Pin yếu");
+const CHARGING: Text = Text::new("Charging", "Đang sạc");
+const ON_BATTERY: Text = Text::new("On battery", "Dùng pin");
+const CONNECTED: Text = Text::new("Connected", "Đã kết nối");
+const NO_INTERNET: Text = Text::new("No internet", "Mất kết nối mạng");
+const CONNECTION_LOST: Text = Text::new("Connection lost", "Đã ngắt kết nối");
+const BACK_ONLINE: Text = Text::new("Back online", "Đã có mạng trở lại");
+const ETHERNET: Text = Text::new("Ethernet", "Ethernet");
+const LOW_BATTERY_TEXT: Text = Text::new("Low battery", "Pin yếu");
 
 /// Biểu tượng của một loại thiết bị.
 pub fn device_icon(kind: notchneik_core::devices::DeviceKind) -> Icon {
@@ -223,10 +223,10 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
     ui.c.text(&sub, at(56.0, 32.0, title_w, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
 }
 
-// Các chuỗi của HUD (bằng tiếng Tây Ban Nha, D111).
-const MUTE: Text = Text::new("Silencio", "Mute", "Tắt tiếng");
-const CAPS_ON: Text = Text::new("Bloq Mayús activado", "Caps Lock on", "Đã bật Caps Lock");
-const CAPS_OFF: Text = Text::new("Bloq Mayús desactivado", "Caps Lock off", "Đã tắt Caps Lock");
+// Các chuỗi của HUD.
+const MUTE: Text = Text::new("Mute", "Tắt tiếng");
+const CAPS_ON: Text = Text::new("Caps Lock on", "Đã bật Caps Lock");
+const CAPS_OFF: Text = Text::new("Caps Lock off", "Đã tắt Caps Lock");
 
 /// Chuỗi chính của một HUD: mức độ, "Mute", Caps Lock hoặc tên viết tắt
 /// của ngôn ngữ.
@@ -344,10 +344,10 @@ pub fn draw_task_peek(ui: &mut Ui, st: &mut AppState, body: Rect, id: u64) {
     }
 }
 
-const ASK_TITLE: Text = Text::new("¿Iniciar con Windows?", "Start with Windows?", "Khởi động cùng Windows?");
-const ASK_SUB: Text = Text::new("Se cambia en Configuración", "Change it in Settings", "Đổi trong Cài đặt");
-const ASK_NO: Text = Text::new("No", "No", "Không");
-const ASK_YES: Text = Text::new("Sí", "Yes", "Có");
+const ASK_TITLE: Text = Text::new("Start with Windows?", "Khởi động cùng Windows?");
+const ASK_SUB: Text = Text::new("Change it in Settings", "Đổi trong Cài đặt");
+const ASK_NO: Text = Text::new("No", "Không");
+const ASK_YES: Text = Text::new("Yes", "Có");
 
 /// Câu hỏi khởi động cùng Windows (D148), 310×60 như các thông báo khác:
 /// tia sét, câu hỏi và nút No / Yes. Không có gì được ghi vào khóa Run cho đến
@@ -871,24 +871,24 @@ mod tests {
             alerted: Some(snoozed),
             ..Default::default()
         };
-        assert_eq!(times_up_label(&task), "Es la hora · 09:30");
+        assert_eq!(times_up_label(&task), "It's time · 09:30");
         task.time = None;
-        assert_eq!(times_up_label(&task), "Es la hora");
+        assert_eq!(times_up_label(&task), "It's time");
     }
 
     #[test]
     fn volume_text() {
         use crate::state::HudKind;
         assert_eq!(hud_value(&HudKind::Volume { level: 45, muted: false }), "45");
-        assert_eq!(hud_value(&HudKind::Volume { level: 45, muted: true }), "Silencio");
+        assert_eq!(hud_value(&HudKind::Volume { level: 45, muted: true }), "Mute");
         assert_eq!(hud_value(&HudKind::Brightness(70)), "70");
-        assert_eq!(hud_value(&HudKind::CapsLock(true)), "Bloq Mayús activado");
-        assert_eq!(hud_value(&HudKind::CapsLock(false)), "Bloq Mayús desactivado");
+        assert_eq!(hud_value(&HudKind::CapsLock(true)), "Caps Lock on");
+        assert_eq!(hud_value(&HudKind::CapsLock(false)), "Caps Lock off");
         let lang = HudKind::Language {
-            short: "SPA".into(),
-            layout: "Spanish".into(),
+            short: "ENG".into(),
+            layout: "English".into(),
         };
-        assert_eq!(hud_value(&lang), "SPA");
+        assert_eq!(hud_value(&lang), "ENG");
     }
 
     #[test]
@@ -900,46 +900,43 @@ mod tests {
                 charging: true,
                 percent: Some(64)
             }),
-            pair("Cargando", "64 %")
+            pair("Charging", "64%")
         );
         assert_eq!(
             t(PeekKind::Charger {
                 charging: false,
                 percent: Some(64)
             }),
-            pair("Con batería", "64 %")
+            pair("On battery", "64%")
         );
         assert_eq!(
             t(PeekKind::Charger {
                 charging: true,
                 percent: None
             }),
-            pair("Cargando", "")
+            pair("Charging", "")
         );
         let buds = PeekKind::Headphones {
             name: "Test Buds".into(),
             battery: Some(80),
         };
-        assert_eq!(t(buds), pair("Test Buds", "Conectado"));
+        assert_eq!(t(buds), pair("Test Buds", "Connected"));
         let low = PeekKind::LowBattery {
-            name: "Ratón".into(),
+            name: "Mouse".into(),
             kind: notchneik_core::devices::DeviceKind::Mouse,
             percent: 12,
         };
-        assert_eq!(t(low), pair("Ratón", "Batería baja · 12 %"));
+        assert_eq!(t(low), pair("Mouse", "Low battery · 12%"));
         assert_eq!(
             t(PeekKind::Network { online: false, name: None }),
-            pair("Sin Internet", "Conexión perdida")
+            pair("No internet", "Connection lost")
         );
         let wifi = PeekKind::Network {
             online: true,
             name: Some("TestNet".into()),
         };
-        assert_eq!(t(wifi), pair("Conectado de nuevo", "TestNet"));
-        assert_eq!(
-            t(PeekKind::Network { online: true, name: None }),
-            pair("Conectado de nuevo", "Ethernet")
-        );
+        assert_eq!(t(wifi), pair("Back online", "TestNet"));
+        assert_eq!(t(PeekKind::Network { online: true, name: None }), pair("Back online", "Ethernet"));
     }
 
     #[test]
@@ -1003,12 +1000,12 @@ mod tests {
             source: "LRCLIB".into(),
         };
 
-        st.now = 1.0; // pos 11.0 - lag 0.65 = 10.35 -> First line
+        st.now = 1.0; // pos 11.0 - lag 0.0 = 11.0 -> First line
         update_closed_title(&mut st);
         assert_eq!(st.closed_title.shown, "First line");
         assert!(st.closed_title.showing_lyric);
 
-        st.now = 3.5; // pos 13.5 - lag 0.65 = 12.85 -> Second line
+        st.now = 3.5; // pos 13.5 - lag 0.0 = 13.5 -> Second line
         update_closed_title(&mut st);
         assert_eq!(st.closed_title.shown, "Second line");
         assert_eq!(st.closed_title.prev.as_deref(), Some("First line"));

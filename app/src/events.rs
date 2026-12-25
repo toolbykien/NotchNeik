@@ -98,6 +98,13 @@ pub enum AppEvent {
         request_id: u64,
         result: Result<crate::services::ocr::OcrResult, String>,
     },
+    /// Trạng thái kết nối của tiến trình phụ chụp màn hình quyền Admin.
+    CaptureHelperState(crate::services::capture_helper::CaptureHelperState),
+    /// Hoàn tất cài đặt / gỡ bỏ tác vụ Task Scheduler cho tiến trình phụ chụp màn hình.
+    CaptureHelperSetupDone {
+        enabled: bool,
+        ok: bool,
+    },
     /// Tiến trình tải gói mô hình OCR.
     OcrDownload(crate::services::ocr::OcrDownloadProgress),
     /// Âm lượng chính (0..=1) và trạng thái tắt tiếng. `user` là false ở báo cáo

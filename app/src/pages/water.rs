@@ -13,10 +13,10 @@ use notchneik_core::i18n::Text;
 use notchneik_core::water::{by_hour, fmt_liters, percent, today_ml};
 
 // Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111).
-const DRINK: Text = Text::new("Beber", "Drink", "Uống");
+const DRINK: Text = Text::new("Drink", "Uống");
 // Dùng "Avisos" chứ không dùng "Recordatorios" vì không vừa 56 dp của nhãn; trong
 // cửa sổ cài đặt có đủ chỗ thì vẫn gọi đầy đủ như vậy (D111).
-const REMINDERS: Text = Text::new("Avisos", "Reminders", "Nhắc nhở");
+const REMINDERS: Text = Text::new("Reminders", "Nhắc nhở");
 
 /// Số lít hôm nay, mục tiêu và phần trăm, thanh tiến trình.
 const AMOUNT: (f32, f32, f32, f32) = (48.0, 44.0, 150.0, 26.0);
@@ -48,7 +48,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     ui.c.text(&fmt_liters(ml), at(AMOUNT), &TextStyle::new(AMOUNT_SIZE).weight(Weight::Bold));
     let liters = fmt_liters(cfg.goal_ml);
-    let goal = notchneik_core::tf!("de {liters} · {pct} %", "of {liters} · {pct}%", "/ {liters} · {pct}%");
+    let goal = notchneik_core::tf!("of {liters} · {pct}%", "/ {liters} · {pct}%");
     ui.c.text(&goal, at(GOAL), &TextStyle::new(GOAL_SIZE).color(palette::TEXT_DIM));
     let bar = at(BAR);
     ui.c.fill_rrect(bar, bar.h / 2.0, palette::TRACK);

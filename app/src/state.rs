@@ -335,6 +335,8 @@ pub struct AppState {
     pub closed_title: ClosedTitleState,
     /// Tiến trình tải gói mô hình OCR đang chạy (dùng chung cho Cài đặt và CaptureWindow).
     pub ocr_download: Option<crate::services::ocr::OcrDownloadProgress>,
+    /// Trạng thái tiến trình phụ chụp màn hình quyền Admin.
+    pub capture_helper_state: crate::services::capture_helper::CaptureHelperState,
 }
 
 impl AppState {
@@ -347,7 +349,9 @@ impl AppState {
     }
 
     pub fn new(settings: Settings, store: Store) -> Self {
-        let page = PageKind::from_key(&store.last_page).unwrap_or(PageKind::Music);
+        let page = crate::pages::default_open_page(&settings)
+            .or_else(|| PageKind::from_key(&store.last_page))
+            .unwrap_or(PageKind::Music);
         // Trang đã lưu có thể đã bị tắt (D104).
         let page = crate::pages::next_enabled_page(page, &settings.pages);
         let pomodoro = Pomodoro::new(settings.pomodoro.clone());
@@ -384,6 +388,7 @@ impl AppState {
             landrop: None,
             closed_title: ClosedTitleState::default(),
             ocr_download: None,
+            capture_helper_state: crate::services::capture_helper::CaptureHelperState::Off,
         }
     }
 
@@ -414,6 +419,17 @@ mod tests {
             ..Store::default()
         };
         assert_eq!(AppState::new(settings, store).page, PageKind::Shelf);
+    }
+
+    #[test]
+    fn startup_page_prefers_default_page_when_configured() {
+        let mut settings = Settings::default();
+        settings.default_page = notchneik_core::settings::DefaultPage::Todo;
+        let store = Store {
+            last_page: "water".into(),
+            ..Store::default()
+        };
+        assert_eq!(AppState::new(settings, store).page, PageKind::Todo);
     }
 
     fn session(title: &str, artist: &str) -> MediaSession {

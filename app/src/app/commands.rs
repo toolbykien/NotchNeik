@@ -1,4 +1,4 @@
-//! Settings application and page command execution.
+//! Áp dụng cài đặt và thực thi các lệnh trang.
 
 use super::*;
 
@@ -24,9 +24,9 @@ impl App {
         }
         if (old.capture.hotkey_capture != new.capture.hotkey_capture) || (old.capture.hotkey_with_notch != new.capture.hotkey_with_notch) {
             services::hotkey::reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
-        }
-        if (old.capture.hotkey_capture != new.capture.hotkey_capture) || (old.capture.hotkey_with_notch != new.capture.hotkey_with_notch) {
-            services::hotkey::reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
+            if let Some(h) = &self.capture_helper {
+                h.reload(new.capture.hotkey_capture.clone(), new.capture.hotkey_with_notch.clone());
+            }
         }
         let e = settings_effects(&old, &new, self.st.page);
         if old.devices.enabled && !new.devices.enabled {

@@ -81,11 +81,11 @@ impl OcrLangPack {
 
     pub fn label(self) -> &'static str {
         match self {
-            OcrLangPack::ViLatin => notchneik_core::t!("Vietnamita / Inglés / Latín", "Vietnamese / English / Latin", "Việt / Anh / Latin"),
-            OcrLangPack::CjkJa => notchneik_core::t!("Chino / Japonés", "Chinese / Japanese", "Trung / Nhật"),
-            OcrLangPack::Korean => notchneik_core::t!("Coreano", "Korean", "Tiếng Hàn"),
-            OcrLangPack::Cyrillic => notchneik_core::t!("Ruso / Cirílico", "Russian / Cyrillic", "Nga / Cyrillic"),
-            OcrLangPack::Thai => notchneik_core::t!("Tailandés", "Thai", "Tiếng Thái"),
+            OcrLangPack::ViLatin => notchneik_core::t!("Vietnamese / English / Latin", "Việt / Anh / Latin"),
+            OcrLangPack::CjkJa => notchneik_core::t!("Chinese / Japanese", "Trung / Nhật"),
+            OcrLangPack::Korean => notchneik_core::t!("Korean", "Tiếng Hàn"),
+            OcrLangPack::Cyrillic => notchneik_core::t!("Russian / Cyrillic", "Nga / Cyrillic"),
+            OcrLangPack::Thai => notchneik_core::t!("Thai", "Tiếng Thái"),
         }
     }
 
@@ -525,7 +525,7 @@ pub fn prewarm_async(setting_lang: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// ONNX Runtime Cache & Inference
+// Bộ nhớ đệm và suy luận ONNX Runtime
 // ---------------------------------------------------------------------------
 
 type RunnableModel = Arc<tract_onnx::prelude::TypedRunnableModel>;
@@ -798,7 +798,7 @@ fn recognize_boxes_with_pack(rgba: &image::RgbaImage, boxes: &[(f32, f32, f32, f
     let chars = ocr_chars(pack)?;
     let (img_w, img_h) = (rgba.width().max(1) as f32, rgba.height().max(1) as f32);
 
-    // Pre-load distinct width-bucket models once before parallel inference.
+    // Tải trước các mô hình theo từng nhóm chiều rộng trước khi suy luận song song.
     let mut models: HashMap<usize, RunnableModel> = HashMap::new();
     for &bbox in boxes {
         if let Some(bucket_w) = bucket_for_box(rgba, bbox) {
@@ -1180,7 +1180,7 @@ mod tests {
     #[test]
     fn ctc_decode_collapses_repeats_and_blanks() {
         let chars: Vec<String> = ["<blank>", "a", "b", " "].iter().map(|s| s.to_string()).collect();
-        // steps: blank, a, a, blank, b, b
+        // Các bước: trống, a, a, trống, b, b
         let probs = [
             0.9, 0.05, 0.05, 0.0, // blank
             0.05, 0.9, 0.05, 0.0, // a

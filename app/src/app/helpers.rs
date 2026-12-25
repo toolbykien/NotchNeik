@@ -1,4 +1,4 @@
-//! Pure helper functions and decision enums for `App`.
+//! Các hàm hỗ trợ thuần túy và enum quyết định cho `App`.
 
 use super::*;
 

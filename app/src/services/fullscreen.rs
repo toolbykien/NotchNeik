@@ -2,11 +2,11 @@
 //! che phủ màn hình của nó (D93), và nổi lên trên trở lại khi
 //! cửa sổ khác lên tiền cảnh (D94).
 //!
-//! Everything is event-driven (nothing polls):
-//! * the shell's `ABN_FULLSCREENAPP` notification, delivered to the helper
-//!   window registered as an AppBar. It never calls `ABM_SETPOS`, so it
-//!   reserves no screen space;
-//! * a global out-of-context `EVENT_SYSTEM_FOREGROUND` WinEvent hook;
+//! Mọi thứ đều dựa trên sự kiện (không có polling):
+//! * thông báo `ABN_FULLSCREENAPP` của shell, gửi tới cửa sổ phụ được đăng ký
+//!   như một AppBar. Cửa sổ này không bao giờ gọi `ABM_SETPOS` nên không chiếm
+//!   chỗ trên màn hình;
+//! * một WinEvent hook `EVENT_SYSTEM_FOREGROUND` toàn cục out-of-context;
 //! * NotchNeik (O1): chỉ khi không đăng ký được AppBar thì mới gắn các hook
 //!   `EVENT_OBJECT_LOCATIONCHANGE` giới hạn theo thread của cửa sổ tiền cảnh
 //!   (và của cửa sổ toàn màn hình được giữ lại khi tiêu điểm ở màn hình khác),
@@ -18,9 +18,9 @@
 //!   đánh giá lại toàn bộ khi nó làm thay đổi quan hệ giữa cửa sổ với màn hình
 //!   của island (bao phủ, che kín, nằm trên đó).
 //!
-//! Every signal runs the same rule ([`evaluate`]) and only changes are
-//! reported. WinEvent callbacks are free functions running on the thread that
-//! installed them (the UI thread), so the shared state lives in a thread-local.
+//! Mọi tín hiệu đều chạy cùng một quy tắc ([`evaluate`]) và chỉ các thay đổi
+//! mới được báo. Các callback WinEvent là hàm tự do chạy trên thread đã gắn
+//! chúng (UI thread), nên trạng thái dùng chung nằm trong một thread-local.
 //!
 use crate::events::{AppEvent, EventSink, WM_APP_APPBAR};
 use std::cell::{Cell, RefCell};
@@ -45,11 +45,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_THICKFRAME,
 };
 
-/// Desktop and shell surfaces that cover a whole monitor without being a
-/// full-screen app: the desktop, taskbars, and the Alt+Tab / Task View hosts.
+/// Các bề mặt desktop và shell phủ cả màn hình mà không phải ứng dụng toàn
+/// màn hình: desktop, taskbar, và các host của Alt+Tab / Task View.
 const SHELL_CLASSES: [&str; 8] = [
-    // The desktop window itself (GetDesktopWindow); it can be "foreground"
-    // when nothing else is, e.g. right after the last window closes.
+    // Chính cửa sổ desktop (GetDesktopWindow); có thể là "tiền cảnh" khi không
+    // có cửa sổ nào khác, ví dụ ngay sau khi đóng cửa sổ cuối cùng.
     "#32769",
     "Progman",
     "WorkerW",
@@ -60,8 +60,8 @@ const SHELL_CLASSES: [&str; 8] = [
     "XamlExplorerHostIslandWindow",
 ];
 
-/// Pop-ups that may sit above the island: menus, tooltips and the shell's
-/// flyouts (Start and Search, the tray overflow, taskbar thumbnails).
+/// Các pop-up có thể nằm trên island: menu, tooltip và các flyout của shell
+/// (Start và Search, khay hệ thống tràn, thumbnail trên taskbar).
 const POPUP_CLASSES: [&str; 7] = [
     "#32768",
     "tooltips_class32",
@@ -72,7 +72,7 @@ const POPUP_CLASSES: [&str; 7] = [
     "TopLevelWindowForOverflowXamlIsland",
 ];
 
-/// Re-runs of [`evaluate`] when signals arrive while it is running.
+/// Số lần chạy lại [`evaluate`] khi có tín hiệu đến trong lúc đang chạy.
 const MAX_PASSES: usize = 3;
 
 thread_local! {
@@ -81,19 +81,19 @@ thread_local! {
 
 static WARNED_THREAD_HOOK: AtomicBool = AtomicBool::new(false);
 
-/// Shared by the AppBar path and the WinEvent callbacks (UI thread only).
+/// Dùng chung cho nhánh AppBar và các callback WinEvent (chỉ trên UI thread).
 struct Watch {
     sink: EventSink,
     pid: u32,
-    /// The state last reported to the app.
+    /// Trạng thái báo lần cuối lên app.
     fullscreen: Cell<bool>,
-    /// Cached island window (looked up by class, our process only).
+    /// Cửa sổ island đã cache (tìm theo class, chỉ trong tiến trình này).
     island: Cell<HWND>,
-    /// Foreground window at the last evaluation.
+    /// Cửa sổ tiền cảnh ở lần đánh giá cuối.
     fg: Cell<Tracked>,
-    /// The window that made the island's monitor full-screen. Kept while the
-    /// focus is on another monitor (watching a video on one screen while
-    /// working on the other); null otherwise.
+    /// Cửa sổ đã làm màn hình của island thành toàn màn hình. Giữ lại khi tiêu
+    /// điểm chuyển sang màn hình khác (xem video một màn hình trong khi làm việc
+    /// trên màn hình kia); ngược lại là null.
     culprit: Cell<Tracked>,
     thread_hooks: RefCell<Vec<ThreadHooks>>,
     /// Theo dõi di chuyển của cửa sổ tiền cảnh: chỉ bật khi không có
@@ -103,14 +103,14 @@ struct Watch {
     dirty: Cell<bool>,
 }
 
-/// A window and its geometry at the last evaluation, so that the per-move
-/// location events can cheaply tell whether anything relevant changed.
+/// Một cửa sổ và hình học của nó ở lần đánh giá cuối, giúp các sự kiện
+/// vị trí theo từng bước di chuyển nhanh chóng biết có gì quan trọng thay đổi không.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Tracked {
     hwnd: HWND,
-    /// A visible foreign app window whose rect contains the island's monitor.
+    /// Cửa sổ ứng dụng ngoài đang hiển thị và hình chữ nhật bao trọn màn hình của island.
     spans: bool,
-    /// `spans`, and frameless and not maximized: full screen on its own.
+    /// `spans`, đồng thời không viền và không phóng to: tự bản thân nó là toàn màn hình.
     covers: bool,
     on_island_monitor: bool,
 }
@@ -131,8 +131,8 @@ pub struct FullscreenWatcher {
 }
 
 impl FullscreenWatcher {
-    /// Must be called on the UI thread (it owns the message loop that
-    /// delivers the WinEvent callbacks and the AppBar messages).
+    /// Phải gọi trên UI thread (thread sở hữu vòng lặp thông điệp phân phối
+    /// các callback WinEvent và thông điệp AppBar).
     pub fn start(helper: HWND, sink: EventSink) -> windows::core::Result<Self> {
         if current().is_some() {
             return Err(windows::core::Error::new(E_UNEXPECTED, "full-screen watcher already running"));
@@ -180,7 +180,7 @@ impl FullscreenWatcher {
             Err(_) => false,
         });
         if !matches!(stored, Ok(true)) {
-            // `me` is dropped here, which removes the AppBar and the hook.
+            // `me` bị drop tại đây, sẽ gỡ bỏ AppBar và hook.
             return Err(windows::core::Error::new(E_UNEXPECTED, "full-screen watcher state unavailable"));
         }
         // NotchNeik có thể khởi động khi đã có cửa sổ ở chế độ toàn màn hình.
@@ -190,25 +190,25 @@ impl FullscreenWatcher {
         Ok(me)
     }
 
-    /// The helper window's `WM_APP_APPBAR` callback. Returns `Some(state)`
-    /// only when the full-screen state of the island's monitor changed.
+    /// Callback `WM_APP_APPBAR` của cửa sổ phụ. Chỉ trả về `Some(state)`
+    /// khi trạng thái toàn màn hình của màn hình island thay đổi.
     pub fn on_appbar_message(&self, wp: WPARAM, _lp: LPARAM, monitor: isize) -> Option<bool> {
         if wp.0 != ABN_FULLSCREENAPP as usize {
             return None;
         }
-        // lParam says "opening"/"closing" for *some* monitor; re-evaluate ours.
+        // lParam báo "mở"/"đóng" cho *một* màn hình nào đó; đánh giá lại màn hình của ta.
         let w = current()?;
         let hint = HMONITOR(monitor as *mut core::ffi::c_void);
         let on = reevaluate(&w, Some(hint))?;
-        // Also queue the new state behind any WinEvent report still waiting in
-        // the channel, so an older report cannot overwrite it. The app ignores
-        // the repeat (it only acts when the state differs).
+        // Xếp trạng thái mới vào hàng đợi sau mọi báo cáo WinEvent còn chờ
+        // trong channel, để báo cáo cũ hơn không thể ghi đè nó. App bỏ qua bản
+        // lặp lại (chỉ hành động khi trạng thái khác đi).
         w.sink.send(AppEvent::Fullscreen(on));
         Some(on)
     }
 
-    /// Re-register the AppBar after Explorer restarted (`TaskbarCreated`):
-    /// a new shell has no record of the old registration.
+    /// Đăng ký lại AppBar sau khi Explorer khởi động lại (`TaskbarCreated`):
+    /// shell mới không lưu bản đăng ký cũ.
     pub fn on_taskbar_created(&self) {
         if self.appbar.get() {
             unregister_appbar(self.helper);
@@ -246,7 +246,7 @@ impl Drop for FullscreenWatcher {
             .ok()
             .flatten();
         if let Some(w) = watch {
-            // Unhooks every per-thread hook.
+            // Gỡ mọi hook theo thread.
             drop(w.thread_hooks.take());
         }
         if !self.fg_hook.is_invalid() {
@@ -302,7 +302,7 @@ unsafe extern "system" fn on_win_event(
     _thread: u32,
     _time: u32,
 ) {
-    // Cheapest filter first: caret and cursor events end here.
+    // Bộ lọc rẻ nhất trước: sự kiện caret và con trỏ kết thúc ngay tại đây.
     if event != EVENT_SYSTEM_FOREGROUND && (idobject != OBJID_WINDOW.0 || idchild != CHILDID_SELF as i32) {
         return;
     }
@@ -317,33 +317,32 @@ unsafe extern "system" fn on_win_event(
         } else {
             return;
         };
-        // Window drags fire this once per mouse move: only a change in what
-        // the rule looks at is worth a full evaluation.
+        // Khi kéo cửa sổ sự kiện này bắn mỗi lần chuột nhúc nhích: chỉ thay đổi
+        // ảnh hưởng đến quy tắc kiểm tra mới đáng đánh giá lại toàn bộ.
         let mon = island_monitor(&w, None);
         if track(&w, hwnd, mon, monitor_rect(mon).as_ref()) == last {
             return;
         }
     } else if event != EVENT_SYSTEM_FOREGROUND {
-        // EVENT_OBJECT_DESTROY ..= EVENT_OBJECT_HIDE: only the kept window matters.
+        // EVENT_OBJECT_DESTROY ..= EVENT_OBJECT_HIDE: chỉ quan tâm cửa sổ đang giữ.
         if hwnd.is_invalid() || hwnd != w.culprit.get().hwnd {
             return;
         }
     }
     match reevaluate(&w, None) {
         Some(on) => w.sink.send(AppEvent::Fullscreen(on)),
-        // Still full-screen, but the new foreground window (a game often makes
-        // itself topmost) may now sit above the island: report it again so the
-        // app can raise the island.
+        // Vẫn toàn màn hình, nhưng cửa sổ tiền cảnh mới (game thường tự đặt
+        // topmost) có thể nằm trên island: báo lại để app nâng island lên.
         None if event == EVENT_SYSTEM_FOREGROUND && w.fullscreen.get() => w.sink.send(AppEvent::Fullscreen(true)),
-        // Any other new foreground window can do the same (a browser left
-        // topmost after F11, a tool's "always on top").
+        // Bất kỳ cửa sổ tiền cảnh mới nào cũng có thể làm vậy (trình duyệt còn
+        // topmost sau F11, công cụ "luôn ở trên cùng").
         None if event == EVENT_SYSTEM_FOREGROUND => w.sink.send(AppEvent::Foreground),
         None => {}
     }
 }
 
-/// Location hooks (and, for the kept full-screen window, destroy/hide hooks)
-/// on one foreign UI thread.
+/// Các hook vị trí (và hook hủy/ẩn cho cửa sổ toàn màn hình đang giữ)
+/// trên một UI thread của tiến trình ngoài.
 struct ThreadHooks {
     tid: u32,
     moves: bool,
@@ -369,7 +368,7 @@ impl ThreadHooks {
         } else {
             HWINEVENTHOOK::default()
         };
-        // DESTROY..=HIDE also spans SHOW; the callback filters by window.
+        // DESTROY..=HIDE bao gồm cả SHOW; callback sẽ lọc theo cửa sổ.
         let gone = if t.life {
             hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE)
         } else {
@@ -449,8 +448,8 @@ fn wanted_hooks(fg: Option<(u32, u32)>, culprit: Option<(u32, u32)>, fg_covers: 
     want
 }
 
-/// Keep hooks on the threads of the foreground window and the kept
-/// full-screen window (at most two threads), re-using hooks that still fit.
+/// Giữ các hook trên thread của cửa sổ tiền cảnh và cửa sổ toàn màn hình
+/// được giữ lại (tối đa hai thread), tái sử dụng hook còn phù hợp.
 fn update_thread_hooks(w: &Watch) {
     let fg = w.fg.get().hwnd;
     let culprit = w.culprit.get().hwnd;
@@ -464,11 +463,11 @@ fn update_thread_hooks(w: &Watch) {
             None => new.extend(ThreadHooks::install(t)),
         }
     }
-    drop(old); // unhooks threads no longer watched
+    drop(old); // gỡ hook các thread không còn theo dõi
     w.thread_hooks.replace(new);
 }
 
-/// (thread id, process id) of a window owned by another process.
+/// `(thread id, process id)` của cửa sổ thuộc tiến trình khác.
 fn foreign_thread(w: &Watch, hwnd: HWND) -> Option<(u32, u32)> {
     if hwnd.is_invalid() {
         return None;
@@ -478,11 +477,11 @@ fn foreign_thread(w: &Watch, hwnd: HWND) -> Option<(u32, u32)> {
     (tid != 0 && pid != w.pid).then_some((tid, pid))
 }
 
-// ------------------------------------------------------------------ the rule
+// ------------------------------------------------------------------ quy tắc
 
-/// Re-evaluate and remember the result; `Some(state)` only on a change.
-/// Signals that arrive while an evaluation runs (an OS call may dispatch
-/// sent messages and WinEvents) mark it dirty and are folded into a re-run.
+/// Đánh giá lại và lưu kết quả; chỉ trả về `Some(state)` khi có thay đổi.
+/// Các tín hiệu đến trong lúc đang đánh giá (một lệnh gọi OS có thể phân phối
+/// thông điệp đã gửi và WinEvent) sẽ đánh dấu bẩn và được gộp vào lần chạy lại.
 fn reevaluate(w: &Watch, hint: Option<HMONITOR>) -> Option<bool> {
     if w.busy.replace(true) {
         w.dirty.set(true);
@@ -519,7 +518,7 @@ fn reevaluate(w: &Watch, hint: Option<HMONITOR>) -> Option<bool> {
 struct Verdict {
     on: bool,
     why: &'static str,
-    /// The window that decided it (its class goes to the log).
+    /// Cửa sổ quyết định kết quả (class của nó sẽ được ghi vào log).
     hwnd: HWND,
 }
 
@@ -536,20 +535,20 @@ impl Verdict {
     }
 }
 
-/// The island's monitor counts as full-screen when:
-/// 1. the foreground window covers it on its own: it spans the monitor, is a
-///    foreign app window (not ours, not the desktop or shell) and is
-///    frameless and not maximized (see [`is_ordinary_window`]); or
-/// 2. the shell reports presentation mode; or
-/// 3. the shell reports a full-screen app (`QUNS_BUSY`) or Direct3D full
-///    screen, and the foreground window spans the island's monitor. Those
-///    states are system-wide, so they alone would also hide the island while
-///    a video plays full screen on *another* monitor; requiring the
-///    foreground window to span this one keeps the island where the user
-///    works, while still catching full-screen windows that keep a frame or a
-///    maximized state; or
-/// 4. focus is on another monitor and the window that last made this monitor
-///    full-screen still covers it.
+/// Màn hình của island được tính là toàn màn hình khi:
+/// 1. cửa sổ tiền cảnh tự che kín nó: bao trọn màn hình, là cửa sổ ứng dụng
+///    ngoài (không phải của ta, không phải desktop hay shell), không có viền và
+///    không ở trạng thái phóng to (xem [`is_ordinary_window`]); hoặc
+/// 2. shell báo chế độ thuyết trình; hoặc
+/// 3. shell báo ứng dụng toàn màn hình (`QUNS_BUSY`) hoặc Direct3D toàn màn
+///    hình, và cửa sổ tiền cảnh bao trọn màn hình của island. Các trạng thái đó
+///    mang tính toàn hệ thống nên nếu chỉ dựa vào chúng thì island cũng bị ẩn
+///    khi có video toàn màn hình trên màn hình *khác*; đòi hỏi cửa sổ tiền cảnh
+///    phải bao trọn màn hình này sẽ giữ island ở nơi người dùng làm việc, đồng
+///    thời vẫn bắt được các cửa sổ toàn màn hình còn giữ viền hoặc trạng thái
+///    phóng to; hoặc
+/// 4. tiêu điểm đang ở màn hình khác và cửa sổ làm màn hình này toàn màn hình
+///    lần trước vẫn còn che nó.
 fn evaluate(w: &Watch, hint: Option<HMONITOR>) -> Verdict {
     let mon = island_monitor(w, hint);
     let rect = monitor_rect(mon);
@@ -585,7 +584,7 @@ fn evaluate(w: &Watch, hint: Option<HMONITOR>) -> Verdict {
 
 fn track(w: &Watch, hwnd: HWND, mon: HMONITOR, rect: Option<&RECT>) -> Tracked {
     if hwnd.is_invalid() {
-        // No foreground window (mid-switch): it is on no other monitor.
+        // Không có cửa sổ tiền cảnh (đang chuyển cửa sổ): nó không nằm ở màn hình khác.
         return Tracked {
             on_island_monitor: true,
             ..Tracked::NONE
@@ -605,9 +604,9 @@ fn track(w: &Watch, hwnd: HWND, mon: HMONITOR, rect: Option<&RECT>) -> Tracked {
     }
 }
 
-/// True when `hwnd` is a visible, foreign, non-shell window whose rect
-/// contains the monitor rect `mon` (physical pixels: the process is
-/// per-monitor-v2 DPI aware, so both come back unscaled).
+/// Đúng khi `hwnd` là cửa sổ ngoài, không phải shell, đang hiển thị và có hình
+/// chữ nhật bao trọn hình chữ nhật màn hình `mon` (pixel vật lý: tiến trình
+/// nhận thức DPI per-monitor-v2 nên cả hai đều chưa scale).
 fn spans(w: &Watch, hwnd: HWND, mon: &RECT) -> bool {
     unsafe {
         if !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
@@ -630,10 +629,10 @@ fn spans(w: &Watch, hwnd: HWND, mon: &RECT) -> bool {
     !SHELL_CLASSES.contains(&class.as_str())
 }
 
-/// Maximized or framed (caption / sizing border): an ordinary app window.
-/// On a monitor without a taskbar, or with an auto-hiding one, a maximized
-/// window spills over the whole monitor without being full screen; browsers,
-/// video players and borderless games drop their frame for full screen.
+/// Phóng to hoặc có viền (caption / khung chỉnh cỡ): cửa sổ ứng dụng bình thường.
+/// Trên màn hình không có taskbar hoặc taskbar tự ẩn, cửa sổ phóng to phủ hết
+/// cả màn hình mà không phải toàn màn hình; trình duyệt, trình phát video và game
+/// không viền đều bỏ viền khi vào toàn màn hình.
 fn is_ordinary_window(hwnd: HWND) -> bool {
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
@@ -645,7 +644,7 @@ fn contains(outer: &RECT, inner: &RECT) -> bool {
     outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom
 }
 
-/// Hidden by DWM (another virtual desktop, a suspended UWP app).
+/// Bị DWM ẩn (màn hình ảo khác, ứng dụng UWP bị tạm dừng).
 fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     let ok = unsafe {
@@ -659,17 +658,16 @@ fn is_cloaked(hwnd: HWND) -> bool {
     ok.is_ok() && cloaked != 0
 }
 
-/// The class of the first window above the island in the z-order that
-/// overlaps it: visible, not cloaked, not ours, and not a pop-up or a shell
-/// surface (those may cover the island for a moment). `None` when the island
-/// is on top.
+/// Class của cửa sổ đầu tiên nằm trên island theo thứ tự z-order mà chồng lấn
+/// lên nó: đang hiển thị, không bị cloak, không phải của ta, và không phải
+/// pop-up hay bề mặt shell (những thứ đó có thể che island thoáng qua). `None`
+/// khi island đang ở trên cùng.
 pub fn window_above(island: HWND) -> Option<String> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(island, &mut r) }.ok()?;
     let pid = unsafe { GetCurrentProcessId() };
     let mut hwnd = island;
-    // Each step is one cheap call; the cap only guards against a z-order
-    // that changes under the walk.
+    // Mỗi bước là một lời gọi rẻ; giới hạn chỉ để đề phòng z-order thay đổi trong lúc duyệt.
     for _ in 0..2048 {
         hwnd = unsafe { GetWindow(hwnd, GW_HWNDPREV) }.ok()?;
         if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_cloaked(hwnd) {
@@ -705,8 +703,8 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
-/// The island's monitor: the app's hint (AppBar path), else the monitor the
-/// island window is on, else the primary monitor.
+/// Màn hình của island: ưu tiên gợi ý từ app (nhánh AppBar), rồi đến màn hình
+/// chứa cửa sổ island, cuối cùng là màn hình chính.
 fn island_monitor(w: &Watch, hint: Option<HMONITOR>) -> HMONITOR {
     if let Some(h) = hint.filter(|h| monitor_rect(*h).is_some()) {
         return h;
@@ -842,7 +840,7 @@ mod tests {
     #[test]
     fn a_rect_short_of_any_edge_does_not_cover() {
         let mon = r(0, 0, 1920, 1080);
-        assert!(!contains(&r(0, 0, 1920, 1040), &mon)); // above the taskbar
+        assert!(!contains(&r(0, 0, 1920, 1040), &mon)); // phía trên taskbar
         assert!(!contains(&r(1, 0, 1920, 1080), &mon));
         assert!(!contains(&r(0, 0, 1919, 1080), &mon));
         assert!(!contains(&r(0, 1, 1920, 1080), &mon));

@@ -65,11 +65,11 @@ impl Repeat {
     /// Tên hiển thị trong trình chỉnh sửa.
     pub fn label(self) -> &'static str {
         match self {
-            Repeat::Never => crate::t!("Nunca", "Never", "Không lặp"),
-            Repeat::Daily => crate::t!("Cada día", "Every day", "Hằng ngày"),
-            Repeat::Weekdays => crate::t!("Entre semana", "Weekdays", "Ngày làm việc"),
-            Repeat::Weekly => crate::t!("Cada semana", "Every week", "Hằng tuần"),
-            Repeat::Monthly => crate::t!("Cada mes", "Every month", "Hằng tháng"),
+            Repeat::Never => crate::t!("Never", "Không lặp"),
+            Repeat::Daily => crate::t!("Every day", "Hằng ngày"),
+            Repeat::Weekdays => crate::t!("Weekdays", "Ngày làm việc"),
+            Repeat::Weekly => crate::t!("Every week", "Hằng tuần"),
+            Repeat::Monthly => crate::t!("Every month", "Hằng tháng"),
         }
     }
 }
@@ -783,26 +783,7 @@ impl Todo {
     }
 }
 
-// Tên tiếng Tây Ban Nha (D111), viết thường như khi dùng giữa
-// câu; chữ viết tắt lấy từ bảng để không cắt nhầm ký tự có dấu như "é" trong "mié".
-// Tên tiếng Anh (D147) luôn viết hoa chữ cái đầu theo quy tắc tiếng Anh.
-const WEEKDAYS: [&str; 7] = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-const WEEKDAYS_SHORT: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-const MONTHS: [&str; 12] = [
-    "enero",
-    "febrero",
-    "marzo",
-    "abril",
-    "mayo",
-    "junio",
-    "julio",
-    "agosto",
-    "septiembre",
-    "octubre",
-    "noviembre",
-    "diciembre",
-];
-const MONTHS_SHORT: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+// Tên tiếng Anh luôn viết hoa chữ cái đầu theo quy tắc tiếng Anh.
 const WEEKDAYS_EN: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEKDAYS_SHORT_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_EN: [&str; 12] = [
@@ -843,7 +824,6 @@ const MONTHS_SHORT_VI: [&str; 12] = [
 fn month_name(month: u8) -> &'static str {
     let i = (month.clamp(1, 12) - 1) as usize;
     match crate::i18n::lang() {
-        crate::i18n::Lang::Es => MONTHS[i],
         crate::i18n::Lang::En => MONTHS_EN[i],
         crate::i18n::Lang::Vi => MONTHS_VI[i],
     }
@@ -854,87 +834,82 @@ pub fn fmt_time(min: u16) -> String {
     format!("{:02}:{:02}", min / 60, min % 60)
 }
 
-/// Ngày của một tác vụ quá hạn: `"ayer"`, `"lun 26"` trong tuần gần nhất,
-/// nếu không là `"12 oct"` (kèm năm nếu khác năm). Tiếng Anh: `"yesterday"`,
-/// `"Mon 26"`, `"Oct 12"` và `"Oct 12, 2025"`.
+/// Ngày của một tác vụ quá hạn: `"yesterday"`, `"Mon 26"` trong tuần gần nhất,
+/// nếu không là `"Oct 12"` (kèm năm nếu khác năm).
 pub fn fmt_due(date: Date, today: Date) -> String {
     let ago = today.days() - date.days();
     let (d, m) = (date.day, month_short(date.month));
     if ago == 1 {
-        crate::t!("ayer", "yesterday", "hôm qua").into()
+        crate::t!("yesterday", "hôm qua").into()
     } else if (-6..=6).contains(&ago) {
         format!("{} {d}", weekday_short(date))
     } else if date.year == today.year {
-        crate::tf!("{d} {m}", "{m} {d}", "{d} {m}")
+        crate::tf!("{m} {d}", "{d} {m}")
     } else {
         let y = date.year;
-        crate::tf!("{d} {m} {y}", "{m} {d}, {y}", "{d} {m} {y}")
+        crate::tf!("{m} {d}, {y}", "{d} {m} {y}")
     }
 }
 
-/// Ngày của một tác vụ trong trình chỉnh sửa: `"Hoy"`, `"Mañana"`, `"Ayer"`, nếu không
-/// là `"vie 30 oct"` (kèm năm nếu khác năm). Tiếng Anh: `"Today"`,
-/// `"Tomorrow"`, `"Yesterday"` và `"Fri, Oct 30"` (`"Fri, Oct 30, 2025"`).
+/// Ngày của một tác vụ trong trình chỉnh sửa: `"Today"`, `"Tomorrow"`,
+/// `"Yesterday"`, nếu không là `"Fri, Oct 30"` (`"Fri, Oct 30, 2025"`).
 pub fn fmt_day(date: Date, today: Date) -> String {
     match date.days() - today.days() {
-        0 => crate::t!("Hoy", "Today", "Hôm nay").into(),
-        1 => crate::t!("Mañana", "Tomorrow", "Ngày mai").into(),
-        -1 => crate::t!("Ayer", "Yesterday", "Hôm qua").into(),
+        0 => crate::t!("Today", "Hôm nay").into(),
+        1 => crate::t!("Tomorrow", "Ngày mai").into(),
+        -1 => crate::t!("Yesterday", "Hôm qua").into(),
         _ => {
             let (w, d, m) = (weekday_short(date), date.day, month_short(date.month));
-            let s = crate::tf!("{w} {d} {m}", "{w}, {m} {d}", "{w}, {d} {m}");
+            let s = crate::tf!("{w}, {m} {d}", "{w}, {d} {m}");
             if date.year == today.year {
                 s
             } else {
                 let y = date.year;
-                crate::tf!("{s} {y}", "{s}, {y}", "{s} {y}")
+                crate::tf!("{s}, {y}", "{s} {y}")
             }
         }
     }
 }
 
-/// Tiêu đề của ngày đang chọn: `"Miércoles 28"`.
+/// Tiêu đề của ngày đang chọn: `"Wednesday 28"`.
 pub fn fmt_heading(date: Date) -> String {
     format!("{} {}", capitalized(weekday_name(date)), date.day)
 }
 
-/// Tiêu đề của lịch: `"Octubre de 2026"` (`"October 2026"`).
+/// Tiêu đề của lịch: `"October 2026"` / `"Tháng 10, 2026"`.
 pub fn fmt_month(year: i32, month: u8) -> String {
     let m = capitalized(month_name(month));
-    crate::tf!("{m} de {year}", "{m} {year}", "{m}, {year}")
+    crate::tf!("{m} {year}", "{m}, {year}")
 }
 
-/// Tên viết tắt của một thứ: `"mié"` (`"Wed"`).
+/// Tên viết tắt của một thứ: `"Wed"` / `"T4"`.
 pub fn weekday_short(date: Date) -> &'static str {
     let i = date.weekday() as usize % 7;
     match crate::i18n::lang() {
-        crate::i18n::Lang::Es => WEEKDAYS_SHORT[i],
         crate::i18n::Lang::En => WEEKDAYS_SHORT_EN[i],
         crate::i18n::Lang::Vi => WEEKDAYS_SHORT_VI[i],
     }
 }
 
-/// Tên viết tắt của một tháng (1 đến 12): `"oct"` (`"Oct"`).
+/// Tên viết tắt của một tháng (1 đến 12): `"Oct"` / `"Th10"`.
 pub fn month_short(month: u8) -> &'static str {
     let i = (month.clamp(1, 12) - 1) as usize;
     match crate::i18n::lang() {
-        crate::i18n::Lang::Es => MONTHS_SHORT[i],
         crate::i18n::Lang::En => MONTHS_SHORT_EN[i],
         crate::i18n::Lang::Vi => MONTHS_SHORT_VI[i],
     }
 }
 
-/// Viết hoa chữ cái đầu tiên theo ký tự: `"Miércoles"`.
+/// Viết hoa chữ cái đầu tiên theo ký tự: `"Wednesday"`.
 pub fn capitalized(s: &str) -> String {
     let mut chars = s.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
-/// `"miércoles"` (`"Wednesday"`).
+/// `"Wednesday"` / `"Thứ Tư"`.
 pub fn weekday_name(date: Date) -> &'static str {
     let i = date.weekday() as usize % 7;
     match crate::i18n::lang() {
-        crate::i18n::Lang::Es => WEEKDAYS[i],
         crate::i18n::Lang::En => WEEKDAYS_EN[i],
         crate::i18n::Lang::Vi => WEEKDAYS_VI[i],
     }
@@ -1220,7 +1195,7 @@ mod tests {
     #[test]
     fn repeat_labels() {
         let labels: Vec<&str> = Repeat::ALL.iter().map(|r| r.label()).collect();
-        assert_eq!(labels, vec!["Nunca", "Cada día", "Entre semana", "Cada semana", "Cada mes"]);
+        assert_eq!(labels, vec!["Never", "Every day", "Weekdays", "Every week", "Every month"]);
     }
 
     #[test]
@@ -1393,24 +1368,24 @@ mod tests {
 
     #[test]
     fn fmt_due_cases() {
-        assert_eq!(fmt_due(day(2026, 10, 27), today()), "ayer");
-        assert_eq!(fmt_due(day(2026, 10, 26), today()), "lun 26");
-        assert_eq!(fmt_due(day(2026, 10, 12), today()), "12 oct");
-        assert_eq!(fmt_due(day(2025, 10, 12), today()), "12 oct 2025");
+        assert_eq!(fmt_due(day(2026, 10, 27), today()), "yesterday");
+        assert_eq!(fmt_due(day(2026, 10, 26), today()), "Mon 26");
+        assert_eq!(fmt_due(day(2026, 10, 12), today()), "Oct 12");
+        assert_eq!(fmt_due(day(2025, 10, 12), today()), "Oct 12, 2025");
     }
 
     #[test]
     fn fmt_day_and_heading() {
-        assert_eq!(fmt_day(today(), today()), "Hoy");
-        assert_eq!(fmt_day(day(2026, 10, 29), today()), "Mañana");
-        assert_eq!(fmt_day(day(2026, 10, 27), today()), "Ayer");
-        assert_eq!(fmt_day(day(2026, 10, 30), today()), "vie 30 oct");
-        assert_eq!(fmt_day(day(2027, 1, 4), today()), "lun 4 ene 2027");
-        assert_eq!(fmt_heading(today()), "Miércoles 28");
-        assert_eq!(fmt_month(2026, 10), "Octubre de 2026");
-        assert_eq!(weekday_name(today()), "miércoles");
-        assert_eq!(weekday_name(day(2026, 10, 31)), "sábado");
-        assert_eq!(capitalized("miércoles"), "Miércoles");
+        assert_eq!(fmt_day(today(), today()), "Today");
+        assert_eq!(fmt_day(day(2026, 10, 29), today()), "Tomorrow");
+        assert_eq!(fmt_day(day(2026, 10, 27), today()), "Yesterday");
+        assert_eq!(fmt_day(day(2026, 10, 30), today()), "Fri, Oct 30");
+        assert_eq!(fmt_day(day(2027, 1, 4), today()), "Mon, Jan 4, 2027");
+        assert_eq!(fmt_heading(today()), "Wednesday 28");
+        assert_eq!(fmt_month(2026, 10), "October 2026");
+        assert_eq!(weekday_name(today()), "Wednesday");
+        assert_eq!(weekday_name(day(2026, 10, 31)), "Saturday");
+        assert_eq!(capitalized("wednesday"), "Wednesday");
     }
 
     #[test]
@@ -1421,10 +1396,10 @@ mod tests {
             assert!(full.starts_with(short), "{full} / {short}");
         }
         for m in 1..=12 {
-            assert!(MONTHS[(m - 1) as usize].starts_with(month_short(m)), "{m}");
+            assert!(MONTHS_EN[(m - 1) as usize].starts_with(month_short(m)), "{m}");
         }
-        assert_eq!(weekday_short(day(2026, 10, 28)), "mié");
-        assert_eq!(month_short(9), "sept");
+        assert_eq!(weekday_short(day(2026, 10, 28)), "Wed");
+        assert_eq!(month_short(9), "Sep");
     }
 
     #[test]
@@ -1847,7 +1822,7 @@ mod tests {
         assert!(!t.alert_pending(moved));
         assert!(!t.alert_pending(gone));
         assert!(t.alert_pending(kept));
-        // Sin avisar nunca, no hay aviso que esperar.
+        // Chưa từng thông báo thì không có thông báo nào để chờ.
         let fresh = timed(&mut t, day(2026, 10, 28), 12 * 60);
         assert!(!t.alert_pending(fresh));
     }

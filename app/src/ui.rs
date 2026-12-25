@@ -1,9 +1,9 @@
-//! Immediate-mode widgets on top of [`Canvas`].
+//! Các widget immediate-mode xây dựng trên [`Canvas`].
 //!
-//! Pages call `ui.button(id, rect)` etc. while drawing; every interactive
-//! region is recorded as a [`Hit`]. Mouse presses/releases from the window are
-//! resolved against the previous frame's hits, so a click shows up as
-//! `clicked == true` on the next frame (the app always repaints after input).
+//! Các trang gọi `ui.button(id, rect)` v.v. khi vẽ; mỗi vùng tương tác được
+//! ghi lại thành một [`Hit`]. Thao tác nhấn/nhả chuột từ cửa sổ được đối chiếu
+//! với danh sách hit của khung hình trước, nên một lần nhấp sẽ xuất hiện dưới
+//! dạng `clicked == true` ở khung hình tiếp theo (app luôn vẽ lại sau input).
 // Những phần chưa dùng sẽ được dùng trong các kế hoạch tiếp theo (Âm nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
@@ -15,7 +15,7 @@ use notchneik_core::textedit::{cluster_starts, index_at_x, scroll_to_show, Motio
 
 pub type WidgetId = u64;
 
-/// Stable widget id from a string (FNV-1a).
+/// Mã định danh widget ổn định tạo từ chuỗi (FNV-1a).
 pub fn wid(s: &str) -> WidgetId {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
@@ -25,13 +25,13 @@ pub fn wid(s: &str) -> WidgetId {
     h
 }
 
-/// Widget id for the `n`-th item of a list.
+/// Mã định danh widget cho phần tử thứ `n` trong danh sách.
 pub fn wid_n(s: &str, n: u64) -> WidgetId {
     wid(s) ^ n.wrapping_mul(0x9E3779B97F4A7C15)
 }
 
-/// Widget id for the part `s` of the `n`-th item under `parent`: the same as
-/// `wid_n` of "{parent}{s}" without building that string each frame (O43).
+/// Mã định danh widget cho phần `s` của phần tử thứ `n` nằm dưới `parent`:
+/// tương đương `wid_n` của "{parent}{s}" nhưng không phải tạo chuỗi mỗi khung hình (O43).
 pub fn wid_in(parent: WidgetId, s: &str, n: u64) -> WidgetId {
     let mut h = parent;
     for b in s.bytes() {
@@ -124,28 +124,28 @@ pub struct Hit {
     pub cursor: CursorKind,
 }
 
-/// Input state owned by the app and shared with widgets.
+/// Trạng thái đầu vào do ứng dụng sở hữu và chia sẻ với các widget.
 #[derive(Debug, Default)]
 pub struct Input {
-    /// Cursor position in canvas DIPs (None when outside the island).
+    /// Vị trí con trỏ theo DIP của canvas (`None` khi ở ngoài island).
     pub mouse: Option<Point>,
-    /// Left button is held.
+    /// Nút chuột trái đang được giữ.
     pub down: bool,
-    /// Widget under the cursor when the button went down.
+    /// Widget nằm dưới con trỏ tại thời điểm nhấn chuột.
     pub pressed_id: Option<WidgetId>,
-    /// The left button went down since the last frame (valid for one frame).
+    /// Nút chuột trái vừa được nhấn kể từ khung hình trước (hiệu lực một khung hình).
     pub just_pressed: bool,
     pub press_pos: Option<Point>,
-    /// Click resolved on mouse-up (valid for exactly one frame).
+    /// Thao tác nhấp được xác định khi nhả chuột (hiệu lực đúng một khung hình).
     pub clicked: Option<(WidgetId, MouseButton)>,
-    /// Widget that was held when the left button came up, and where it came
-    /// up, even off the widget (a slider drag; valid for exactly one frame).
+    /// Widget đang được giữ khi nhả nút chuột trái và vị trí nhả, kể cả khi
+    /// đã trượt ra ngoài widget (kéo thanh trượt; hiệu lực đúng một khung hình).
     pub released: Option<(WidgetId, Point)>,
-    /// Mouse-wheel notches this frame (+ = away from user).
+    /// Số nấc cuộn chuột trong khung hình này (+ = cuộn ra xa người dùng).
     pub wheel: f32,
-    /// Keys typed while a text field has focus.
+    /// Các phím được gõ khi một ô văn bản đang có focus.
     pub keys: Vec<KeyInput>,
-    /// Widget that owns keyboard focus.
+    /// Widget đang giữ focus bàn phím.
     pub focused: Option<WidgetId>,
     /// Ô nhập liệu đang được chọn, kèm con trỏ và vùng chọn của nó.
     pub edit: Option<FieldEdit>,
@@ -162,7 +162,7 @@ pub struct Input {
 }
 
 impl Input {
-    /// Called after each frame: one-shot inputs are consumed.
+    /// Gọi sau mỗi khung hình: tiêu thụ các sự kiện đầu vào dùng một lần.
     pub fn end_frame(&mut self) {
         self.clicked = None;
         self.released = None;
@@ -175,22 +175,22 @@ impl Input {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Resp {
     pub hovered: bool,
-    /// Held down on this widget.
+    /// Đang giữ chuột trên widget này.
     pub pressed: bool,
     pub clicked: bool,
     pub rclicked: bool,
-    /// While pressed: distance moved since the press (DIPs).
+    /// Khi đang giữ: quãng đường di chuyển kể từ lúc nhấn (DIP).
     pub drag: Option<(f32, f32)>,
 }
 
-/// What a seekable [`Ui::progress_bar`] did this frame (fractions 0..=1).
+/// Trạng thái thao tác trên [`Ui::progress_bar`] có thể tua trong khung hình này (tỉ lệ 0..=1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scrub {
-    /// Held down: where the pointer is along the bar.
+    /// Đang giữ: vị trí con trỏ dọc theo thanh.
     pub held: Option<f32>,
-    /// Let go: where to seek.
+    /// Vừa nhả: vị trí cần tua tới.
     pub released: Option<f32>,
-    /// The press on the bar began this frame.
+    /// Thao tác nhấn vào thanh bắt đầu trong khung hình này.
     pub began: bool,
 }
 
@@ -202,21 +202,21 @@ pub struct TextInputResp {
     pub changed: bool,
 }
 
-/// The button system: two heights and three looks.
+/// Hệ thống nút bấm: hai chiều cao và ba kiểu giao diện.
 pub const PILL_SMALL: f32 = 28.0;
 pub const PILL_REGULAR: f32 = 34.0;
-/// Gap between neighbouring capsules.
+/// Khoảng cách giữa hai nút pill liền kề.
 pub const PILL_GAP: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PillStyle {
-    /// Secondary utility (Clear, Undo, …): neutral fill, dim label that brightens on hover.
+    /// Tiện ích phụ (Xóa, Hoàn tác, …): nền trung tính, nhãn mờ sáng lên khi rê chuột.
     Utility,
-    /// A page action: neutral fill, full-white label.
+    /// Một thao tác của trang: nền trung tính, nhãn trắng sáng.
     Neutral,
-    /// The page's one primary action: accent at 0.20 fill, accent label.
+    /// Thao tác chính duy nhất của trang: nền màu nhấn độ mờ 0.20, nhãn màu nhấn.
     Primary(Color),
-    /// A utility capsule whose label is in an accent colour (e.g. "Undo").
+    /// Nút tiện ích có nhãn mang màu nhấn (ví dụ: "Hoàn tác").
     UtilityAccent(Color),
     /// Một hành động hiện không thể thực hiện: nền trung tính tĩnh và nhãn
     /// mờ đi (bài trước hoặc bài tiếp theo khi không có bài nào khác).
@@ -227,7 +227,7 @@ pub struct Ui<'a, 'g> {
     pub c: &'a mut Canvas<'g>,
     pub input: &'a mut Input,
     pub hits: &'a mut Vec<Hit>,
-    /// Monotonic seconds.
+    /// Thời gian đơn điệu tính bằng giây.
     pub now: f64,
     repaint: bool,
     animating: bool,
@@ -251,18 +251,18 @@ impl<'a, 'g> Ui<'a, 'g> {
         }
     }
 
-    /// Ask for one more frame (e.g. after a state change).
+    /// Yêu cầu vẽ thêm một khung hình nữa (ví dụ: sau khi đổi trạng thái).
     pub fn request_repaint(&mut self) {
         self.repaint = true;
     }
 
-    /// Ask for continuous frames while something moves (e.g. a lyric scroll).
+    /// Yêu cầu vẽ khung hình liên tục khi có chuyển động (ví dụ: cuộn lời bài hát).
     pub fn request_anim(&mut self) {
         self.animating = true;
     }
 
-    /// Ask for slow ambient frames (~30 fps) while something drifts steadily,
-    /// e.g. a progress bar while music plays. Paused when the screen is off.
+    /// Yêu cầu khung hình nền chậm (~30 fps) khi có thứ trôi đều, ví dụ thanh
+    /// tiến trình khi đang phát nhạc. Tạm dừng khi tắt màn hình.
     pub fn request_live(&mut self) {
         self.live = true;
     }
@@ -292,7 +292,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         self.animating
     }
 
-    /// `Some(true)` = a text field wants keyboard focus, `Some(false)` = release it.
+    /// `Some(true)` = ô văn bản muốn nhận focus bàn phím, `Some(false)` = trả lại focus.
     pub fn focus_request(&self) -> Option<bool> {
         self.wants_focus
     }
@@ -301,7 +301,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         self.input.mouse.is_some_and(|m| r.contains(m))
     }
 
-    /// Register an interactive region and get its state.
+    /// Đăng ký một vùng tương tác và lấy trạng thái của nó.
     pub fn interact(&mut self, id: WidgetId, r: Rect, cursor: CursorKind) -> Resp {
         self.hits.push(Hit { id, rect: r, cursor });
         let hovered = self.hovered(r);
@@ -355,12 +355,12 @@ impl<'a, 'g> Ui<'a, 'g> {
         resp.clicked
     }
 
-    /// Invisible clickable area.
+    /// Vùng bấm vô hình.
     pub fn button(&mut self, id: WidgetId, r: Rect) -> Resp {
         self.interact(id, r, CursorKind::Hand)
     }
 
-    /// Round icon button with hover/pressed background.
+    /// Nút biểu tượng tròn có nền khi rê chuột/nhấn giữ.
     pub fn icon_button(&mut self, id: WidgetId, r: Rect, icon: Icon, color: Color, icon_size: f32) -> Resp {
         let resp = self.button(id, r);
         let bg = if resp.pressed {
@@ -379,7 +379,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         resp
     }
 
-    /// Filled capsule button with an optional leading icon.
+    /// Nút hình viên thuốc có màu nền, tùy chọn biểu tượng phía trước.
     pub fn pill_button(&mut self, id: WidgetId, r: Rect, label: &str, icon: Option<Icon>, fill: Color, text: Color) -> Resp {
         let resp = self.button(id, r);
         let f = if resp.pressed {
@@ -406,7 +406,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         resp
     }
 
-    /// Width a [`Ui::pill`] needs for `label` (and an optional icon).
+    /// Chiều rộng [`Ui::pill`] cần cho `label` (và biểu tượng tùy chọn).
     pub fn pill_width(&mut self, label: &str, icon: bool, small: bool) -> f32 {
         let (size, isz, pad) = if small {
             (crate::gfx::ts::FOOTNOTE, 13.0, 12.0)
@@ -426,8 +426,8 @@ impl<'a, 'g> Ui<'a, 'g> {
         (2.0 * pad + iw + tw).ceil()
     }
 
-    /// A capsule button from the button system. Height decides the size:
-    /// `PILL_SMALL` (28) = 12 pt label / 13 icon, `PILL_REGULAR` (34) = 13 / 14.
+    /// Nút viên thuốc thuộc hệ thống nút bấm. Chiều cao quyết định cỡ:
+    /// `PILL_SMALL` (28) = chữ 12 pt / biểu tượng 13, `PILL_REGULAR` (34) = 13 / 14.
     pub fn pill(&mut self, id: WidgetId, r: Rect, label: &str, icon: Option<Icon>, style: PillStyle) -> Resp {
         let resp = self.button(id, r);
         let small = r.h <= 30.0;
@@ -506,9 +506,8 @@ impl<'a, 'g> Ui<'a, 'g> {
         resp
     }
 
-    /// A widget that takes the keyboard without being a text field (the
-    /// Script page's reading view): `clicked` focuses it, Esc lets go.
-    /// Returns the keys pressed while it has focus.
+    /// Widget nhận bàn phím nhưng không phải ô nhập chữ (chế độ đọc ở trang Script):
+    /// `clicked` cấp focus, Esc nhả focus. Trả về các phím đã nhấn khi đang focus.
     pub fn key_focus(&mut self, id: WidgetId, clicked: bool) -> Vec<KeyInput> {
         if clicked && self.input.focused != Some(id) {
             self.input.focused = Some(id);
@@ -528,7 +527,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         keys
     }
 
-    /// Mouse-wheel notches over `r` (consumed so only one widget scrolls).
+    /// Số nấc cuộn chuột trong vùng `r` (tiêu thụ để chỉ một widget cuộn).
     pub fn wheel_in(&mut self, r: Rect) -> f32 {
         if self.hovered(r) && self.input.wheel != 0.0 {
             let w = self.input.wheel;
@@ -698,9 +697,9 @@ impl<'a, 'g> Ui<'a, 'g> {
         out
     }
 
-    /// Horizontal progress bar. When `seekable` it can be clicked or dragged:
-    /// while held it shows (and reports) the fraction under the pointer, and
-    /// the release reports where to seek, even if the pointer slid off the bar.
+    /// Thanh tiến trình ngang. Khi `seekable` có thể nhấp hoặc kéo: lúc đang giữ
+    /// sẽ hiển thị (và trả về) tỉ lệ dưới con trỏ, còn khi nhả sẽ trả về vị trí
+    /// cần tua tới kể cả khi con trỏ trượt ra khỏi thanh.
     pub fn progress_bar(&mut self, id: WidgetId, r: Rect, progress: f32, fill: Color, seekable: bool) -> Scrub {
         let hit = Rect::new(r.x, r.y - 6.0, r.w, r.h + 12.0);
         let resp = if seekable { self.button(id, hit) } else { Resp::default() };
@@ -730,7 +729,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         Scrub { held, released, began }
     }
 
-    /// Release keyboard focus (e.g. after submitting).
+    /// Nhả focus bàn phím (ví dụ: sau khi gửi).
     pub fn blur(&mut self) {
         if self.input.focused.is_some() {
             self.input.focused = None;

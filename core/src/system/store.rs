@@ -1,19 +1,18 @@
-//! Persisted user data and robust JSON load/save.
+//! Dữ liệu người dùng bền vững và đọc/ghi JSON an toàn.
 //!
-//! Loading never loses data silently, and never sets a later save up to
-//! destroy a file it could not read:
+//! Việc đọc không bao giờ âm thầm làm mất dữ liệu và không khiến lần ghi sau
+//! phá hủy tệp mà nó không đọc được:
 //!
-//! * A damaged file (bad JSON or bad UTF-8) is moved aside under a unique
-//!   `<stem>.corrupt-<unix>.json` name, and the last good `<stem>.bak.json`
-//!   backup is used when it parses ([`LoadOutcome::Recovered`]).
-//! * A file that exists but cannot be read right now (sharing violation,
-//!   permissions, network drive) is left in place and reported as
-//!   [`LoadOutcome::Unreadable`]. Callers must not save over it
-//!   ([`LoadOutcome::writable`]).
+//! * Tệp bị hỏng (lỗi JSON hoặc UTF-8) được dời sang một tên duy nhất
+//!   `<stem>.corrupt-<unix>.json`, và bản sao lưu tốt gần nhất `<stem>.bak.json`
+//!   sẽ được dùng nếu phân tích được ([`LoadOutcome::Recovered`]).
+//! * Tệp tồn tại nhưng tạm thời không đọc được (xung đột chia sẻ, thiếu quyền,
+//!   ổ mạng) sẽ được giữ nguyên và báo về [`LoadOutcome::Unreadable`]. Bên gọi
+//!   không được ghi đè lên tệp đó ([`LoadOutcome::writable`]).
 //!
-//! Saving writes `<name>.tmp`, flushes it to disk, keeps the previous file as
-//! `<stem>.bak.json` and then renames the temp file over the target, so the
-//! target is always either the old or the new complete file.
+//! Việc ghi sẽ tạo `<name>.tmp`, xả xuống đĩa, giữ tệp cũ thành
+//! `<stem>.bak.json` rồi đổi tên tệp tạm đè lên đích, nên tệp đích luôn là
+//! bản cũ hoặc bản mới hoàn chỉnh.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -80,28 +79,28 @@ impl Store {
     }
 }
 
-/// What [`load_json`] found on disk.
+/// Kết quả [`load_json`] tìm thấy trên đĩa.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadOutcome {
-    /// The file was read and parsed.
+    /// Đã đọc và phân tích tệp thành công.
     Loaded,
-    /// There is no file yet; the default was returned.
+    /// Chưa có tệp nào; trả về giá trị mặc định.
     Missing,
-    /// The file was damaged. It was moved aside, and the backup (when it
-    /// parsed) or the default was returned. Saving over the path is safe.
+    /// Tệp bị hỏng. Đã dời sang bên cạnh và dùng bản sao lưu (nếu đọc được)
+    /// hoặc giá trị mặc định. Có thể ghi đè an toàn lên đường dẫn này.
     Recovered(String),
-    /// The file exists but could not be read, or was damaged and could not be
-    /// moved aside. It was left untouched; do not save over it this session.
+    /// Tệp tồn tại nhưng không đọc được, hoặc bị hỏng mà không dời được sang
+    /// bên cạnh. Đã giữ nguyên tệp; không được ghi đè trong phiên này.
     Unreadable(String),
 }
 
 impl LoadOutcome {
-    /// Whether saving over the loaded path is safe (false only for `Unreadable`).
+    /// Có thể ghi đè an toàn lên đường dẫn vừa đọc không (chỉ false với `Unreadable`).
     pub fn writable(&self) -> bool {
         !matches!(self, LoadOutcome::Unreadable(_))
     }
 
-    /// A human-readable description of the problem, if there was one.
+    /// Mô tả sự cố dễ đọc cho người dùng, nếu có.
     pub fn message(&self) -> Option<&str> {
         match self {
             LoadOutcome::Recovered(m) | LoadOutcome::Unreadable(m) => Some(m),
@@ -110,13 +109,13 @@ impl LoadOutcome {
     }
 }
 
-/// Parse JSON text, tolerating a leading UTF-8 byte-order mark (Notepad adds one).
+/// Phân tích chuỗi JSON, chấp nhận BOM UTF-8 ở đầu (Notepad hay thêm vào).
 pub fn parse_json<T: DeserializeOwned>(text: &str) -> Result<T, String> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())
 }
 
-/// Load JSON from `path`; see the module docs and [`LoadOutcome`] for what
-/// happens to missing, damaged and unreadable files.
+/// Đọc JSON từ `path`; xem tài liệu mô-đun và [`LoadOutcome`] về cách xử lý
+/// tệp thiếu, hỏng và không đọc được.
 pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> (T, LoadOutcome) {
     let problem = match fs::read(path) {
         Ok(bytes) => match std::str::from_utf8(&bytes) {
@@ -139,7 +138,7 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> (T, LoadOutcome)
     recover(path, &problem)
 }
 
-/// The damaged-file path: use the backup if it parses, move the file aside.
+/// Nhánh xử lý tệp hỏng: dùng bản sao lưu nếu đọc được, rồi dời tệp hỏng sang bên.
 fn recover<T: DeserializeOwned + Default>(path: &Path, problem: &str) -> (T, LoadOutcome) {
     let backup = backup_path(path);
     let restored = read_parsed::<T>(&backup);
@@ -164,7 +163,7 @@ fn recover<T: DeserializeOwned + Default>(path: &Path, problem: &str) -> (T, Loa
             }
         },
         Err(e) => {
-            // Without a preserved copy, a later save would destroy the only one.
+            // Nếu không giữ lại được bản hỏng, lần ghi sau sẽ phá hủy bản duy nhất còn lại.
             let what = if restored.is_some() { "using the backup" } else { "using defaults" };
             let msg = format!(
                 "{} was damaged ({problem}) and could not be moved aside ({e}); {what}, left the file untouched and will not save over it",
@@ -184,30 +183,30 @@ fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `dir/<stem><suffix>` next to `path`.
+/// `dir/<stem><suffix>` nằm cạnh `path`.
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name: OsString = path.file_stem().map(|s| s.to_os_string()).unwrap_or_else(|| "data".into());
     name.push(suffix);
     path.with_file_name(name)
 }
 
-/// `dir/<file name>.tmp`: unique per target, and has the `.tmp` extension
-/// that cache pruning cleans up.
+/// `dir/<file name>.tmp`: duy nhất cho từng đích và có đuôi `.tmp` để bước
+/// dọn dẹp bộ nhớ đệm có thể xóa.
 fn tmp_path(path: &Path) -> PathBuf {
     let mut name: OsString = path.file_name().map(|s| s.to_os_string()).unwrap_or_else(|| "data".into());
     name.push(".tmp");
     path.with_file_name(name)
 }
 
-/// Where [`save_json_atomic`] keeps the previous version: `<stem>.bak.json`.
+/// Nơi [`save_json_atomic`] lưu phiên bản trước: `<stem>.bak.json`.
 pub fn backup_path(path: &Path) -> PathBuf {
     sibling(path, ".bak.json")
 }
 
-/// Move a damaged file to `<stem>.corrupt-<unix>[-n].json`, never replacing
-/// an earlier copy. The name is reserved with an exclusive create first, so
-/// the rename only ever replaces our own empty placeholder. If the file
-/// cannot be renamed (open elsewhere), it is copied instead.
+/// Dời tệp hỏng sang `<stem>.corrupt-<unix>[-n].json`, không bao giờ ghi đè
+/// bản cũ. Tên được giữ chỗ trước bằng cờ tạo độc quyền để thao tác đổi tên
+/// chỉ thay thế tệp rỗng tạm của ta. Nếu không đổi tên được (đang mở nơi khác),
+/// chuyển sang sao chép.
 fn set_aside(path: &Path, unix: u64) -> io::Result<PathBuf> {
     let aside = reserve_aside_name(path, unix)?;
     match fs::rename(path, &aside) {
@@ -236,7 +235,7 @@ fn reserve_aside_name(path: &Path, unix: u64) -> io::Result<PathBuf> {
                 return Ok(candidate);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            // e.g. a folder with that name reports "access denied" on Windows.
+            // Vd. thư mục trùng tên sẽ báo "access denied" trên Windows.
             Err(_) if candidate.exists() => continue,
             Err(e) => return Err(e),
         }
@@ -247,45 +246,45 @@ fn reserve_aside_name(path: &Path, unix: u64) -> io::Result<PathBuf> {
     ))
 }
 
-/// Write JSON durably and atomically: write `<name>.tmp`, flush it to disk,
-/// copy the current file to `<stem>.bak.json` (best effort), then rename the
-/// temp file over the target.
+/// Ghi JSON bền vững và nguyên tử: ghi `<name>.tmp`, xả xuống đĩa, sao lưu
+/// tệp hiện tại sang `<stem>.bak.json` (cố gắng hết mức), rồi đổi tên tệp tạm
+/// đè lên đích.
 pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write_json(path, value, Kind::UserEdited)
 }
 
-/// Like [`save_json_atomic`] but compact: for files the app rewrites often
-/// and nobody edits by hand (`data.json`, O17). Half the bytes per save.
+/// Tương tự [`save_json_atomic`] nhưng nén gọn: dành cho tệp app ghi lại thường
+/// xuyên và không ai chỉnh tay (`data.json`, O17). Giảm một nửa dung lượng mỗi lần ghi.
 pub fn save_json_compact_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write_json(path, value, Kind::AppData)
 }
 
-/// Atomic but compact, with no `.bak.json` copy and no flush to disk: for
-/// caches that can be rebuilt (e.g. the lyrics cache, O33). A crash at the
-/// wrong moment loses an entry, never corrupts one (temp file + rename).
+/// Nguyên tử và nén gọn, không tạo bản sao `.bak.json` và không xả xuống đĩa:
+/// dành cho bộ nhớ đệm có thể tái tạo (vd. lời bài hát, O33). Sập ứng dụng đúng
+/// lúc chỉ mất một mục chứ không bao giờ làm hỏng tệp (tệp tạm + đổi tên).
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write_json(path, value, Kind::Cache)
 }
 
-/// How a JSON file is written (O17, O33).
+/// Cách thức ghi một tệp JSON (O17, O33).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// Pretty, durable and with a backup: what a person may edit by hand.
+    /// Định dạng đẹp, bền vững và có sao lưu: tệp người dùng có thể chỉnh tay.
     UserEdited,
-    /// Compact, durable and with a backup: the user's data.
+    /// Nén gọn, bền vững và có sao lưu: dữ liệu người dùng.
     AppData,
-    /// Compact, not flushed, no backup: rebuildable.
+    /// Nén gọn, không xả đĩa, không sao lưu: có thể tái tạo.
     Cache,
 }
 
-/// Like [`save_json_compact_atomic`] for JSON already serialized: durable,
-/// atomic and with the `.bak.json` copy (the caller compares the bytes with
-/// the last save to skip identical writes, O16).
+/// Tương tự [`save_json_compact_atomic`] cho JSON đã tuần tự hóa: bền vững,
+/// nguyên tử và có bản sao `.bak.json` (bên gọi so sánh byte với lần ghi trước
+/// để bỏ qua các lần ghi giống hệt nhau, O16).
 pub fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic(path, bytes, true)
 }
 
-/// Write raw `bytes` to `path` atomically (temp file + rename), no backup.
+/// Ghi nguyên tử các `bytes` thô vào `path` (tệp tạm + đổi tên), không sao lưu.
 pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic(path, bytes, false)
 }
@@ -337,11 +336,10 @@ fn write_synced(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Keep the current file as `<stem>.bak.json` via a temp name, so an
-/// interrupted backup never leaves a half-written one. A hard link costs no
-/// copy (O15): the rename that follows replaces the target's name, and the
-/// old contents live on under the backup's. Where links don't exist (FAT),
-/// a copy. Best effort.
+/// Giữ tệp hiện tại làm `<stem>.bak.json` qua tệp tạm để việc sao lưu bị gián
+/// đoạn không bao giờ để lại bản ghi dở. Liên kết cứng không tốn công sao chép
+/// (O15): thao tác đổi tên kế tiếp thay tên đích, nội dung cũ vẫn còn dưới tên
+/// sao lưu. Ở nơi không hỗ trợ liên kết (FAT), dùng sao chép. Cố gắng hết mức.
 fn backup_existing(path: &Path) {
     if !path.is_file() {
         return;
@@ -356,7 +354,7 @@ fn backup_existing(path: &Path) {
     }
 }
 
-/// Make the rename itself durable where the OS allows syncing a directory.
+/// Đảm bảo thao tác đổi tên được bền vững khi hệ điều hành cho phép đồng bộ thư mục.
 #[cfg(unix)]
 fn sync_parent_dir(path: &Path) {
     let dir = match path.parent() {
@@ -382,7 +380,7 @@ mod tests {
         d
     }
 
-    /// Files in `d` whose names contain `.corrupt-`, sorted.
+    /// Các tệp trong `d` có tên chứa `.corrupt-`, đã sắp xếp.
     fn corrupt_files(d: &Path) -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = fs::read_dir(d)
             .unwrap()
@@ -421,7 +419,7 @@ mod tests {
         assert!(outcome.writable());
         assert!(outcome.message().is_none());
         assert_eq!(s, Store::default());
-        // A backup alone does not resurrect a file the user deleted.
+        // Chỉ có bản sao lưu không làm sống lại tệp người dùng đã xóa.
         save_json_atomic(&backup_path(&p), &sample(1)).unwrap();
         let (s, outcome): (Store, _) = load_json(&p);
         assert_eq!(outcome, LoadOutcome::Missing);
@@ -489,7 +487,7 @@ mod tests {
         assert_eq!(s, sample(1));
         assert!(!p.exists());
         assert_eq!(corrupt_files(&d).len(), 1);
-        // The backup stays until a new main file exists to replace it.
+        // Bản sao lưu vẫn giữ nguyên cho tới khi có tệp chính mới thay thế.
         save_json_atomic(&p, &s).unwrap();
         let (bak, _): (Store, _) = load_json(&backup_path(&p));
         assert_eq!(bak, sample(1));
@@ -525,7 +523,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&b).unwrap(), "third");
         assert!(!p.exists());
 
-        // Two damaged loads in a row keep both copies.
+        // Hai lần đọc tệp hỏng liên tiếp đều giữ lại cả hai bản.
         fs::write(&p, "fourth {").unwrap();
         let _: (Store, _) = load_json(&p);
         fs::write(&p, "fifth {").unwrap();
@@ -540,8 +538,8 @@ mod tests {
     #[test]
     fn unreadable_is_left_in_place_and_not_writable() {
         let d = tmpdir("unreadable");
-        // A folder where the file should be: reading fails, but not with
-        // NotFound or InvalidData.
+        // Đặt một thư mục ngay tại đường dẫn tệp: đọc sẽ thất bại, nhưng không
+        // phải với NotFound hay InvalidData.
         let p = d.join("store.json");
         fs::create_dir_all(&p).unwrap();
         let (s, outcome): (Store, _) = load_json(&p);
@@ -597,7 +595,7 @@ mod tests {
         assert_eq!(bak, sample(1));
         let (cur, _): (Store, _) = load_json(&p);
         assert_eq!(cur, sample(2));
-        // No temp files are left behind.
+        // Không còn tệp tạm nào sót lại.
         assert_eq!(names(&d), vec!["store.bak.json".to_string(), "store.json".to_string()]);
         // Bản sao lưu là một liên kết cứng (O15): lần lưu tiếp theo sẽ thay
         // thế nó bằng phiên bản trước đó, không đụng tới bản mới.

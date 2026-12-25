@@ -41,9 +41,9 @@ impl Phase {
     /// Tên mặc định (khi cài đặt để trống).
     pub fn label(self) -> &'static str {
         match self {
-            Phase::Focus => crate::t!("Concentración", "Focus", "Tập trung"),
-            Phase::ShortBreak => crate::t!("Descanso", "Break", "Nghỉ ngắn"),
-            Phase::LongBreak => crate::t!("Descanso largo", "Long break", "Nghỉ dài"),
+            Phase::Focus => crate::t!("Focus", "Tập trung"),
+            Phase::ShortBreak => crate::t!("Break", "Nghỉ ngắn"),
+            Phase::LongBreak => crate::t!("Long break", "Nghỉ dài"),
         }
     }
 
@@ -84,9 +84,9 @@ impl Preset {
 
     pub fn label(self) -> &'static str {
         match self {
-            Preset::Classic => crate::t!("Clásico", "Classic", "Cổ điển"),
-            Preset::LongBlocks => crate::t!("Bloques largos", "Long blocks", "Khối dài"),
-            Preset::ScreenBreak => crate::t!("Pausa de pantalla", "Screen break", "Nghỉ mắt"),
+            Preset::Classic => crate::t!("Classic", "Cổ điển"),
+            Preset::LongBlocks => crate::t!("Long blocks", "Khối dài"),
+            Preset::ScreenBreak => crate::t!("Screen break", "Nghỉ mắt"),
         }
     }
 
@@ -101,11 +101,7 @@ impl Preset {
                 0,
                 true,
                 true,
-                [
-                    crate::t!("Trabajo", "Work", "Làm việc"),
-                    crate::t!("Descanse la vista", "Rest your eyes", "Thư giãn mắt"),
-                    "",
-                ],
+                [crate::t!("Work", "Làm việc"), crate::t!("Rest your eyes", "Thư giãn mắt"), ""],
             ),
         };
         c.focus_min = focus;
@@ -453,20 +449,24 @@ mod tests {
     }
 
     #[test]
-    fn phase_labels_in_spanish() {
-        assert_eq!(Phase::Focus.label(), "Concentración");
-        assert_eq!(Phase::ShortBreak.label(), "Descanso");
-        assert_eq!(Phase::LongBreak.label(), "Descanso largo");
+    fn phase_labels_in_english_and_vietnamese() {
+        assert_eq!(Phase::Focus.label(), "Focus");
+        assert_eq!(Phase::ShortBreak.label(), "Break");
+        assert_eq!(Phase::LongBreak.label(), "Long break");
+        let _vi = crate::i18n::scoped(crate::i18n::Lang::Vi);
+        assert_eq!(Phase::Focus.label(), "Tập trung");
+        assert_eq!(Phase::ShortBreak.label(), "Nghỉ ngắn");
+        assert_eq!(Phase::LongBreak.label(), "Nghỉ dài");
     }
 
     #[test]
     fn a_phase_takes_its_custom_name_or_the_usual_one() {
         let mut c = PomodoroSettings::default();
-        assert_eq!(phase_name(&c, Phase::Focus), "Concentración");
-        c.focus_name = "Trabajo".into();
+        assert_eq!(phase_name(&c, Phase::Focus), "Focus");
+        c.focus_name = "Work".into();
         c.short_name = "  ".into();
-        assert_eq!(phase_name(&c, Phase::Focus), "Trabajo");
-        assert_eq!(phase_name(&c, Phase::ShortBreak), "Descanso", "để trống thì dùng tên mặc định");
+        assert_eq!(phase_name(&c, Phase::Focus), "Work");
+        assert_eq!(phase_name(&c, Phase::ShortBreak), "Break", "để trống thì dùng tên mặc định");
     }
 
     #[test]
@@ -511,8 +511,8 @@ mod tests {
         Preset::ScreenBreak.apply(&mut c);
         assert!(c.start_on_launch && c.auto_focus && c.auto_breaks);
         let mut p = Pomodoro::new(c);
-        assert_eq!(p.name(Phase::Focus), "Trabajo");
-        assert_eq!(p.name(Phase::ShortBreak), "Descanse la vista");
+        assert_eq!(p.name(Phase::Focus), "Work");
+        assert_eq!(p.name(Phase::ShortBreak), "Rest your eyes");
         p.start(0.0);
         // Mười giờ không chạm gì: vẫn lặp liên tục 55 + 5.
         let e = p.tick(55.0 * 60.0).unwrap();
@@ -569,7 +569,7 @@ mod tests {
         p.adjust(-60.0 * 100.0, 0.0);
         assert_eq!(p.cfg.short_min, 1);
 
-        // Running: adjusts remaining directly and clamps cleanly.
+        // Đang chạy: điều chỉnh trực tiếp thời gian còn lại và giới hạn gọn gàng.
         p.set_phase(Phase::Focus);
         p.cfg.focus_min = 5;
         p.start(100.0);
@@ -580,7 +580,7 @@ mod tests {
         p.adjust(-60.0, 100.0);
         assert_eq!(p.remaining(100.0), 1.0);
 
-        // Paused: adjusts paused remaining directly.
+        // Đang tạm dừng: điều chỉnh trực tiếp thời gian tạm dừng còn lại.
         p.pause(100.0);
         p.adjust(60.0, 100.0);
         assert_eq!(p.remaining(100.0), 61.0);

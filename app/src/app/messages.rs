@@ -1,4 +1,4 @@
-//! Window procedure, timers, and service event routing.
+//! Thủ tục cửa sổ, bộ đếm thời gian và điều tuyến sự kiện dịch vụ.
 
 use super::*;
 
@@ -118,9 +118,12 @@ impl App {
                         // báo như Drink (D78).
                         if let Some(page) = self.peek.as_ref().and_then(peek_page) {
                             self.set_page(page);
+                            self.hover.pointer_inside(clock::mono());
+                            self.expand();
+                        } else {
+                            self.hover.pointer_inside(clock::mono());
+                            self.expand_default();
                         }
-                        self.hover.pointer_inside(clock::mono());
-                        self.expand();
                     }
                 } else if press_releases_focus(self.text_focus, hit.map(|h| h.cursor)) {
                     // Ngoài ô nhập: ô chữ mất con trỏ ngay, và bàn phím chỉ trả về
@@ -380,7 +383,7 @@ impl App {
                         if self.expanded {
                             self.collapse();
                         } else {
-                            self.expand();
+                            self.expand_default();
                         }
                         self.request_frame();
                     }
@@ -544,7 +547,7 @@ impl App {
                     let _ = KillTimer(self.hwnd, TIMER_HOVER);
                 }
                 match self.hover.tick(clock::mono()) {
-                    Some(HoverEvent::Open) => self.expand(),
+                    Some(HoverEvent::Open) => self.expand_default(),
                     Some(HoverEvent::Close) if self.free_to_collapse() => {
                         self.collapse();
                         self.left_at = clock::mono();
@@ -809,6 +812,37 @@ impl App {
                 } else if has_err {
                     // Giữ thông báo lỗi để người dùng đọc trong Cài đặt.
                 }
+            }
+            AppEvent::CaptureHelperState(st) => {
+                self.st.capture_helper_state = st;
+                self.refresh_settings_window();
+            }
+            AppEvent::CaptureHelperSetupDone { enabled, ok } => {
+                use services::capture_helper::CaptureHelperState;
+                self.st.settings.capture.admin_helper_asked = true;
+                if enabled {
+                    if ok {
+                        self.st.settings.capture.admin_helper = true;
+                        if self.st.capture_helper_state == CaptureHelperState::Busy {
+                            self.st.capture_helper_state = CaptureHelperState::Waiting;
+                        }
+                        self.st.cmd(Command::SaveSettings);
+                    } else {
+                        if let Some(h) = self.capture_helper.take() {
+                            h.stop();
+                        }
+                        self.st.settings.capture.admin_helper = false;
+                        self.st.capture_helper_state = CaptureHelperState::Off;
+                        self.st.cmd(Command::SaveSettings);
+                    }
+                } else {
+                    self.st.settings.capture.admin_helper = false;
+                    self.st.capture_helper_state = CaptureHelperState::Off;
+                    if !ok {
+                        pwarn!("capture_helper: uninstall task failed or cancelled");
+                    }
+                }
+                self.refresh_settings_window();
             }
             AppEvent::Power(p) => {
                 self.st.power = p;

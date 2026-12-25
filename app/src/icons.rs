@@ -1,7 +1,7 @@
-//! Vector icons drawn on a 24×24 grid as SVG path data (original artwork).
+//! Biểu tượng vector vẽ trên lưới 24×24 bằng dữ liệu SVG path (tự vẽ gốc).
 //!
-//! Stroked parts use a 2-unit round-capped stroke; filled parts are solid.
-//! Geometry is parsed once and cached by [`crate::gfx::Gfx`].
+//! Phần nét viền dùng nét dày 2 đơn vị bo tròn đầu; phần tô đặc là khối liền.
+//! Hình học chỉ được phân tích một lần và lưu đệm trong [`crate::gfx::Gfx`].
 // Những biểu tượng chưa dùng sẽ được dùng trong các kế hoạch tiếp theo (Âm nhạc, Shelf, cài đặt).
 #![allow(dead_code)]
 
@@ -45,7 +45,7 @@ pub enum Icon {
     Reset,
     Sliders,
     Open,
-    /// The header's Settings button.
+    /// Nút Cài đặt trên thanh đầu trang.
     Gear,
     /// Một giọt nước: trang Water.
     Drop,
@@ -119,7 +119,7 @@ const WIFI_ARCS: [&str; 3] = [
 ];
 const WIFI_DOT: &str = "M10.7 19.3a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0";
 
-/// Builds a `&'static [Part]` (const-promoted so it can be returned).
+/// Dựng một lát cắt `&'static [Part]` (khuyến mãi `const` để trả về trực tiếp).
 macro_rules! p {
     ($($part:expr),* $(,)?) => {{
         const PARTS: &[Part] = &[$($part),*];
@@ -218,8 +218,8 @@ pub fn parts(icon: Icon) -> &'static [Part] {
             s("M4 18h12M20 18h.01M18 16v4"),
         ],
         Open => p![s("M14 4h6v6"), s("M20 4l-9 9"), s("M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10")],
-        // Eight teeth (tops on r 9.5, valleys on r 7) around a hole. The outline
-        // starts at a tooth's corner, not mid-curve, so its closing join can't spike.
+        // Tám răng (đỉnh bán kính 9,5, rãnh bán kính 7) quanh lỗ giữa. Đường viền
+        // bắt đầu ở góc răng thay vì giữa đường cong để nét nối không bị nhọn.
         Drop => p![f("M12 2.8s6.6 7 6.6 11.8a6.6 6.6 0 0 1-13.2 0C5.4 9.8 12 2.8 12 2.8z")],
         ChevronLeft => p![s("M14.5 6l-6 6 6 6")],
         Expand => p![s("M14 4h6v6"), s("M20 4l-6 6"), s("M10 20H4v-6"), s("M4 20l6-6")],

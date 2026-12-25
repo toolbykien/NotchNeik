@@ -219,11 +219,11 @@ impl Shelf {
 /// Nhãn hiển thị trên vùng thả.
 pub fn drop_label(v: DropVerdict) -> Option<String> {
     Some(match v {
-        DropVerdict::Keep(1) => crate::t!("Suelte para guardar 1 elemento", "Drop to keep 1 item", "Thả để lưu 1 mục").to_string(),
-        DropVerdict::Keep(n) => crate::tf!("Suelte para guardar {n} elementos", "Drop to keep {n} items", "Thả để lưu {n} mục"),
-        DropVerdict::Room(1) => crate::t!("Cabe 1 más", "Only 1 more fits", "Chỉ thêm được 1 mục").to_string(),
-        DropVerdict::Room(k) => crate::tf!("Caben {k} más", "Only {k} more fit", "Chỉ thêm được {k} mục"),
-        DropVerdict::Full => crate::t!("El estante está lleno", "The shelf is full", "Kệ đã đầy").to_string(),
+        DropVerdict::Keep(1) => crate::t!("Drop to keep 1 item", "Thả để lưu 1 mục").to_string(),
+        DropVerdict::Keep(n) => crate::tf!("Drop to keep {n} items", "Thả để lưu {n} mục"),
+        DropVerdict::Room(1) => crate::t!("Only 1 more fits", "Chỉ thêm được 1 mục").to_string(),
+        DropVerdict::Room(k) => crate::tf!("Only {k} more fit", "Chỉ thêm được {k} mục"),
+        DropVerdict::Full => crate::t!("The shelf is full", "Kệ đã đầy").to_string(),
         DropVerdict::Nothing => return None,
     })
 }
@@ -439,10 +439,10 @@ mod tests {
             (1024, "1 KB"),
             (1025, "2 KB"),
             (184_320, "180 KB"),
-            (1_048_576, "1,0 MB"),
-            (3_355_443, "3,2 MB"),
+            (1_048_576, "1.0 MB"),
+            (3_355_443, "3.2 MB"),
             (125_829_120, "120 MB"),
-            (1_503_238_553, "1,4 GB"),
+            (1_503_238_553, "1.4 GB"),
         ];
         for (n, want) in cases {
             assert_eq!(fmt_size(n), want, "{n}");
@@ -565,12 +565,13 @@ mod tests {
     }
 
     #[test]
-    fn shelf_verdicts_in_spanish() {
-        assert_eq!(drop_label(DropVerdict::Keep(1)).as_deref(), Some("Suelte para guardar 1 elemento"));
-        assert_eq!(drop_label(DropVerdict::Keep(3)).as_deref(), Some("Suelte para guardar 3 elementos"));
-        assert_eq!(drop_label(DropVerdict::Room(1)).as_deref(), Some("Cabe 1 más"));
-        assert_eq!(drop_label(DropVerdict::Room(2)).as_deref(), Some("Caben 2 más"));
-        assert_eq!(drop_label(DropVerdict::Full).as_deref(), Some("El estante está lleno"));
+    fn shelf_verdicts_in_vietnamese() {
+        let _vi = crate::i18n::scoped(crate::i18n::Lang::Vi);
+        assert_eq!(drop_label(DropVerdict::Keep(1)).as_deref(), Some("Thả để lưu 1 mục"));
+        assert_eq!(drop_label(DropVerdict::Keep(3)).as_deref(), Some("Thả để lưu 3 mục"));
+        assert_eq!(drop_label(DropVerdict::Room(1)).as_deref(), Some("Chỉ thêm được 1 mục"));
+        assert_eq!(drop_label(DropVerdict::Room(2)).as_deref(), Some("Chỉ thêm được 2 mục"));
+        assert_eq!(drop_label(DropVerdict::Full).as_deref(), Some("Kệ đã đầy"));
     }
 
     #[test]

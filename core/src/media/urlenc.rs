@@ -1,4 +1,4 @@
-//! Minimal RFC 3986 percent-encoding for query values.
+//! Mã hóa phần trăm tối giản theo RFC 3986 cho giá trị truy vấn URL.
 
 pub fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -15,7 +15,7 @@ pub fn encode(s: &str) -> String {
     out
 }
 
-/// Build `base?k1=v1&k2=v2` with encoded values, skipping empty values.
+/// Tạo `base?k1=v1&k2=v2` với giá trị đã mã hóa, bỏ qua giá trị rỗng.
 pub fn with_query(base: &str, params: &[(&str, &str)]) -> String {
     let mut url = String::from(base);
     let mut first = true;

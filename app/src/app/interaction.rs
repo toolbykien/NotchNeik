@@ -1,4 +1,4 @@
-//! Hover automaton, shelf drag-and-drop, text focus/IME, monitor and mouse handling.
+//! Máy trạng thái di chuột, kéo-thả kệ tệp, tiêu điểm nhập liệu/IME, màn hình và xử lý chuột.
 
 use super::*;
 
@@ -46,6 +46,17 @@ impl App {
                 let _ = KillTimer(self.hwnd, TIMER_EMPTY_CLICK);
             }
         }
+    }
+
+    /// Mở notch theo cách thông thường (di chuột, nhấp vào notch đóng, khay hệ thống):
+    /// chuyển sang trang mặc định nếu người dùng đã chọn trang cố định trong cài đặt.
+    pub(super) fn expand_default(&mut self) {
+        if !self.expanded {
+            if let Some(p) = pages::default_open_page(&self.st.settings) {
+                self.set_page(p);
+            }
+        }
+        self.expand();
     }
 
     pub(super) fn expand(&mut self) {
@@ -176,16 +187,31 @@ impl App {
     }
 
     /// Chuẩn bị trạng thái chuột/hover trước khi chạy thao tác kéo-thả OLE dạng
-    /// modal cho văn bản hoặc ảnh từ trang Bộ nhớ tạm.
-    pub(crate) fn begin_drag_out_input(&mut self) -> bool {
+    /// modal cho văn bản hoặc ảnh từ trang Bộ nhớ tạm. Tự thu gọn tạm thời cả
+    /// khi notch đang ghim để không che đích thả; trả về `Some(was_pinned)` nếu
+    /// có thể bắt đầu kéo.
+    pub(crate) fn begin_drag_out_input(&mut self) -> Option<bool> {
         if !self.input.down {
-            return false;
+            return None;
         }
         self.release_mouse();
+        let was_pinned = self.st.pinned;
         self.hovering = false;
         self.input.mouse = None;
-        self.let_go();
-        true
+        self.cancel_empty_click();
+        self.expanded = false;
+        self.hover.force_close();
+        self.sync_hover_timer();
+        self.request_frame();
+        Some(was_pinned)
+    }
+
+    pub(crate) fn end_drag_out_input(&mut self, restore_pinned: bool) {
+        if restore_pinned && self.st.pinned {
+            self.expand();
+        } else {
+            self.request_frame();
+        }
     }
 
     /// Đã kết thúc kéo ra ngoài. Nếu đã thả vào đích, theo dõi các thẻ thực

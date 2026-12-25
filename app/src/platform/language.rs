@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
 /// Ngôn ngữ mà "Hệ thống" sẽ chọn, để hiển thị trong danh sách ("Hệ thống
-/// (Tiếng Tây Ban Nha)"). 0: tiếng Tây Ban Nha, 1: tiếng Anh, 2: tiếng Việt.
+/// (Tiếng Việt)"). 0: tiếng Anh, 1: tiếng Việt.
 static SYSTEM: AtomicU8 = AtomicU8::new(0);
 
 /// Ngôn ngữ giao diện của Windows.
@@ -30,9 +30,8 @@ fn rusty_files_lang() -> Option<Lang> {
 /// Ngôn ngữ mà "Hệ thống" sẽ chọn vào lúc này.
 pub fn system() -> Lang {
     match SYSTEM.load(Ordering::Relaxed) {
-        1 => Lang::En,
-        2 => Lang::Vi,
-        _ => Lang::Es,
+        1 => Lang::Vi,
+        _ => Lang::En,
     }
 }
 
@@ -42,9 +41,8 @@ pub fn apply(chosen: bool, lang: Lang) -> Lang {
     let win = windows_lang();
     let sys = i18n::resolve(None, rf, win);
     let sys_code = match sys {
-        Lang::Es => 0,
-        Lang::En => 1,
-        Lang::Vi => 2,
+        Lang::En => 0,
+        Lang::Vi => 1,
     };
     SYSTEM.store(sys_code, Ordering::Relaxed);
     let l = i18n::resolve(chosen.then_some(lang), rf, win);

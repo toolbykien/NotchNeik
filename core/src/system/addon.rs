@@ -235,7 +235,7 @@ pub fn rusty_files_value<'a>(toml: &'a str, key: &str) -> Option<&'a str> {
 
 /// Giá trị của `--name x` (hoặc `--name=x`) trong các tham số mà Rusty
 /// Files dùng để mở một tiện ích bổ sung: `--theme system|light|dark|black`
-/// và `--lang system|en|tr|es-ES|…` (D149).
+/// và `--lang system|en|vi|vi-VN|…` (D149).
 pub fn launch_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -290,18 +290,18 @@ mod tests {
 
     #[test]
     fn rustyfiles_hands_its_look_and_language() {
-        let toml = "theme = \"black\"\nlanguage = \"es-ES\"\n[columns]\ntheme = \"light\"\n";
+        let toml = "theme = \"black\"\nlanguage = \"vi-VN\"\n[columns]\ntheme = \"light\"\n";
         assert_eq!(rusty_files_value(toml, "theme"), Some("black"));
-        assert_eq!(rusty_files_value(toml, "language"), Some("es-ES"));
+        assert_eq!(rusty_files_value(toml, "language"), Some("vi-VN"));
         assert_eq!(
             rusty_files_value("[a]\ntheme = \"dark\"", "theme"),
             None,
             "không lấy bên trong bảng"
         );
         assert_eq!(rusty_files_value("theme_folder = \"x\"\n", "theme"), None);
-        let args: Vec<String> = ["--theme", "dark", "--lang", "es-ES"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["--theme", "dark", "--lang", "vi-VN"].iter().map(|s| s.to_string()).collect();
         assert_eq!(launch_value(&args, "--theme"), Some("dark"));
-        assert_eq!(launch_value(&args, "--lang"), Some("es-ES"));
+        assert_eq!(launch_value(&args, "--lang"), Some("vi-VN"));
         assert_eq!(launch_value(&["--lang=en".to_string()], "--lang"), Some("en"));
         assert_eq!(launch_value(&["--lang".to_string(), "--settings".to_string()], "--lang"), None);
         assert_eq!(fixed(Some("system")), None);

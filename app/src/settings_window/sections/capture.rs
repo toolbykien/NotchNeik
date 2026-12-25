@@ -1,8 +1,9 @@
 //! Mục Cài đặt: Chụp màn hình, Phím tắt toàn cục và OCR cục bộ (PaddleOCR v5).
 
-use super::{dropdown, link_button, row, switch_row, Ctl, Panel, RowKind};
+use super::{dropdown, link_button, row, switch_row, toggle_switch, Ctl, Panel, RowKind, SWITCH_W};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
+use crate::services::capture_helper::CaptureHelperState;
 use crate::services::hotkey::{self, HotkeySlot};
 use crate::services::ocr::{self, OcrDownloadProgress, OcrLangPack};
 use crate::settings_window::SettingsAction;
@@ -21,25 +22,21 @@ pub(super) fn capture_section(
     p: &mut Panel,
     s: &mut Settings,
     ocr_download: &Option<OcrDownloadProgress>,
+    helper_state: CaptureHelperState,
     recording: &mut Option<u8>,
 ) {
     let c = ctl.c();
 
     // --- 1. Phím tắt toàn cục ---
-    p.header(ui, ctl, t!("Atajos globales", "Global hotkeys", "Phím tắt toàn cục"));
+    p.header(ui, ctl, t!("Global hotkeys", "Phím tắt toàn cục"));
     let hk_rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
 
     for (slot_idx, (title, sub, combo_ref, slot)) in [
         (
             0u8,
             (
+                t!("Take screenshot (hide Notch)", "Chụp màn hình (ẩn Notch)"),
                 t!(
-                    "Capturar pantalla (ocultar Notch)",
-                    "Take screenshot (hide Notch)",
-                    "Chụp màn hình (ẩn Notch)"
-                ),
-                t!(
-                    "Oculta temporalmente el notch antes de capturar",
                     "Temporarily hides the notch before capturing",
                     "Tạm ẩn Notch trước khi chụp toàn màn hình"
                 ),
@@ -50,16 +47,8 @@ pub(super) fn capture_section(
         (
             1u8,
             (
-                t!(
-                    "Capturar pantalla (con Notch)",
-                    "Take screenshot (with Notch)",
-                    "Chụp màn hình (kèm Notch)"
-                ),
-                t!(
-                    "Incluye el notch en la captura de pantalla",
-                    "Includes the notch in the screenshot",
-                    "Giữ nguyên Notch trong ảnh chụp"
-                ),
+                t!("Take screenshot (with Notch)", "Chụp màn hình (kèm Notch)"),
+                t!("Includes the notch in the screenshot", "Giữ nguyên Notch trong ảnh chụp"),
                 &mut s.capture.hotkey_with_notch,
                 HotkeySlot::WithNotch,
             ),
@@ -82,9 +71,9 @@ pub(super) fn capture_section(
         let btn_r = Rect::new(right.x + 22.0, right.center().y - 13.0, 148.0, 26.0);
         let resp = ui.interact(wid_n("set.cap.hk", u64::from(slot_idx)), btn_r, CursorKind::Hand);
         let label = if is_rec {
-            t!("Pulsa una tecla…", "Press a key…", "Nhấn tổ hợp phím…").to_string()
+            t!("Press a key…", "Nhấn tổ hợp phím…").to_string()
         } else if combo_ref.trim().is_empty() {
-            t!("Sin asignar", "Unassigned", "Chưa gán").to_string()
+            t!("Unassigned", "Chưa gán").to_string()
         } else {
             format_combo_display(combo_ref)
         };
@@ -130,29 +119,80 @@ pub(super) fn capture_section(
     let legend_r = hk_rows[2];
     ui.c.fill_circle(Point::new(legend_r.x + 18.0, legend_r.center().y), 3.5, palette::GREEN);
     ui.c.text(
-        t!("Disponible", "Available", "Sẵn sàng"),
+        t!("Available", "Sẵn sàng"),
         Rect::new(legend_r.x + 28.0, legend_r.y, 90.0, legend_r.h),
         &TextStyle::new(11.0).color(c.text2),
     );
     ui.c.fill_circle(Point::new(legend_r.x + 114.0, legend_r.center().y), 3.5, palette::RED);
     ui.c.text(
-        t!("Ocupado", "Occupied", "Đang bị chiếm"),
+        t!("Occupied", "Đang bị chiếm"),
         Rect::new(legend_r.x + 124.0, legend_r.y, 120.0, legend_r.h),
         &TextStyle::new(11.0).color(c.text2),
     );
     let now_slot = Rect::new(legend_r.right() - 128.0, legend_r.center().y - 13.0, 114.0, 26.0);
-    if link_button(
-        ui,
-        ctl,
-        wid("set.cap.now"),
-        now_slot,
-        t!("Capturar ahora", "Capture now", "Chụp ngay"),
-    ) {
+    if link_button(ui, ctl, wid("set.cap.now"), now_slot, t!("Capture now", "Chụp ngay")) {
         ctl.action = Some(SettingsAction::StartCaptureNow);
     }
 
-    // --- 2. Lưu ảnh ---
-    p.header(ui, ctl, t!("Guardado", "Saving", "Lưu ảnh"));
+    // --- 2. Hỗ trợ cửa sổ quyền Admin (tiến trình phụ qua Task Scheduler) ---
+    let admin_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let admin_sub = match helper_state {
+        CaptureHelperState::Connected => t!("Active: elevated capture helper is connected", "Đã có quyền Admin"),
+        CaptureHelperState::Busy => t!("Configuring helper in Task Scheduler…", "Đang thiết lập tiến trình phụ"),
+        CaptureHelperState::Waiting => t!(
+            "Waiting for helper process (connects on logon or reinstall)",
+            "Đang chờ tiến trình phụ"
+        ),
+        CaptureHelperState::NotElevated => t!(
+            "Helper connected without administrator privileges",
+            "Tiến trình phụ chưa có quyền Admin"
+        ),
+        CaptureHelperState::Off => t!(
+            "support capture over admin apps",
+            "Hỗ trợ chụp màn hình các ứng dụng đang chạy với quyền Admin"
+        ),
+    };
+    let icon_col = match helper_state {
+        CaptureHelperState::Connected => palette::GREEN,
+        CaptureHelperState::NotElevated | CaptureHelperState::Waiting => palette::ORANGE,
+        _ => c.selected,
+    };
+    let slot = row(
+        ui,
+        admin_rows[0],
+        Some((Icon::Bolt, icon_col)),
+        t!("Capture over administrator windows", "Hỗ trợ chụp cửa sổ quyền Admin"),
+        Some(admin_sub),
+        SWITCH_W,
+        c,
+    );
+    let shown_on = s.capture.admin_helper || helper_state == CaptureHelperState::Connected;
+    if let Some(next) = toggle_switch(ui, ctl, wid("set.cap.admin"), slot, shown_on) {
+        if helper_state != CaptureHelperState::Busy {
+            ctl.action = Some(SettingsAction::SetCaptureAdminHelper(next));
+        }
+    }
+    if s.capture.admin_helper && matches!(helper_state, CaptureHelperState::Waiting | CaptureHelperState::NotElevated) {
+        let fix_rows = p.card(ui, ctl, &[RowKind::Plain]);
+        let fix_slot = row(
+            ui,
+            fix_rows[0],
+            None,
+            t!(
+                "If you moved the .exe, reinstall the helper task",
+                "Nếu bạn đã di chuyển tệp .exe, hãy cài lại tác vụ"
+            ),
+            None,
+            136.0,
+            c,
+        );
+        if link_button(ui, ctl, wid("set.cap.admin.reinstall"), fix_slot, t!("Reinstall", "Cài lại")) {
+            ctl.action = Some(SettingsAction::SetCaptureAdminHelper(true));
+        }
+    }
+
+    // --- 3. Lưu ảnh ---
+    p.header(ui, ctl, t!("Saving", "Lưu ảnh"));
     let save_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
     switch_row(
         ui,
@@ -160,13 +200,8 @@ pub(super) fn capture_section(
         save_rows[0],
         "set.cap.shelf",
         Some((Icon::Tray, c.selected)),
-        t!(
-            "Añadir capturas al Estante",
-            "Add saved screenshots to Shelf",
-            "Tự đưa ảnh đã lưu lên Kệ tệp"
-        ),
+        t!("Add saved screenshots to Shelf", "Tự đưa ảnh đã lưu lên Kệ tệp"),
         Some(t!(
-            "Coloca automáticamente los PNG guardados en el Estante",
             "Automatically places saved PNG files onto the Shelf",
             "Tự động thêm tệp PNG vừa lưu vào Kệ tệp để chia sẻ nhanh"
         )),
@@ -174,11 +209,7 @@ pub(super) fn capture_section(
     );
 
     // --- 3. Nhận diện chữ (OCR cục bộ — PaddleOCR v5) ---
-    p.header(
-        ui,
-        ctl,
-        t!("OCR local (PaddleOCR v5)", "Local OCR (PaddleOCR v5)", "Nhận diện chữ (OCR cục bộ)"),
-    );
+    p.header(ui, ctl, t!("Local OCR (PaddleOCR v5)", "Nhận diện chữ (OCR cục bộ)"));
     let mut kinds = vec![RowKind::Plain];
     for _ in OcrLangPack::ALL {
         kinds.push(RowKind::TwoLine);
@@ -189,18 +220,18 @@ pub(super) fn capture_section(
         ui,
         ocr_rows[0],
         Some((Icon::ScanText, c.selected)),
-        t!("Idioma OCR predeterminado", "Default OCR language", "Ngôn ngữ OCR mặc định"),
+        t!("Default OCR language", "Ngôn ngữ OCR mặc định"),
         None,
         196.0,
         c,
     );
     let opts = [
-        t!("Automático", "Auto", "Tự động"),
-        t!("Việt / Anh", "Vi / En", "Việt · Anh"),
-        t!("Chino / Japonés", "CJK / JP", "Trung · Nhật"),
-        t!("Coreano", "Korean", "Tiếng Hàn"),
-        t!("Ruso / Cirílico", "Cyrillic", "Nga / Cyrillic"),
-        t!("Tailandés", "Thai", "Tiếng Thái"),
+        t!("Auto", "Tự động"),
+        t!("Vi / En", "Việt · Anh"),
+        t!("CJK / JP", "Trung · Nhật"),
+        t!("Korean", "Tiếng Hàn"),
+        t!("Cyrillic", "Nga / Cyrillic"),
+        t!("Thai", "Tiếng Thái"),
     ];
     let codes = ["auto", "vi", "cjk", "ko", "cyr", "th"];
     let cur_idx = codes.iter().position(|&k| k == s.capture.ocr_lang).unwrap_or(0);
@@ -223,7 +254,6 @@ pub(super) fn capture_section(
                 0
             };
             tf!(
-                "Descargando… {}% ({} / {})",
                 "Downloading… {}% ({} / {})",
                 "Đang tải… {}% ({} / {})",
                 pct,
@@ -231,9 +261,9 @@ pub(super) fn capture_section(
                 format_bytes(d.total_bytes)
             )
         } else if installed {
-            tf!("Instalado (~{})", "Installed (~{})", "Đã cài đặt (~{})", size_lbl)
+            tf!("Installed (~{})", "Đã cài đặt (~{})", size_lbl)
         } else {
-            tf!("No instalado (~{})", "Not installed (~{})", "Chưa cài đặt (~{})", size_lbl)
+            tf!("Not installed (~{})", "Chưa cài đặt (~{})", size_lbl)
         };
         let slot = row(
             ui,
@@ -261,29 +291,20 @@ pub(super) fn capture_section(
                 true,
             );
         } else if installed {
-            if link_button(ui, ctl, wid_n("set.cap.ocrdel", i as u64), slot, t!("Eliminar", "Remove", "Xóa")) {
+            if link_button(ui, ctl, wid_n("set.cap.ocrdel", i as u64), slot, t!("Remove", "Xóa")) {
                 ctl.action = Some(SettingsAction::DeleteOcrPack(*pack));
             }
-        } else if dl_active.is_none()
-            && link_button(
-                ui,
-                ctl,
-                wid_n("set.cap.ocrdl", i as u64),
-                slot,
-                t!("Descargar", "Download", "Tải về"),
-            )
-        {
+        } else if dl_active.is_none() && link_button(ui, ctl, wid_n("set.cap.ocrdl", i as u64), slot, t!("Download", "Tải về")) {
             ctl.action = Some(SettingsAction::DownloadOcrPack(*pack));
         }
     }
     if let Some(err) = ocr_download.as_ref().and_then(|d| d.error.as_deref()) {
-        p.note(ui, ctl, &tf!("Error OCR: {}", "OCR error: {}", "Lỗi tải OCR: {}", err));
+        p.note(ui, ctl, &tf!("OCR error: {}", "Lỗi tải OCR: {}", err));
     } else {
         p.note(
             ui,
             ctl,
             t!(
-                "Los modelos se descargan una sola vez de Hugging Face (SHA-256) y se ejecutan 100% en tu equipo.",
                 "Models are downloaded once from Hugging Face (SHA-256 verified) and run 100% offline.",
                 "Mô hình chỉ tải 1 lần từ Hugging Face (kiểm tra SHA-256) và chạy hoàn toàn ngoại tuyến trên máy."
             ),

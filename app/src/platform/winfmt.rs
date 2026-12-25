@@ -22,7 +22,7 @@ thread_local! {
 /// Locale dùng để định dạng giờ và ngày (D147): dùng của người dùng nếu
 /// khớp với ngôn ngữ giao diện (giữ nguyên tùy chọn như thứ tự ngày tháng
 /// của vùng); nếu không thì dùng một locale của ngôn ngữ đó, để giao diện
-/// tiếng Anh không hiển thị "martes, 3 de noviembre".
+/// tiếng Anh không hiển thị "Thứ ba, ngày 3 tháng 11".
 fn locale() -> PCWSTR {
     let ui = i18n::lang();
     let user = USER_LANG.with(|c| {
@@ -35,7 +35,6 @@ fn locale() -> PCWSTR {
     match ui {
         _ if ui == user => USER_LOCALE,
         Lang::En => windows::core::w!("en-US"),
-        Lang::Es => windows::core::w!("es-ES"),
         Lang::Vi => windows::core::w!("vi-VN"),
     }
 }
@@ -119,7 +118,7 @@ pub fn date_short(t: &LocalDateTime) -> String {
 }
 
 /// Ngày hiển thị khi notch đóng (D126, D128), dùng chữ theo ngôn ngữ
-/// Windows: "martes, 3 de noviembre", "mar 3 nov.", "3 de noviembre" hoặc
+/// Windows: ví dụ "Tuesday, November 3", "Tue, Nov 3", "November 3" hoặc
 /// ngày ngắn của Windows.
 pub fn date_long(t: &LocalDateTime, f: DateFormat) -> String {
     let key_fmt = f as u8;
@@ -184,9 +183,9 @@ fn format_time(t: &LocalDateTime, f: TimeFormat) -> String {
             let tt = plain(windows::core::w!("tt")).filter(|s| !s.trim().is_empty());
             let tt = tt.unwrap_or_else(|| {
                 if t.hour < 12 {
-                    notchneik_core::t!("a. m.", "AM", "SA")
+                    notchneik_core::t!("AM", "SA")
                 } else {
-                    notchneik_core::t!("p. m.", "PM", "CH")
+                    notchneik_core::t!("PM", "CH")
                 }
                 .to_string()
             });

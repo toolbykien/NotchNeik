@@ -1,44 +1,43 @@
-//! Frame timing.
+//! Định thời khung hình.
 //!
-//! The frame clock thread wakes up "just after" each vertical blank, but how
-//! long after varies by a fraction of a millisecond with thread scheduling.
-//! Fed straight into the springs, that jitter makes every frame advance by a
-//! slightly different amount of time: micro-stutter, most visible at high
-//! refresh rates where a frame is only ~7 ms. [`VsyncTimeline`] locks onto the
-//! display's rhythm instead, so consecutive frames are exactly a whole number
-//! of refresh periods apart.
+//! Luồng đồng hồ khung hình thức dậy "ngay sau" mỗi nhịp vblank, nhưng độ trễ
+//! thay đổi một phần nhỏ của mili-giây tùy bộ lập lịch luồng. Nếu đưa thẳng
+//! vào các lò xo, độ rung này khiến mỗi khung hình tiến thêm một khoảng thời
+//! gian hơi khác nhau: gây giật vi mô, thấy rõ nhất ở tần số quét cao khi mỗi
+//! khung chỉ dài ~7 ms. [`VsyncTimeline`] khóa theo nhịp màn hình để các khung
+//! liên tiếp luôn cách nhau đúng một số nguyên lần chu kỳ làm tươi.
 //!
-//! [`MotionStats`] measures how smoothly one island morph was drawn (for the
-//! log and the CI smoke test).
+//! [`MotionStats`] đo độ mượt khi vẽ một chuyển động biến hình của island
+//! (phục vụ nhật ký và bài kiểm tra khói CI).
 
-/// Phase-locked vblank timeline.
+/// Trục thời gian vblank khóa pha.
 #[derive(Clone, Copy, Debug)]
 pub struct VsyncTimeline {
-    /// Current refresh period estimate (seconds).
+    /// Ước tính chu kỳ làm tươi hiện tại (giây).
     period: f64,
-    /// Period reported by the display mode (seconds); bounds the estimate.
+    /// Chu kỳ do chế độ hiển thị báo (giây); dùng để giới hạn ước tính.
     nominal: f64,
-    /// The last vblank we locked onto (seconds, monotonic).
+    /// Vblank cuối cùng đã khóa vào (giây, đơn điệu).
     last: Option<f64>,
-    /// Score of wake-ups that don't fit the rhythm (far off the grid, or
-    /// extra ones inside a period); fitting ones pay it back.
+    /// Điểm phạt cho các lần thức dậy lệch nhịp (xa lưới hoặc thừa trong cùng
+    /// chu kỳ); các lần đúng nhịp sẽ giảm dần điểm này.
     off_rhythm: u32,
 }
 
-/// Wake-ups further than this many periods apart restart the lock.
+/// Khoảng cách giữa hai lần thức dậy vượt quá số chu kỳ này sẽ khóa lại từ đầu.
 const RESYNC_PERIODS: f64 = 30.0;
-/// How strongly one wake-up pulls the locked phase towards it.
+/// Hệ số kéo pha đã khóa về phía lần thức dậy mới.
 const PHASE_GAIN: f64 = 0.1;
-/// How strongly one wake-up corrects the period estimate.
+/// Hệ số hiệu chỉnh ước tính chu kỳ sau mỗi lần thức dậy.
 const PERIOD_GAIN: f64 = 0.02;
-/// An [`VsyncTimeline::off_rhythm`] score this high means: re-read the
-/// display's rate. (A steady display with 3 ms of wake-up jitter at 144 Hz
-/// stays near 10; locked at 60 Hz on a 144 Hz display it passes 20 within
-/// about a second.)
+/// Điểm [`VsyncTimeline::off_rhythm`] cao tới mức này nghĩa là cần đọc lại
+/// tần số quét của màn hình. (Màn hình ổn định với độ rung 3 ms ở 144 Hz giữ
+/// quanh 10; nếu đang khóa 60 Hz trên màn hình 144 Hz thì sẽ vượt 20 trong
+/// khoảng một giây.)
 pub const OFF_RHYTHM_LIMIT: u32 = 20;
 
 impl VsyncTimeline {
-    /// `period` in seconds (e.g. 1/144). Non-finite or silly values fall back to 60 Hz.
+    /// `period` tính bằng giây (vd. 1/144). Giá trị không hữu hạn hoặc bất hợp lý sẽ quay về 60 Hz.
     pub fn new(period: f64) -> Self {
         let p = sane_period(period);
         Self {
@@ -53,7 +52,7 @@ impl VsyncTimeline {
         self.period
     }
 
-    /// The display mode changed (another monitor, a new refresh rate).
+    /// Chế độ hiển thị đã thay đổi (đổi màn hình, đổi tần số quét).
     pub fn set_nominal_period(&mut self, period: f64) {
         let p = sane_period(period);
         if (p - self.nominal).abs() > 1e-6 {
@@ -64,21 +63,21 @@ impl VsyncTimeline {
         self.off_rhythm = 0;
     }
 
-    /// Forget the phase (the clock was parked); the next wake-up starts afresh.
+    /// Quên pha hiện tại (đồng hồ vừa nghỉ); lần thức dậy tiếp theo bắt đầu lại.
     pub fn reset(&mut self) {
         self.last = None;
         self.off_rhythm = 0;
     }
 
-    /// How badly recent wake-ups miss the rhythm. A sustained high score
-    /// means the display's rate changed under us (60 <-> 144 Hz).
+    /// Mức độ lệch nhịp của các lần thức dậy gần đây. Điểm cao kéo dài nghĩa là
+    /// tần số quét màn hình đã thay đổi (60 <-> 144 Hz).
     pub fn off_rhythm(&self) -> u32 {
         self.off_rhythm
     }
 
-    /// Feed the time a vblank wait returned. Returns the locked timestamp and
-    /// how many refresh periods passed since the previous one (0 = a spurious
-    /// second wake-up within the same period: skip it).
+    /// Nạp thời điểm chờ vblank vừa trả về. Trả về dấu thời gian đã khóa và số
+    /// chu kỳ làm tươi đã trôi qua kể từ lần trước (0 = thức dậy giả lần hai
+    /// trong cùng chu kỳ: bỏ qua).
     pub fn lock(&mut self, raw: f64) -> (f64, u32) {
         let Some(last) = self.last else {
             self.last = Some(raw);
@@ -89,9 +88,9 @@ impl VsyncTimeline {
             self.last = Some(raw);
             return (raw, 1);
         }
-        // Wake-ups only ever come late, never early: one that is up to 3/4
-        // of a period late still belongs to the next vblank (rounding would
-        // count it as two and then drop the next, on-time one as spurious).
+        // Lần thức dậy chỉ có thể trễ chứ không bao giờ sớm: trễ tới 3/4 chu kỳ
+        // vẫn thuộc vblank kế tiếp (nếu làm tròn sẽ đếm thành 2 rồi bỏ qua lần
+        // đúng giờ tiếp theo vì tưởng là giả).
         let n = (elapsed / self.period + 0.25).floor();
         if n < 1.0 {
             self.off_rhythm += 1;
@@ -104,8 +103,8 @@ impl VsyncTimeline {
         } else {
             self.off_rhythm.saturating_sub(1)
         };
-        // Track slow drift (a 59.94 Hz display reporting 60, clock skew)
-        // without passing the per-frame jitter on.
+        // Bám theo độ trôi chậm (màn hình 59.94 Hz báo 60, lệch đồng hồ)
+        // mà không truyền độ rung của từng khung hình sang.
         self.period = (self.period + PERIOD_GAIN * err / n).clamp(self.nominal * 0.97, self.nominal * 1.03);
         let locked = predicted + PHASE_GAIN * err;
         self.last = Some(locked);
@@ -121,7 +120,7 @@ fn sane_period(p: f64) -> f64 {
     }
 }
 
-/// Refresh rate (Hz) to frame period, treating 0/1 ("hardware default") as 60 Hz.
+/// Đổi tần số quét (Hz) sang chu kỳ khung hình; 0/1 ("mặc định phần cứng") coi như 60 Hz.
 pub fn period_for_hz(hz: u32) -> f64 {
     if hz >= 20 {
         1.0 / hz as f64
@@ -130,11 +129,11 @@ pub fn period_for_hz(hz: u32) -> f64 {
     }
 }
 
-/// Present ambient motion (an equalizer, a drifting progress bar) on every
-/// n-th refresh so it runs near `target_fps` without being an uneven
-/// cadence: 144 Hz at 60 fps -> every 2nd frame (72 fps), 60 Hz -> every
-/// frame. Pass the display mode's rate, not a measured one: a 59.94 or
-/// 60.0001 Hz estimate must not flip between two divisors.
+/// Hiển thị chuyển động nền (bộ cân bằng âm, thanh tiến độ trôi) mỗi n nhịp
+/// làm tươi để chạy gần `target_fps` mà vẫn giữ nhịp đều: 144 Hz ở 60 fps ->
+/// mỗi 2 khung (72 fps), 60 Hz -> mỗi khung. Truyền tần số của chế độ hiển
+/// thị thay vì tần số đo được để giá trị 59.94 hay 60.0001 Hz không nhảy qua
+/// lại giữa hai ước số.
 pub fn ambient_divisor(refresh_hz: f64, target_fps: f64) -> u32 {
     if !(refresh_hz.is_finite() && target_fps.is_finite()) || target_fps <= 0.0 {
         return 1;
@@ -142,7 +141,7 @@ pub fn ambient_divisor(refresh_hz: f64, target_fps: f64) -> u32 {
     ((refresh_hz / target_fps + 0.05).floor() as u32).max(1)
 }
 
-/// How smoothly one motion (an island morph) was drawn.
+/// Mức độ mượt khi vẽ một chuyển động (một lần biến hình của island).
 #[derive(Clone, Debug)]
 pub struct MotionStats {
     pub name: &'static str,
@@ -150,11 +149,11 @@ pub struct MotionStats {
     start: f64,
     last: f64,
     pub frames: u32,
-    /// Gaps between drawn frames longer than 1.5 refresh periods.
+    /// Các khoảng cách giữa hai khung hình đã vẽ dài hơn 1.5 chu kỳ làm tươi.
     pub hitches: u32,
-    /// Longest gap between two drawn frames (seconds).
+    /// Khoảng cách dài nhất giữa hai khung hình đã vẽ (giây).
     pub worst_gap: f64,
-    /// Animation time the first frame advanced (seconds).
+    /// Thời gian hoạt ảnh tiến thêm ở khung hình đầu tiên (giây).
     pub first_step: f64,
 }
 
@@ -186,7 +185,7 @@ impl MotionStats {
         self.last - self.start
     }
 
-    /// Mean frames per second over the motion.
+    /// Số khung hình trung bình mỗi giây trong suốt chuyển động.
     pub fn fps(&self) -> f64 {
         let d = self.duration();
         if d > 0.0 {
@@ -196,7 +195,7 @@ impl MotionStats {
         }
     }
 
-    /// One log line, e.g. `motion expand: 44 frames in 302 ms (143.7 fps at 144 Hz), 0 hitches, worst gap 7.1 ms, first step 6.9 ms`.
+    /// Một dòng nhật ký, vd. `motion expand: 44 frames in 302 ms (143.7 fps at 144 Hz), 0 hitches, worst gap 7.1 ms, first step 6.9 ms`.
     pub fn summary(&self) -> String {
         format!(
             "motion {}: {} frames in {:.0} ms ({:.1} fps at {:.0} Hz), {} hitches, worst gap {:.1} ms, first step {:.1} ms",
@@ -216,7 +215,7 @@ impl MotionStats {
 mod tests {
     use super::*;
 
-    /// Deterministic pseudo-random jitter in 0..1.
+    /// Độ rung giả ngẫu nhiên tất định trong 0..1.
     fn jitter(i: u64) -> f64 {
         let x = i.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((x >> 33) % 10_000) as f64 / 10_000.0
@@ -228,7 +227,7 @@ mod tests {
         let mut tl = VsyncTimeline::new(p);
         let mut prev = None;
         for i in 0..2000u64 {
-            // Wake 0.1..0.9 ms after each vblank.
+            // Thức dậy 0.1..0.9 ms sau mỗi vblank.
             let raw = 10.0 + i as f64 * p + 0.0001 + 0.0008 * jitter(i);
             let (t, n) = tl.lock(raw);
             if i > 0 {
@@ -261,7 +260,7 @@ mod tests {
         let p = 1.0 / 144.0;
         let mut tl = VsyncTimeline::new(p);
         tl.lock(1.0);
-        // 0.6 of a period late (a busy scheduler), then the next one on time.
+        // Trễ 0.6 chu kỳ (bộ lập lịch bận), rồi lần tiếp theo đúng giờ.
         let (_, n) = tl.lock(1.0 + 1.6 * p);
         assert_eq!(n, 1);
         let (_, n) = tl.lock(1.0 + 2.0 * p + 0.0001);
@@ -272,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_rate_change_shows_as_off_rhythm() {
-        // Locked at 60 Hz, the display switches to 144 Hz.
+        // Đang khóa ở 60 Hz, màn hình chuyển sang 144 Hz.
         let mut tl = VsyncTimeline::new(1.0 / 60.0);
         for i in 0..10 {
             tl.lock(i as f64 / 60.0);
@@ -313,14 +312,14 @@ mod tests {
 
     #[test]
     fn tracks_a_slightly_slower_display() {
-        // Reports 60 Hz, really 59.94 Hz.
+        // Báo cáo 60 Hz, thực tế là 59.94 Hz.
         let real = 1.0 / 59.94;
         let mut tl = VsyncTimeline::new(1.0 / 60.0);
         for i in 0..3000u64 {
             let (_, n) = tl.lock(i as f64 * real + 0.0003 * jitter(i));
             assert!(i == 0 || n == 1, "frame {i} counted {n} periods");
         }
-        // Within the noise of the jitter (0.3 ms), far from the 60 Hz it reported.
+        // Nằm trong phạm vi nhiễu rung (0.3 ms), khác xa con số 60 Hz báo cáo.
         assert!((tl.period() - real).abs() < 1e-5, "period {} vs {real}", tl.period());
     }
 
@@ -341,7 +340,7 @@ mod tests {
         assert_eq!(ambient_divisor(240.0, 60.0), 4);
         assert_eq!(ambient_divisor(144.0, 30.0), 4);
         assert_eq!(ambient_divisor(f64::NAN, 60.0), 1);
-        // Measured or fractional rates don't flip between two divisors.
+        // Tần số đo được hoặc số lẻ không bị nhảy qua lại giữa hai ước số.
         assert_eq!(ambient_divisor(59.94, 30.0), 2);
         assert_eq!(ambient_divisor(59.0, 30.0), 1 + 1);
         assert_eq!(ambient_divisor(60.0001, 30.0), 2);
@@ -357,7 +356,7 @@ mod tests {
         for i in 1..=40 {
             m.frame(i as f64 * p);
         }
-        m.frame(42.0 * p); // one missed vblank
+        m.frame(42.0 * p); // bỏ lỡ một vblank
         assert_eq!(m.frames, 42);
         assert_eq!(m.hitches, 1);
         assert!((m.worst_gap - 2.0 * p).abs() < 1e-9);

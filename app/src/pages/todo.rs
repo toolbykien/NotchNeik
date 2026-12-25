@@ -14,11 +14,11 @@ use notchneik_core::memo::Memo;
 use notchneik_core::todo::{fmt_due, fmt_time, parse_quick_add, DayEntry, EntrySource, EntryState, MAX_OPEN, MAX_TITLE};
 
 // Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111).
-const TODAY: Text = Text::new("hoy", "today", "hôm nay");
-const ADD_PLACEHOLDER: Text = Text::new("Añadir una tarea…", "Add a task…", "Thêm công việc…");
-const NOTHING: Text = Text::new("Nada para hoy", "Nothing for today", "Không có việc hôm nay");
-const FULL: Text = Text::new("Lleno", "Full", "Đầy");
-const PLANNER: Text = Text::new("Calendario", "Calendar", "Lịch");
+const TODAY: Text = Text::new("today", "hôm nay");
+const ADD_PLACEHOLDER: Text = Text::new("Add a task…", "Thêm công việc…");
+const NOTHING: Text = Text::new("Nothing for today", "Không có việc hôm nay");
+const FULL: Text = Text::new("Full", "Đầy");
+const PLANNER: Text = Text::new("Calendar", "Lịch");
 
 /// Bộ đếm, ô nhập và các hàng (dp, tương đối theo phần thân 420×140).
 const COUNTER: (f32, f32, f32, f32) = (40.0, 40.0, 64.0, 22.0);

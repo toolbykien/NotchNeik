@@ -22,55 +22,47 @@ use notchneik_core::todo::{
 };
 
 // Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111).
-const TODAY: Text = Text::new("Hoy", "Today", "Hôm nay");
-const NO_DATE: Text = Text::new("Sin fecha", "No date", "Chưa có ngày");
-const NOTHING_ON_DAY: Text = Text::new("Nada este día", "Nothing on this day", "Không có việc ngày này");
-const ADD_NO_DATE: Text = Text::new("Añadir sin fecha…", "Add without a date…", "Thêm việc chưa có ngày…");
+const TODAY: Text = Text::new("Today", "Hôm nay");
+const NO_DATE: Text = Text::new("No date", "Chưa có ngày");
+const NOTHING_ON_DAY: Text = Text::new("Nothing on this day", "Không có việc ngày này");
+const ADD_NO_DATE: Text = Text::new("Add without a date…", "Thêm việc chưa có ngày…");
 const WEEKDAYS: [Text; 7] = [
-    Text::new("L", "M", "T2"),
-    Text::new("M", "T", "T3"),
-    Text::new("X", "W", "T4"),
-    Text::new("J", "T", "T5"),
-    Text::new("V", "F", "T6"),
-    Text::new("S", "S", "T7"),
-    Text::new("D", "S", "CN"),
+    Text::new("M", "T2"),
+    Text::new("T", "T3"),
+    Text::new("W", "T4"),
+    Text::new("T", "T5"),
+    Text::new("F", "T6"),
+    Text::new("S", "T7"),
+    Text::new("S", "CN"),
 ];
-const BACK: Text = Text::new("Atrás", "Back", "Quay lại");
-const DAY: Text = Text::new("Día", "Day", "Ngày");
-const TIME: Text = Text::new("Hora", "Time", "Giờ");
-const NOTE: Text = Text::new("Nota", "Note", "Ghi chú");
-const TITLE_PLACEHOLDER: Text = Text::new("Título de la tarea", "Task title", "Tiêu đề công việc");
-const NOTE_PLACEHOLDER: Text = Text::new("Añadir una nota…", "Add a note…", "Thêm ghi chú…");
-const HINT: Text = Text::new(
-    "Pulse un día del calendario para moverla",
-    "Click a day in the calendar to move it",
-    "Nhấn một ngày trên lịch để dời",
-);
-const DELETE: Text = Text::new("Eliminar", "Delete", "Xóa");
-const SAVE: Text = Text::new("Guardar", "Save", "Lưu");
-const COMPLETE: Text = Text::new("Completar", "Complete", "Hoàn thành");
+const BACK: Text = Text::new("Back", "Quay lại");
+const DAY: Text = Text::new("Day", "Ngày");
+const TIME: Text = Text::new("Time", "Giờ");
+const NOTE: Text = Text::new("Note", "Ghi chú");
+const TITLE_PLACEHOLDER: Text = Text::new("Task title", "Tiêu đề công việc");
+const NOTE_PLACEHOLDER: Text = Text::new("Add a note…", "Thêm ghi chú…");
+const HINT: Text = Text::new("Click a day in the calendar to move it", "Nhấn một ngày trên lịch để dời");
+const DELETE: Text = Text::new("Delete", "Xóa");
+const SAVE: Text = Text::new("Save", "Lưu");
+const COMPLETE: Text = Text::new("Complete", "Hoàn thành");
 // Nút đóng trình chỉnh sửa danh sách (không đánh dấu hoàn thành gì cả).
-const LIST_DONE: Text = Text::new("Listo", "Done", "Xong");
-const REOPEN: Text = Text::new("Reabrir", "Reopen", "Mở lại");
+const LIST_DONE: Text = Text::new("Done", "Xong");
+const REOPEN: Text = Text::new("Reopen", "Mở lại");
 const NO_TIME: &str = "—";
-const LIST: Text = Text::new("Lista", "List", "Danh sách");
-const REPEAT: Text = Text::new("Repetir", "Repeat", "Lặp lại");
-const NEW_LIST_ITEM: Text = Text::new("Nueva lista…", "New list…", "Danh sách mới…");
-const RENAME: Text = Text::new("Renombrar", "Rename", "Đổi tên");
-const MONTH: Text = Text::new("Mes", "Month", "Tháng");
-const NEXT_7_DAYS: Text = Text::new("Próximos 7 días", "Next 7 days", "7 ngày tới");
-const NOTHING_THIS_WEEK: Text = Text::new(
-    "Nada en los próximos 7 días",
-    "Nothing in the next 7 days",
-    "Không có việc trong 7 ngày tới",
-);
+const LIST: Text = Text::new("List", "Danh sách");
+const REPEAT: Text = Text::new("Repeat", "Lặp lại");
+const NEW_LIST_ITEM: Text = Text::new("New list…", "Danh sách mới…");
+const RENAME: Text = Text::new("Rename", "Đổi tên");
+const MONTH: Text = Text::new("Month", "Tháng");
+const NEXT_7_DAYS: Text = Text::new("Next 7 days", "7 ngày tới");
+const NOTHING_THIS_WEEK: Text = Text::new("Nothing in the next 7 days", "Không có việc trong 7 ngày tới");
 /// Độ mờ của chấm đánh dấu một lần lặp trong tương lai.
 const GHOST_ALPHA: f32 = 0.45;
 /// Kéo thả: màu nền của ngày đích và chiều rộng của hàng bóng mờ.
 const DROP_ALPHA: f32 = 0.25;
 const GHOST_W: f32 = 220.0;
 /// Tên của một danh sách mới.
-const NEW_LIST: Text = Text::new("Nueva lista", "New list", "Danh sách mới");
+const NEW_LIST: Text = Text::new("New list", "Danh sách mới");
 
 /// Bộ chọn, menu và trình chỉnh sửa danh sách (D72).
 const CHIP_SIZE: f32 = 12.5;
@@ -268,7 +260,7 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
         ui.c.text(&NOTHING_ON_DAY, empty_r, &empty);
     }
     let w = weekday_name(p.selected);
-    let placeholder = notchneik_core::tf!("Añadir el {w}…", "Add on {w}…", "Thêm vào {w}…");
+    let placeholder = notchneik_core::tf!("Add on {w}…", "Thêm vào {w}…");
     let field = ui.text_field(wid("planner.day.add"), at(l.day_add), &mut p.day_buf, &placeholder, MAX_TITLE);
     // Khi đủ 200 việc đang mở, ô nhập vẫn giữ lại nội dung đã gõ (D72).
     if field.submitted && !full {

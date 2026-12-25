@@ -1,6 +1,6 @@
-//! NotchNeik Bento Studio control kit: unified glass Bento containers,
-//! aurora-gradient pill toggles, true animated sliding segmented controls,
-//! DAW-style capsule sliders, inline pill steppers, and floating popovers.
+//! Bộ điều khiển NotchNeik Bento Studio: khung Bento dạng kính đồng nhất,
+//! nút gạt chuyển màu aurora, thanh chọn phân đoạn trượt mượt,
+//! thanh trượt dạng viên nang, bộ đếm tăng giảm và menu thả xuống.
 
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
@@ -10,18 +10,18 @@ use notchneik_core::settings_layout::step_value;
 use notchneik_core::settings_theme::SettingsColors;
 use std::collections::HashMap;
 
-/// Duration for toggle & segmented pill slide animations (s).
+/// Thời lượng hoạt ảnh trượt của nút gạt và thanh chọn phân đoạn (giây).
 const SLIDE_S: f32 = 0.16;
-/// Stepper press-and-hold delay & repeat interval (s).
+/// Độ trễ và chu kỳ lặp khi nhấn giữ bộ đếm bước (giây).
 const HOLD_DELAY: f64 = 0.45;
 const HOLD_EVERY: f64 = 0.08;
-/// Popover menu row height.
+/// Chiều cao mỗi hàng trong menu thả xuống.
 const MENU_ITEM_H: f32 = 28.0;
-/// Compact card & control corner radii.
+/// Bán kính bo góc gọn cho thẻ và nút điều khiển.
 const CARD_R: f32 = 10.0;
 const BTN_R: f32 = 7.0;
 const BTN_H: f32 = 26.0;
-/// Kept for module compatibility (new pill toggle omits redundant "On/Off" text).
+/// Giữ lại để tương thích module (nút gạt kiểu mới không hiển thị chữ "Bật/Tắt").
 pub const SWITCH_LABEL_W: f32 = 0.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +178,7 @@ impl Ctl {
     }
 }
 
-/// Unified compact container wrapping a group of rows with hairline inner dividers.
+/// Khung gọn thống nhất bọc một nhóm hàng có đường phân cách mảnh bên trong.
 pub fn card(ui: &mut Ui, group: Rect, rows: &[Rect], c: &SettingsColors) {
     card_box(ui, group, c);
     for w in rows.windows(2) {
@@ -187,7 +187,7 @@ pub fn card(ui: &mut Ui, group: Rect, rows: &[Rect], c: &SettingsColors) {
     }
 }
 
-/// Single elevated compact glass container (`10dp` radius).
+/// Khung kính gọn nổi đơn lẻ (bo góc `10dp`).
 pub fn card_box(ui: &mut Ui, r: Rect, c: &SettingsColors) {
     let dark = c.card.luminance() < 0.5;
     let shadow_a = if dark { 0.18 } else { 0.04 };
@@ -208,7 +208,7 @@ pub fn card_box(ui: &mut Ui, r: Rect, c: &SettingsColors) {
     }
 }
 
-/// Compact row with optional tinted squircle icon badge, semibold title, and muted subtitle.
+/// Hàng gọn kèm biểu tượng bo góc tùy chọn, tiêu đề đậm vừa và phụ đề mờ.
 pub fn row(ui: &mut Ui, r: Rect, icon: Option<(Icon, Color)>, title: &str, subtitle: Option<&str>, ctl_w: f32, c: &SettingsColors) -> Rect {
     let mut x = r.x + 14.0;
     if let Some((ico, col)) = icon {
@@ -231,7 +231,7 @@ pub fn row(ui: &mut Ui, r: Rect, icon: Option<(Icon, Color)>, title: &str, subti
     Rect::new(r.right() - right_w - 14.0, r.y, right_w, r.h)
 }
 
-/// Compact Aurora gradient pill toggle (`36×20dp`).
+/// Nút gạt dạng viên nang Aurora gọn (`36×20dp`).
 pub fn toggle_switch(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, on: bool) -> Option<bool> {
     let c = ctl.c();
     let r = Rect::new(slot.right() - 36.0, slot.center().y - 10.0, 36.0, 20.0);
@@ -242,7 +242,7 @@ pub fn toggle_switch(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, on: b
     let t = ctl.slide(ui, id, target, 1.0);
     let dark = c.card.luminance() < 0.5;
 
-    // Inactive recessed track
+    // Rãnh chìm khi tắt
     if t < 1.0 {
         let base = if dark {
             Color::rgba(1.0, 1.0, 1.0, 0.12)
@@ -252,11 +252,11 @@ pub fn toggle_switch(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, on: b
         ui.c.fill_rrect(r, r.h / 2.0, if resp.hovered { c.hover } else { base });
         ui.c.stroke_rrect(r.inset(0.5, 0.5), r.h / 2.0 - 0.5, c.border, 1.0);
     }
-    // Active calm accent track
+    // Rãnh màu nhấn khi bật
     if t > 0.0 {
         ui.c.fill_rrect(r, r.h / 2.0, c.on.with_alpha(t));
     }
-    // Floating circular thumb
+    // Nút tròn nổi
     let d = if resp.hovered { 15.0 } else { 14.0 };
     let kx = r.x + 3.0 + d / 2.0 + t * (r.w - 6.0 - d);
     let ky = r.center().y;
@@ -282,7 +282,7 @@ fn drag_outcome(held: Option<f32>, released: Option<f32>, keyed: Option<f32>, va
     }
 }
 
-/// Compact capsule slider with Aurora gradient fill and circular thumb.
+/// Thanh trượt viên nang gọn với nền chuyển màu Aurora và nút tròn.
 pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: f32, range: (f32, f32, f32)) -> SliderOut {
     let (min, max, step) = range;
     let c = ctl.c();
@@ -302,7 +302,7 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
     let shown = held.or(released).or(keyed).unwrap_or(value);
     let f = if max > min { (shown - min) / (max - min) } else { 0.0 };
 
-    // Recessed slim track
+    // Rãnh mảnh chìm
     ui.c.fill_rrect(track, 2.25, c.off.with_alpha(0.28));
     if min < 0.0 && max > 0.0 {
         let zero_f = (-min / (max - min)).clamp(0.0, 1.0);
@@ -318,7 +318,7 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
         let fill = Rect::new(track.x, track.y, (track.w * f).max(4.5), track.h);
         ui.c.fill_rrect(fill, 2.25, c.selected);
     }
-    // Crisp circular thumb
+    // Nút tròn sắc nét
     let kx = track.x + track.w * f;
     let ky = track.center().y;
     let d = if resp.hovered || resp.pressed { 15.5 } else { 14.0 };
@@ -341,8 +341,8 @@ pub fn slider_live(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: 
     drag_outcome(held, released, keyed, value)
 }
 
-/// True horizontal animated pill segmented control. Falls back to `dropdown`
-/// automatically if labels exceed the available slot width in any language.
+/// Thanh chọn phân đoạn ngang có hoạt ảnh trượt mượt. Tự chuyển sang `dropdown`
+/// nếu nhãn vượt quá chiều rộng khả dụng ở bất kỳ ngôn ngữ nào.
 pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &[&str], selected: usize) -> Option<usize> {
     let n = labels.len();
     if n == 0 {
@@ -373,7 +373,7 @@ pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &
     );
     ui.c.stroke_rrect(bar.inset(0.5, 0.5), BTN_R - 0.5, c.border, 1.0);
 
-    // Smoothly sliding active capsule
+    // Viên nang đang chọn trượt mượt
     let pos = ctl.slide(ui, id, selected as f32, n as f32);
     let active_r = Rect::new(bar.x + 2.5 + pos * seg_w, bar.y + 2.5, seg_w, bar.h - 5.0);
     ui.c.fill_rrect(active_r, BTN_R - 2.0, c.selected.with_alpha(if dark { 0.18 } else { 0.13 }));
@@ -401,7 +401,7 @@ pub fn segmented(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &
     out
 }
 
-/// Compact capsule dropdown trigger opening a floating glass popover.
+/// Nút mở menu thả xuống dạng kính nổi.
 pub fn dropdown(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &[&str], selected: usize) -> Option<usize> {
     let c = ctl.c();
     let st = TextStyle::new(12.0).weight(Weight::Medium).color(c.text);
@@ -448,7 +448,7 @@ pub fn dropdown(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, labels: &[
     out
 }
 
-/// Compact inline capsule stepper: `[ −  |  value  |  + ]`.
+/// Bộ đếm bước nội tuyến gọn: `[ −  |  giá trị  |  + ]`.
 pub fn stepper(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: u32, range: (u32, u32, u32), label: &str) -> Option<u32> {
     let c = ctl.c();
     let pill_w = slot.w.clamp(112.0, 136.0);
@@ -520,7 +520,7 @@ pub fn stepper(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, value: u32,
     out.filter(|v| *v != value)
 }
 
-/// Interactive gallery tile with Aurora gradient selection rim and soft outer glow.
+/// Ô chọn mẫu tương tác với viền Aurora và ánh sáng nền dịu.
 pub fn choice_tile(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, r: Rect, selected: bool) -> bool {
     let c = ctl.c();
     let resp = ui.interact(id, r, CursorKind::Hand);
@@ -534,7 +534,7 @@ pub fn choice_tile(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, r: Rect, selected: 
     (resp.clicked || key == Some(CtlKey::Activate)) && !selected
 }
 
-/// Accent-tinted compact pill action button ("Open", "Reset").
+/// Nút hành động gọn màu nhấn ("Mở", "Đặt lại").
 pub fn link_button(ui: &mut Ui, ctl: &mut Ctl, id: WidgetId, slot: Rect, label: &str) -> bool {
     let c = ctl.c();
     let st = TextStyle::new(12.0).weight(Weight::Semibold).color(c.selected);

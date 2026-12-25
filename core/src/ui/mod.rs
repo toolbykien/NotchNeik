@@ -1,4 +1,4 @@
-//! Domain module: `ui`.
+//! Mô-đun miền nghiệp vụ: `ui`.
 
 pub mod equalizer;
 pub mod frametime;

@@ -1,27 +1,27 @@
-//! Rendering: Direct2D on the GPU, presented through DirectComposition, with
-//! a software fallback that pushes a DIB with `UpdateLayeredWindowIndirect`.
+//! Kết xuất đồ họa: Direct2D trên GPU, hiển thị qua DirectComposition, kèm
+//! chế độ dự phòng bằng phần mềm đẩy DIB qua `UpdateLayeredWindowIndirect`.
 //!
-//! The island window is a fixed-size, per-pixel-alpha layered window that is
-//! big enough for the largest island (the widest, tallest expanded page plus
-//! spring overshoot). The island is drawn centred in it, so nothing moves or
-//! resizes while it morphs: its centre stays on one pixel and its edges glide
-//! at sub-pixel precision.
+//! Cửa sổ island là một cửa sổ layered kích thước cố định có alpha từng pixel,
+//! đủ lớn cho island ở kích thước cực đại (trang mở rộng rộng nhất, cao nhất
+//! cộng thêm độ vọt lò xo). Island được vẽ căn giữa bên trong nên không có gì
+//! di chuyển hay đổi kích thước khi biến hình: tâm nằm cố định trên một pixel
+//! còn các cạnh trượt mượt ở độ chính xác sub-pixel.
 //!
-//! GPU renderer (any Direct3D 11 device, WARP included): frames go to a
-//! premultiplied-alpha flip-model swap chain that DWM composes on the vblank,
-//! with no CPU copies. DWM shows them in a window of their own that takes
-//! no input (`window::create_visual_window`); the layered island window's
-//! own bitmap then only carries an invisible hit-test mask (alpha 1/255
-//! where the island takes the mouse, pen and touch, 0 elsewhere), so
-//! transparent pixels stay click-through and tap-through as before.
+//! Trình kết xuất GPU (mọi thiết bị Direct3D 11, kể cả WARP): các khung hình
+//! được đưa vào swap chain mô hình flip có premultiplied alpha mà DWM ghép
+//! theo nhịp vblank, không sao chép qua CPU. DWM hiển thị chúng trong một cửa
+//! sổ riêng không nhận đầu vào (`window::create_visual_window`); bitmap riêng
+//! của cửa sổ layered island khi đó chỉ chứa mặt nạ hit-test vô hình (alpha
+//! 1/255 ở nơi island nhận chuột, bút và cảm ứng, 0 ở nơi khác), để các pixel
+//! trong suốt vẫn xuyên chuột và xuyên chạm như trước.
 //!
-//! Software renderer (no Direct3D or DirectComposition, e.g. under Wine, or
-//! after repeated device loss): the frame itself is the window's bitmap, and
-//! each frame only copies the rectangle the island covers.
+//! Trình kết xuất phần mềm (không có Direct3D hoặc DirectComposition, ví dụ
+//! chạy dưới Wine, hoặc sau nhiều lần mất thiết bị): bản thân khung hình là
+//! bitmap của cửa sổ, và mỗi khung hình chỉ sao chép hình chữ nhật island chiếm.
 //!
-//! All drawing coordinates are DIPs; the render target's DPI is set to the
-//! monitor DPI so Direct2D does the scaling. Frames are only produced while
-//! something animates, so idle CPU stays at zero.
+//! Mọi tọa độ vẽ đều tính bằng DIP; DPI của render target được đặt theo DPI
+//! màn hình để Direct2D tự co giãn. Khung hình chỉ được tạo khi có chuyển động,
+//! nên mức dùng CPU khi nghỉ luôn bằng không.
 // Những phần chưa dùng sẽ được dùng ở các kế hoạch tiếp theo (Nhạc, Kệ tệp, cài đặt).
 #![allow(dead_code)]
 
@@ -65,23 +65,23 @@ pub use types::{ts, Align, Image, ImageData, TextStyle, Weight};
 
 // ---------------------------------------------------------------- Gfx
 
-/// Which renderer draws the frames.
+/// Trình kết xuất nào đang vẽ các khung hình.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Renderer {
-    /// Direct2D on a Direct3D 11 device (`warp` = Microsoft's software
-    /// rasterizer), presented through DirectComposition.
+    /// Direct2D trên thiết bị Direct3D 11 (`warp` = trình rasterizer phần mềm
+    /// của Microsoft), hiển thị qua DirectComposition.
     Gpu { warp: bool },
-    /// Direct2D in software, pushed with `UpdateLayeredWindowIndirect`.
+    /// Direct2D bằng phần mềm, đẩy lên bằng `UpdateLayeredWindowIndirect`.
     Software,
 }
 
-/// Where the island takes the mouse while the GPU renderer draws (the
-/// layered window's own bitmap: alpha 1/255 inside, 0 elsewhere). DIPs.
+/// Vùng island nhận chuột khi trình kết xuất GPU vẽ (bitmap riêng của cửa sổ
+/// layered: alpha 1/255 bên trong, 0 ở bên ngoài). Đơn vị DIP.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitMask {
-    /// A plain rectangle (the open island and its forgiving margin).
+    /// Hình chữ nhật đơn thuần (island khi mở rộng và lề dễ bấm của nó).
     pub rect: Option<Rect>,
-    /// The island silhouette: body, bottom corner radius, shoulder.
+    /// Đường dáng island: thân, bán kính góc dưới, độ rộng vai.
     pub notch: Option<(Rect, f32, f32)>,
 }
 
@@ -94,9 +94,8 @@ impl HitMask {
         [a, b].into_iter().flatten().reduce(union_rect)
     }
 
-    /// Whether `p` (DIPs) is inside the mask: the same shapes the mask is
-    /// filled with, so the app's own tests agree with where the window takes
-    /// the mouse.
+    /// Kiểm tra `p` (DIP) có nằm trong mặt nạ không: dùng cùng hình khối với
+    /// khi tô mặt nạ để bài test của ứng dụng khớp với vùng nhận chuột của cửa sổ.
     pub fn contains(&self, p: Point) -> bool {
         self.rect.is_some_and(|r| r.contains(p))
             || self
@@ -105,9 +104,8 @@ impl HitMask {
     }
 }
 
-/// `p` inside [`notch_segments`]' outline: from the top edge down, the body
-/// with rounded bottom corners, and the concave shoulders flaring into the
-/// edge beside it.
+/// `p` có nằm trong đường bao [`notch_segments`] không: từ mép trên đi xuống,
+/// phần thân với góc dưới bo tròn và hai vai lõm xòe ra mép trên hai bên.
 pub(super) fn in_notch(body: Rect, radius: f32, shoulder: f32, p: Point) -> bool {
     if shoulder <= 0.0 {
         if p.x < body.x || p.x >= body.right() || p.y < body.y || p.y >= body.bottom() {
@@ -123,14 +121,14 @@ pub(super) fn in_notch(body: Rect, radius: f32, shoulder: f32, p: Point) -> bool
     }
     if p.x >= body.x && p.x < body.right() {
         let r = radius.min(body.h).min(body.w / 2.0).max(0.0);
-        // max/min, not clamp (see in_rounded_rect).
+        // Dùng max/min thay vì clamp (xem in_rounded_rect).
         let cx = p.x.max(body.x + r).min(body.right() - r);
         let cy = p.y.min(body.bottom() - r);
         return (p.x - cx).hypot(p.y - cy) <= r;
     }
-    // A shoulder: the corner between the edge and the body's side, outside
-    // the arc from `shoulder` out along the edge to `shoulder` down the side
-    // (an ellipse when the body is shorter than that).
+    // Một bên vai: phần góc giữa mép trên và cạnh bên của thân, nằm ngoài cung
+    // tròn nối từ vị trí cách `shoulder` dọc mép trên tới cách `shoulder` dọc
+    // cạnh bên (thành hình elip nếu thân thấp hơn mức đó).
     let (sw, sh) = (shoulder.max(0.0), shoulder.max(0.0).min(body.h));
     let out = if p.x < body.x { body.x - p.x } else { p.x - body.right() };
     if sw <= 0.0 || sh <= 0.0 || out > sw || p.y >= sh {
@@ -146,13 +144,13 @@ pub(super) fn dib_capacity(w: i32, h: i32) -> (i32, i32) {
     (((w.max(1) + 63) / 64) * 64, ((h.max(1) + 63) / 64) * 64)
 }
 
-/// Smallest rectangle holding both.
+/// Hình chữ nhật nhỏ nhất chứa cả hai hình.
 pub fn union_rect(a: Rect, b: Rect) -> Rect {
     let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(x0, y0, a.right().max(b.right()) - x0, a.bottom().max(b.bottom()) - y0)
 }
 
-/// `r` (DIPs) as whole pixels, grown outwards by `pad` px and clamped to `w`×`h`.
+/// Quy đổi `r` (DIP) ra pixel nguyên, nới ra ngoài `pad` px và giới hạn trong `w`×`h`.
 pub fn px_rect(r: Rect, scale: f32, pad: i32, w: i32, h: i32) -> RECT {
     RECT {
         left: (((r.x * scale).floor() as i32) - pad).clamp(0, w),
@@ -162,7 +160,7 @@ pub fn px_rect(r: Rect, scale: f32, pad: i32, w: i32, h: i32) -> RECT {
     }
 }
 
-/// Smallest pixel rectangle holding both.
+/// Hình chữ nhật pixel nhỏ nhất chứa cả hai.
 pub fn px_union(a: RECT, b: RECT) -> RECT {
     if a.right <= a.left || a.bottom <= a.top {
         return b;
@@ -178,7 +176,7 @@ pub fn px_union(a: RECT, b: RECT) -> RECT {
     }
 }
 
-/// Scale by `s` about `p`.
+/// Phóng to/thu nhỏ theo tỉ lệ `s` quanh điểm `p`.
 pub fn scale_about(p: Point, s: f32) -> Matrix3x2 {
     Matrix3x2 {
         M11: s,
@@ -190,9 +188,9 @@ pub fn scale_about(p: Point, s: f32) -> Matrix3x2 {
     }
 }
 
-/// Text layouts are cached by everything that shapes them (not colour):
-/// these and the text. The text is the inner key, looked up as `&str`, so a
-/// hit allocates nothing (O43).
+/// Layout văn bản được lưu cache theo mọi yếu tố định hình nó (trừ màu):
+/// các thuộc tính này và chuỗi văn bản. Chuỗi là khóa bên trong, tra cứu bằng
+/// `&str` nên khi hit cache không cần cấp phát bộ nhớ (O43).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct LayoutKey {
     size: u32,
@@ -220,70 +218,70 @@ pub(super) const CLEAR: D2D1_COLOR_F = D2D1_COLOR_F {
 pub struct Gfx {
     pub d2d: ID2D1Factory,
     pub dwrite: IDWriteFactory,
-    /// Where drawing goes right now: the frame, or an offscreen layer.
+    /// Đích vẽ hiện tại: khung hình chính hoặc một lớp offscreen.
     pub(super) rt: ID2D1RenderTarget,
-    /// The frame's render target; brushes and bitmaps are created on it.
+    /// Render target của khung hình chính; brush và bitmap được tạo trên nó.
     pub(super) main: ID2D1RenderTarget,
     gpu: Option<GpuTarget>,
     soft: SoftTarget,
-    /// Brush for the hit mask, on the software target.
+    /// Brush dành cho mặt nạ hit-test, tạo trên đích vẽ phần mềm.
     pub(super) mask_brush: ID2D1SolidColorBrush,
     pub(super) hwnd: HWND,
-    /// The window the GPU renderer's frames show in (made with the first GPU
-    /// target), and where it was last put: (x, y, w, h) in screen pixels.
+    /// Cửa sổ hiển thị khung hình của trình kết xuất GPU (tạo cùng GPU target
+    /// đầu tiên) và vị trí đặt gần nhất: (x, y, w, h) theo pixel màn hình.
     pub(super) visual: Option<HWND>,
     pub(super) visual_at: Option<(i32, i32, i32, i32)>,
-    /// The app shows the island; the visual window goes with it.
+    /// Ứng dụng đang hiện island; cửa sổ visual đi kèm theo trạng thái này.
     pub(super) shown: bool,
-    /// Surface (= window) size in pixels.
+    /// Kích thước bề mặt (= cửa sổ) tính bằng pixel.
     pub(super) surf_w: i32,
     pub(super) surf_h: i32,
     pub dpi: f32,
     pub(super) brush: ID2D1SolidColorBrush,
     pub(super) round_stroke: ID2D1StrokeStyle,
-    /// The system UI font family (Segoe UI Variable / Segoe UI).
+    /// Họ font UI của hệ thống (Segoe UI Variable / Segoe UI).
     pub(super) system_family: Vec<u16>,
-    /// The family text is written in now: the look's font, else the system's.
+    /// Họ font đang dùng để vẽ chữ: font của look, nếu không có thì font hệ thống.
     pub(super) family: Vec<u16>,
-    /// How content is painted (the theme).
+    /// Cách nội dung được tô màu (theme).
     pub(super) look: &'static Look,
     /// Màu nhấn của Rusty Files thay cho màu xanh của NotchNeik (D157), nếu dùng giao diện của nó.
     pub(super) accent: Option<Color>,
     /// Theo kích thước, độ đậm, xuống dòng và ngôn ngữ (locale của DirectWrite, D147).
     pub(super) formats: HashMap<(u32, Weight, bool, notchneik_core::i18n::Lang), IDWriteTextFormat>,
-    /// Text layouts with the frame they were last used in.
+    /// Các layout văn bản kèm số thứ tự khung hình dùng gần nhất.
     pub(super) layouts: HashMap<LayoutKey, HashMap<String, (IDWriteTextLayout, u64)>>,
-    /// How many layouts `layouts` holds.
+    /// Số lượng layout đang lưu trong `layouts`.
     pub(super) layout_count: usize,
     pub(super) bitmaps: HashMap<u64, ID2D1Bitmap>,
     pub(super) icon_geoms: HashMap<Icon, Vec<(ID2D1PathGeometry, bool)>>,
-    /// The last few shapes drawn (O37).
+    /// Vài hình khối gần nhất đã vẽ (O37).
     pub(super) shapes: ShapeCache<ID2D1PathGeometry>,
-    /// The frame each cached bitmap was last drawn in (O22: they age out like
-    /// the text layouts; with the glass the GPU is never released, and a day
-    /// of songs used to keep up to 48 old covers).
+    /// Khung hình gần nhất mà mỗi bitmap trong cache được vẽ (O22: chúng hết hạn
+    /// như layout văn bản; khi dùng kính GPU không bao giờ được giải phóng, nên
+    /// phát nhạc cả ngày trước đây giữ tới 48 ảnh bìa cũ).
     pub(super) used_bitmaps: HashMap<u64, u64>,
-    /// Whether each pushed shape mask really pushed a layer (to balance pops).
+    /// Ghi nhận mỗi mặt nạ hình khối có thực sự đẩy một layer không (để pop cân đối).
     pub(super) mask_stack: Vec<bool>,
-    /// Offscreen layers for [`Canvas::layered`], reused frame to frame.
+    /// Các lớp offscreen cho [`Canvas::layered`], tái sử dụng giữa các khung hình.
     pub(super) layers: Vec<ID2D1BitmapRenderTarget>,
     pub(super) layers_used: usize,
     pub(super) frame_no: u64,
-    /// Pixels the software present copies this frame.
+    /// Vùng pixel mà lần present phần mềm của khung hình này sao chép.
     pub(super) dirty: RECT,
-    /// The next software present must copy the whole surface.
+    /// Lần present phần mềm tiếp theo phải sao chép toàn bộ bề mặt.
     pub(super) soft_full: bool,
-    /// GPU renderer allowed (not forced off, not given up after failures).
+    /// Cho phép dùng trình kết xuất GPU (chưa bị tắt ép, chưa bỏ cuộc do lỗi).
     pub(super) gpu_allowed: bool,
-    /// The GPU renderer was released while idle (or not created yet: the app
-    /// starts parked, O5); it comes back on `wake`.
+    /// Trình kết xuất GPU đã được giải phóng khi nghỉ (hoặc chưa tạo: ứng dụng
+    /// khởi động ở trạng thái đỗ, O5); nó bật lại khi gọi `wake`.
     pub(super) gpu_parked: bool,
-    /// GPU failures in a row (a long healthy run forgives earlier ones).
+    /// Số lần lỗi GPU liên tiếp (chạy ổn định đủ lâu sẽ xóa bỏ các lỗi cũ).
     pub(super) gpu_failures: u32,
     /// Thiết bị đang được tạo trên luồng `notchneik-gpu` và thời điểm bắt đầu (O30).
     gpu_pending: Option<(std::sync::mpsc::Receiver<Result<MadeDevice>>, std::time::Instant)>,
     pub(super) gpu_frames: u32,
-    /// The renderer switched (GPU lost or started) since the app last asked.
+    /// Trình kết xuất vừa đổi (mất GPU hoặc vừa khởi động) từ lần hỏi trước.
     pub(super) renderer_changed: bool,
     /// Shader và các texture của kính (chỉ GPU, tạo khi dùng lần đầu; D113).
     pub(super) glass: Option<GlassPass>,
@@ -299,7 +297,7 @@ pub struct Gfx {
 }
 
 pub(super) fn pick_font_family(dwrite: &IDWriteFactory) -> Vec<u16> {
-    // Windows 11 ships "Segoe UI Variable"; Windows 10 has "Segoe UI".
+    // Windows 11 có sẵn "Segoe UI Variable"; Windows 10 dùng "Segoe UI".
     unsafe {
         let mut coll: Option<IDWriteFontCollection> = None;
         if dwrite.GetSystemFontCollection(&mut coll, false).is_ok() {
@@ -318,7 +316,7 @@ pub(super) fn pick_font_family(dwrite: &IDWriteFactory) -> Vec<u16> {
     wide("Segoe UI").into_iter().chain(Some(0)).collect()
 }
 
-/// `NOTCHNEIK_RENDERER=software` forces the software renderer (troubleshooting).
+/// `NOTCHNEIK_RENDERER=software` ép dùng trình kết xuất phần mềm (gỡ lỗi).
 pub(super) fn gpu_wanted() -> bool {
     !std::env::var("NOTCHNEIK_RENDERER").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software"))
 }
@@ -441,12 +439,12 @@ impl Gfx {
         }
     }
 
-    /// Paint NotchNeik's blue with `accent` (D157), or as it is with `None`.
+    /// Tô màu xanh của NotchNeik bằng `accent` (D157), hoặc giữ nguyên khi `None`.
     pub fn set_accent(&mut self, accent: Option<Color>) {
         self.accent = accent;
     }
 
-    /// The colour to paint for `c`: the look's, with the accent in place of the blue.
+    /// Màu thực tế để tô cho `c`: màu của look, thay màu xanh bằng màu nhấn.
     pub(super) fn paint(&self, c: Color) -> Color {
         accented(self.look.paint(c), self.accent)
     }
@@ -455,7 +453,7 @@ impl Gfx {
         accented(self.look.paint_text(c), self.accent)
     }
 
-    /// Paint with `look` from the next frame on.
+    /// Tô màu theo `look` từ khung hình tiếp theo.
     pub fn set_look(&mut self, look: &'static Look) {
         if std::ptr::eq(self.look, look) {
             return;
@@ -470,25 +468,26 @@ impl Gfx {
         }
     }
 
-    /// Drawing on the GPU path, but with Microsoft's software rasterizer
-    /// (WARP or the Basic Render Driver): fine for correctness, not for timing.
+    /// Đang vẽ theo đường dẫn GPU nhưng bằng trình rasterizer phần mềm của
+    /// Microsoft (WARP hoặc Basic Render Driver): đúng về hiển thị nhưng không
+    /// dùng để đo hiệu năng GPU.
     pub fn software_gpu(&self) -> bool {
         self.gpu.as_ref().is_some_and(|g| g.soft_adapter)
     }
 
-    /// The GPU renderer draws: the window's bitmap must carry the hit mask.
+    /// Trình kết xuất GPU đang vẽ: bitmap của cửa sổ phải mang mặt nạ hit-test.
     pub fn needs_hit_mask(&self) -> bool {
         self.gpu.is_some()
     }
 
-    /// Whether the renderer switched since the last call. The window's own
-    /// bitmap then holds the other renderer's content (a hit mask, or a
-    /// software frame): the app must redraw and push everything again.
+    /// Trình kết xuất có thay đổi từ lần gọi trước không. Khi đó bitmap riêng
+    /// của cửa sổ đang giữ nội dung của trình kia (mặt nạ hit-test hoặc khung
+    /// phần mềm): ứng dụng phải vẽ lại và đẩy lại toàn bộ.
     pub fn take_renderer_changed(&mut self) -> bool {
         std::mem::take(&mut self.renderer_changed)
     }
 
-    /// Size the surface (and so the window) to `w`×`h` pixels.
+    /// Đặt kích thước bề mặt (và cửa sổ) thành `w`×`h` pixel.
     pub fn set_surface(&mut self, w: i32, h: i32) -> Result<()> {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == (self.surf_w, self.surf_h) {
@@ -507,7 +506,7 @@ impl Gfx {
         Ok(())
     }
 
-    /// Switch drawing to `main` (a new renderer): device resources start over.
+    /// Chuyển việc vẽ sang `main` (trình kết xuất mới): khởi tạo lại tài nguyên thiết bị.
     pub(super) fn use_main(&mut self, main: ID2D1RenderTarget) -> Result<()> {
         setup_target(&main);
         self.brush = unsafe { main.CreateSolidColorBrush(&d2d_color(Color::white(1.0)), None)? };
@@ -518,7 +517,7 @@ impl Gfx {
         Ok(())
     }
 
-    /// Start (or restart) the GPU renderer when it's allowed and missing.
+    /// Khởi động (hoặc khởi động lại) trình kết xuất GPU khi được phép và chưa có.
     pub(super) fn ensure_gpu(&mut self) {
         if self.gpu.is_some() || !self.gpu_allowed || self.gpu_parked || self.surf_w <= 0 {
             return;
@@ -610,7 +609,7 @@ impl Gfx {
 
     pub(super) fn gpu_failed(&mut self, e: windows::core::Error) {
         self.gpu_failures += 1;
-        // DirectComposition missing (Wine, very old systems) won't come back.
+        // Thiếu DirectComposition (Wine, hệ thống quá cũ) sẽ không tự có lại.
         if e.code() == E_NOTIMPL || self.gpu_failures >= 3 {
             self.gpu_allowed = false;
             crate::pinfo!("renderer: software (GPU unavailable: {e})");
@@ -619,8 +618,8 @@ impl Gfx {
         }
     }
 
-    /// The device was lost (driver update, GPU reset) or a call failed:
-    /// draw in software until the GPU renderer can be rebuilt.
+    /// Mất thiết bị (cập nhật driver, reset GPU) hoặc một lệnh gọi thất bại:
+    /// vẽ bằng phần mềm cho tới khi dựng lại được trình kết xuất GPU.
     pub(super) fn gpu_lost(&mut self, what: &str, e: windows::core::Error) {
         crate::pwarn!("GPU renderer lost at {what} ({e})");
         self.drop_gpu();
@@ -631,12 +630,12 @@ impl Gfx {
         }
     }
 
-    /// Let go of the GPU device and draw in software from the next frame.
+    /// Giải phóng thiết bị GPU và vẽ bằng phần mềm từ khung hình tiếp theo.
     pub(super) fn drop_gpu(&mut self) {
         // Lớp kính nằm trên thiết bị: đi cùng với nó.
         self.glass = None;
         self.gpu = None;
-        // The software renderer draws in the island's own window.
+        // Trình kết xuất phần mềm vẽ trực tiếp trên cửa sổ riêng của island.
         if let Some(v) = self.visual {
             unsafe {
                 let _ = ShowWindow(v, SW_HIDE);
@@ -651,8 +650,8 @@ impl Gfx {
         }
     }
 
-    /// Idle for a while: release the GPU device and the frame caches so the
-    /// process sits near the software renderer's memory. `wake` brings it back.
+    /// Nghỉ một lúc: giải phóng thiết bị GPU và các cache khung hình để bộ nhớ
+    /// tiến trình gần với trình kết xuất phần mềm. `wake` sẽ bật lại.
     pub fn release_gpu_for_idle(&mut self) {
         // Thiết bị đang tạo dở sẽ tự được giải phóng trên luồng của nó khi không thể bàn giao.
         self.gpu_pending = None;
@@ -668,7 +667,7 @@ impl Gfx {
         crate::pinfo!("renderer: GPU released while idle");
     }
 
-    /// Something will move: the GPU renderer may start again at the next frame.
+    /// Sắp có chuyển động: cho phép khởi động lại trình kết xuất GPU ở khung tiếp theo.
     pub fn wake(&mut self) {
         self.gpu_parked = false;
     }
@@ -809,13 +808,13 @@ impl Gfx {
         }
     }
 
-    /// The look content is painted in now.
+    /// Look hiện tại mà nội dung đang được tô màu theo.
     pub fn look(&self) -> &'static Look {
         self.look
     }
 
-    /// Start a frame; `dirty` is the part of the surface (pixels) that changes.
-    /// Returns a canvas in DIPs.
+    /// Bắt đầu một khung hình; `dirty` là phần bề mặt (pixel) thay đổi.
+    /// Trả về canvas theo đơn vị DIP.
     pub fn begin(&mut self, dirty: RECT) -> Result<Canvas<'_>> {
         self.ensure_gpu();
         self.layers_used = 0;
@@ -841,7 +840,7 @@ impl Gfx {
             if self.gpu.is_some() {
                 self.main.Clear(Some(&CLEAR));
             } else {
-                // Only the dirty part: the rest of the DIB is already clear.
+                // Chỉ xóa vùng bẩn: phần còn lại của DIB đã trong suốt sẵn.
                 let s = self.scale();
                 let d = self.dirty;
                 let r = D2D_RECT_F {
@@ -863,11 +862,11 @@ impl Gfx {
         })
     }
 
-    /// Finish the frame. Evicts bitmaps and text layouts that weren't used
-    /// recently once the caches grow large.
+    /// Kết thúc khung hình. Dọn các bitmap và layout văn bản lâu không dùng
+    /// khi cache phình lớn.
     pub fn end(&mut self) -> Result<()> {
         self.glass_drawn = false;
-        // Balance any shape masks a caller forgot to pop.
+        // Cân bằng mọi mặt nạ hình khối mà nơi gọi quên pop.
         while let Some(pushed) = self.mask_stack.pop() {
             if pushed {
                 unsafe { self.main.PopLayer() };
@@ -908,7 +907,7 @@ impl Gfx {
         }
     }
 
-    /// Show the frame. The window sits at (`x`, `y`) screen pixels.
+    /// Hiển thị khung hình. Cửa sổ đặt tại (`x`, `y`) theo pixel màn hình.
     pub fn present(&mut self, x: i32, y: i32) -> Result<()> {
         self.sync_layered_reset();
         if self.gpu.is_some() {
@@ -936,8 +935,8 @@ impl Gfx {
         r
     }
 
-    /// GPU renderer: put the visual window where the island's window is,
-    /// (`x`, `y`) at the surface's size, before a frame shows in it.
+    /// Trình kết xuất GPU: đặt cửa sổ visual đúng vị trí cửa sổ island (`x`, `y`)
+    /// với kích thước bề mặt trước khi hiển thị khung hình trong đó.
     pub(super) fn place_visual(&mut self, x: i32, y: i32) {
         let Some(v) = self.visual else { return };
         let at = (x, y, self.surf_w, self.surf_h);
@@ -957,8 +956,8 @@ impl Gfx {
         }
     }
 
-    /// The app shows or hides the island: the visual window follows while
-    /// the GPU renderer draws in it.
+    /// Ứng dụng hiện hoặc ẩn island: cửa sổ visual đi kèm khi trình kết xuất
+    /// GPU đang vẽ trong nó.
     /// Cửa sổ hiển thị của DirectComposition, nếu trình kết xuất GPU đang dùng nó.
     pub fn visual_hwnd(&self) -> Option<HWND> {
         self.visual.filter(|_| self.gpu.is_some() && self.visual_at.is_some())
@@ -973,9 +972,9 @@ impl Gfx {
         }
     }
 
-    /// GPU renderer: update the window's own bitmap, an invisible mask that
-    /// decides where the island takes the mouse. `prev` is the last mask
-    /// pushed (only the area of either is redrawn).
+    /// Trình kết xuất GPU: cập nhật bitmap riêng của cửa sổ — mặt nạ vô hình
+    /// quyết định vùng nào island nhận chuột. `prev` là mặt nạ đã đẩy lần trước
+    /// (chỉ vẽ lại hợp của hai vùng).
     pub fn push_hit_mask(&mut self, x: i32, y: i32, mask: &HitMask, prev: Option<&HitMask>) -> Result<()> {
         self.sync_layered_reset();
         let s = self.scale();
@@ -1021,7 +1020,7 @@ impl Gfx {
         Ok(())
     }
 
-    /// An offscreen layer the size of the surface (see [`Canvas::layered`]).
+    /// Một lớp offscreen kích thước bằng bề mặt (xem [`Canvas::layered`]).
     pub(super) fn layer(&mut self) -> Result<ID2D1BitmapRenderTarget> {
         let i = self.layers_used;
         self.layers_used += 1;
@@ -1086,8 +1085,8 @@ impl Gfx {
         Ok(f)
     }
 
-    /// A text layout, reused across frames: at 144 fps re-shaping every
-    /// string every frame would be most of the frame's CPU time.
+    /// Layout văn bản, tái sử dụng giữa các khung hình: ở 144 fps, định hình lại
+    /// mọi chuỗi mỗi khung hình sẽ chiếm phần lớn thời gian CPU.
     pub(super) fn layout(&mut self, s: &str, st: &TextStyle, w: f32, h: f32) -> Result<IDWriteTextLayout> {
         let (w, h) = (w.max(1.0), h.max(1.0));
         let key = LayoutKey {
@@ -1144,8 +1143,9 @@ impl Gfx {
         Ok(layout)
     }
 
-    /// Hit-test a multi-line wrapped string at `(px, py)` relative to the layout top-left,
-    /// returning a Unicode scalar (`char`) index in `0..=s.chars().count()`.
+    /// Hit-test chuỗi nhiều dòng có xuống hàng tại `(px, py)` tương đối so với
+    /// góc trên-trái của layout, trả về chỉ số ký tự Unicode scalar (`char`)
+    /// trong khoảng `0..=s.chars().count()`.
     pub fn hit_test_text(&mut self, s: &str, st: &TextStyle, max_w: f32, px: f32, py: f32) -> usize {
         if s.is_empty() {
             return 0;
@@ -1192,15 +1192,14 @@ impl Gfx {
         Ok(bmp)
     }
 
-    /// Build Direct2D geometry from parsed SVG segments.
+    /// Tạo geometry Direct2D từ các đoạn đường dẫn SVG đã phân tích.
     pub fn path_geometry(&self, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
         make_path(&self.d2d, segs, close_fill)
     }
 
-    /// Like [`Gfx::path_geometry`], but the last shapes are kept (O37): the
-    /// silhouette, its hit mask and a still arc are the same frame after frame.
-    /// Path geometries belong to the factory, not the device: they outlive
-    /// the GPU.
+    /// Giống [`Gfx::path_geometry`], nhưng giữ lại vài hình khối gần nhất (O37):
+    /// dáng island, mặt nạ hit-test và cung tròn đứng yên lặp lại qua từng khung hình.
+    /// Path geometry thuộc về factory, không phải device: chúng sống lâu hơn GPU.
     pub fn shape(&mut self, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
         let d2d = &self.d2d;
         self.shapes.get_or(segs, close_fill, || make_path(d2d, segs, close_fill))
@@ -1224,7 +1223,7 @@ impl Gfx {
     }
 }
 
-/// A Direct2D path from `segs` (filled and closed with `close_fill`).
+/// Đường dẫn Direct2D tạo từ `segs` (tô nền và khép kín khi `close_fill`).
 pub(super) fn make_path(d2d: &ID2D1Factory, segs: &[Seg], close_fill: bool) -> Result<ID2D1PathGeometry> {
     unsafe {
         let geo = d2d.CreatePathGeometry()?;
@@ -1283,8 +1282,8 @@ pub(super) fn make_path(d2d: &ID2D1Factory, segs: &[Seg], close_fill: bool) -> R
                         sink.BeginFigure(pt(cur.0, cur.1), begin);
                         open = true;
                     }
-                    // Flatten to Béziers ourselves: native arc support varies
-                    // between Direct2D implementations (Wine draws chords).
+                    // Tự làm phẳng thành đường Bézier: hỗ trợ arc gốc khác nhau giữa
+                    // các bản triển khai Direct2D (Wine vẽ thành dây cung thẳng).
                     for c in notchneik_core::svgpath::arc_to_cubics(cur.0, cur.1, rx, ry, rot, large, sweep, x, y) {
                         sink.AddBezier(&D2D1_BEZIER_SEGMENT {
                             point1: pt(c[0], c[1]),
@@ -1310,7 +1309,7 @@ pub(super) fn make_path(d2d: &ID2D1Factory, segs: &[Seg], close_fill: bool) -> R
     }
 }
 
-/// recently used last (O37).
+/// Bộ nhớ đệm hình khối, phần tử dùng gần nhất nằm cuối (O37).
 pub(super) struct ShapeCache<G> {
     items: Vec<(Vec<Seg>, bool, G)>,
 }

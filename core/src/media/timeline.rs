@@ -1,23 +1,23 @@
-//! Playback position extrapolation.
+//! Ngoại suy vị trí phát lại.
 //!
-//! Media sessions (Windows GSMTC) report a position snapshot that is only
-//! "current as of" its update time, and many players update it rarely. To drive
-//! a progress bar and synced lyrics we extrapolate from that snapshot.
+//! Phiên media (Windows GSMTC) chỉ báo ảnh chụp vị trí tại thời điểm cập nhật,
+//! và nhiều trình phát cập nhật rất thưa. Để thanh tiến độ và lời đồng bộ chạy
+//! mượt, ta ngoại suy từ ảnh chụp đó.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Timeline {
-    /// Position in seconds at `sampled_at`.
+    /// Vị trí (giây) tại thời điểm `sampled_at`.
     pub position_s: f64,
-    /// Track length in seconds (0 when unknown).
+    /// Thời lượng bài hát (giây, 0 khi không rõ).
     pub duration_s: f64,
-    /// Monotonic clock (seconds) when `position_s` was valid.
+    /// Đồng hồ đơn điệu (giây) khi `position_s` còn hợp lệ.
     pub sampled_at: f64,
     pub playing: bool,
-    /// Playback rate (1.0 normal, 0.0 playing but stalled).
+    /// Tốc độ phát (1.0 bình thường, 0.0 đang phát nhưng bị treo/đệm).
     pub rate: f64,
 }
 
-/// `rate`, or 1.0 when it makes no sense. 0.0 stands: a stalled video.
+/// Trả về `rate`, hoặc 1.0 nếu giá trị vô nghĩa. Giữ nguyên 0.0 cho video bị đệm.
 pub fn usable_rate(rate: f64) -> f64 {
     if rate.is_finite() && rate >= 0.0 {
         rate
@@ -37,7 +37,7 @@ impl Timeline {
         }
     }
 
-    /// Estimated position at monotonic time `now`, clamped to the track.
+    /// Vị trí ước tính ở thời gian đơn điệu `now`, kẹp trong độ dài bài.
     pub fn position_at(&self, now: f64) -> f64 {
         let mut p = self.position_s;
         if self.playing {
@@ -50,7 +50,7 @@ impl Timeline {
         p.max(0.0)
     }
 
-    /// 0..=1 progress, or 0 when duration is unknown.
+    /// Tiến độ 0..=1, hoặc 0 khi không rõ thời lượng.
     pub fn progress_at(&self, now: f64) -> f32 {
         if self.duration_s <= 0.0 {
             0.0
@@ -63,15 +63,15 @@ impl Timeline {
         self.duration_s > 0.5
     }
 
-    /// Fill a blank report from what the same track showed before.
+    /// Bù dữ liệu cho báo cáo rỗng từ thông tin trước đó của cùng bài hát.
     ///
-    /// Some players (Firefox and browsers built on it, such as Zen) now and
-    /// then report a timeline with no length in the middle of a track, often
-    /// with no position either. Taken as it is, the bar and the synced lyrics
-    /// vanish until the next full report, which may not come before a pause
-    /// and play. `shown` is the same track's last timeline: its length stays,
-    /// and a report with no position either keeps counting from where
-    /// `shown` is at `now`. A report with a length is returned as it is.
+    /// Một số trình phát (Firefox và trình duyệt cùng nhân như Zen) đôi khi
+    /// gửi timeline không có thời lượng giữa chừng bài, thường kèm cả vị trí
+    /// rỗng. Nếu nhận nguyên trạng, thanh tiến độ và lời đồng bộ sẽ biến mất
+    /// cho tới báo cáo đầy đủ kế tiếp (có khi phải chờ tạm dừng rồi phát lại).
+    /// `shown` là timeline gần nhất của cùng bài: giữ lại thời lượng, và nếu
+    /// vị trí cũng rỗng thì tiếp tục đếm từ chỗ của `shown` tại `now`. Báo cáo
+    /// đã có thời lượng sẽ được giữ nguyên.
     pub fn or_length_of(self, shown: &Timeline, now: f64) -> Timeline {
         if self.has_duration() || !shown.has_duration() {
             return self;
@@ -93,14 +93,13 @@ impl Timeline {
     }
 }
 
-/// A seek the player hasn't confirmed yet.
+/// Lệnh tua mà trình phát chưa xác nhận.
 ///
-/// Players report their position on their own schedule, so the first reports
-/// after a seek can still be from before it; passed on, they would pull the
-/// bar and lyrics back to where they were until a fresh report pushed them
-/// forward again. Reports that disagree with the seek are held back until one
-/// agrees or [`PendingSeek::CONFIRM_S`] passes (the seek didn't take: then the
-/// player's word stands).
+/// Trình phát báo vị trí theo lịch riêng, nên vài báo cáo đầu sau khi tua vẫn
+/// mang giá trị trước khi tua; nếu nhận luôn, thanh tiến độ và lời bài hát sẽ
+/// bị kéo giật ngược lại. Các báo cáo lệch với vị trí tua sẽ bị chặn lại cho
+/// đến khi có một báo cáo khớp hoặc quá [`PendingSeek::CONFIRM_S`] (lệnh tua
+/// thất bại, khi đó tin theo trình phát).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PendingSeek {
     target_s: f64,
@@ -108,13 +107,13 @@ pub struct PendingSeek {
 }
 
 impl PendingSeek {
-    /// How long a seek may go unconfirmed.
+    /// Thời gian tối đa chờ xác nhận lệnh tua.
     pub const CONFIRM_S: f64 = 3.0;
-    /// A report this close to where the seek should be by now confirms it
-    /// (Apple Music reports about half a second behind, and unevenly).
+    /// Báo cáo nằm gần vị trí tua dự kiến trong ngưỡng này xem như đã xác nhận
+    /// (Apple Music thường báo chậm khoảng nửa giây và không đều).
     pub const TOLERANCE_S: f64 = 1.5;
 
-    /// A seek to `target_s`, asked for at monotonic time `now`.
+    /// Lệnh tua tới `target_s`, yêu cầu tại thời gian đơn điệu `now`.
     pub fn new(target_s: f64, now: f64) -> Self {
         Self { target_s, at: now }
     }
@@ -123,13 +122,12 @@ impl PendingSeek {
         self.target_s
     }
 
-    /// The confirmation window is over.
+    /// Đã hết thời gian chờ xác nhận.
     pub fn expired(&self, now: f64) -> bool {
         now - self.at >= Self::CONFIRM_S
     }
 
-    /// Whether `report` (read at `now`) still predates the seek and should be
-    /// held back.
+    /// Liệu `report` (đọc tại `now`) vẫn cũ hơn lệnh tua và cần giữ chặn không.
     pub fn holds(&self, report: &Timeline, now: f64) -> bool {
         if self.expired(now) {
             return false;
@@ -146,15 +144,14 @@ impl PendingSeek {
     }
 }
 
-/// A steady clock for synced lyrics, fed every frame with the player's
-/// position estimate.
+/// Đồng hồ ổn định cho lời bài hát đồng bộ, nhận ước tính vị trí từ trình phát
+/// ở mỗi khung hình.
 ///
-/// Some players report a jumpy position (Apple Music for Windows is the worst
-/// for it): each report can land a few hundred milliseconds off the last
-/// one. Followed directly, the lyrics stutter and can flick back a line. This
-/// clock runs at the playback rate on its own and eases towards the reports
-/// instead, never running backwards while playing; a big difference (a seek,
-/// a new track) is taken at once.
+/// Một số trình phát báo vị trí giật cục (Apple Music trên Windows tệ nhất):
+/// mỗi báo cáo có thể lệch vài trăm mili-giây so với lần trước. Nếu bám trực
+/// tiếp, lời sẽ khựng và nháy lùi một dòng. Đồng hồ này tự chạy theo tốc độ
+/// phát và kéo dần về phía báo cáo, không bao giờ chạy lùi khi đang phát; độ
+/// lệch lớn (tua bài, đổi bài) được nhận ngay.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LyricClock {
     t: f64,
@@ -162,20 +159,20 @@ pub struct LyricClock {
 }
 
 impl LyricClock {
-    /// Differences bigger than this are seeks, not jitter.
+    /// Độ lệch lớn hơn ngưỡng này là tua bài, không phải rung lắc.
     pub const JUMP_S: f64 = 1.0;
-    /// How fast the clock eases onto the reports (time constant, seconds).
+    /// Tốc độ đồng hồ kéo về phía báo cáo (hằng số thời gian, giây).
     pub const EASE_S: f64 = 0.6;
-    /// A gap between frames this long means the lyrics weren't shown meanwhile.
+    /// Khoảng trống giữa hai khung hình dài đến mức này nghĩa là lời vừa bị ẩn.
     pub const GAP_S: f64 = 0.5;
 
-    /// Forget the past (new track, lyrics shown again).
+    /// Xóa lịch sử (bài mới, hiện lại lời bài hát).
     pub fn reset(&mut self) {
         self.last_now = None;
     }
 
-    /// The position (seconds) the lyrics should show at `now`, given the
-    /// player's estimate `pos` and whether it is playing at `rate`.
+    /// Vị trí (giây) mà lời bài hát nên hiển thị tại `now`, dựa trên ước tính
+    /// `pos` của trình phát và trạng thái phát ở tốc độ `rate`.
     pub fn tick(&mut self, now: f64, pos: f64, playing: bool, rate: f64) -> f64 {
         let dt = self.last_now.map_or(f64::INFINITY, |l| now - l);
         self.last_now = Some(now);
@@ -243,19 +240,19 @@ mod tests {
 
     #[test]
     fn pending_seek_holds_stale_reports_only() {
-        // At 100 s on the clock, a song at 30 s is dragged to 200 s.
+        // Ở giây 100, bài đang phát tại giây 30 được kéo tới giây 200.
         let seek = PendingSeek::new(200.0, 100.0);
-        // The player's next report still says ~31 s: held.
+        // Báo cáo tiếp theo của trình phát vẫn báo ~31 giây: bị chặn.
         assert!(seek.holds(&Timeline::new(30.0, 260.0, 99.0, true), 100.5));
-        // Its report from after the seek, half a second behind (Apple Music): passed.
+        // Báo cáo sau lệnh tua, trễ nửa giây (kiểu Apple Music): cho qua.
         assert!(!seek.holds(&Timeline::new(200.7, 260.0, 101.2, true), 101.2));
-        // Paused: the target doesn't move.
+        // Đang tạm dừng: đích không dịch chuyển.
         assert!(!seek.holds(&Timeline::new(200.0, 260.0, 100.0, false), 102.0));
         assert!(seek.holds(&Timeline::new(30.0, 260.0, 100.0, false), 102.0));
-        // A seek past the end lands on the end.
+        // Tua vượt cuối bài sẽ đáp xuống đúng cuối bài.
         let end = PendingSeek::new(300.0, 100.0);
         assert!(!end.holds(&Timeline::new(260.0, 260.0, 100.5, true), 100.5));
-        // Unconfirmed for CONFIRM_S: the player's word stands again.
+        // Không được xác nhận suốt CONFIRM_S: quay lại tin trình phát.
         assert!(seek.expired(100.0 + PendingSeek::CONFIRM_S));
         assert!(!seek.holds(&Timeline::new(33.0, 260.0, 103.0, true), 100.0 + PendingSeek::CONFIRM_S));
     }
@@ -278,7 +275,7 @@ mod tests {
         let mut worst: f64 = 0.0;
         for i in 0..600 {
             let now = i as f64 / 60.0;
-            // A report that jumps +-0.3 s every half second.
+            // Báo cáo nhảy +-0.3 giây mỗi nửa giây.
             let jitter = if (i / 30) % 2 == 0 { 0.3 } else { -0.3 };
             let t = c.tick(now, 5.0 + now + jitter, true, 1.0);
             assert!(t >= prev, "ran backwards at frame {i}: {t} < {prev}");
@@ -295,27 +292,27 @@ mod tests {
         let mut c = LyricClock::default();
         c.tick(0.0, 10.0, true, 1.0);
         c.tick(1.0 / 60.0, 10.0 + 1.0 / 60.0, true, 1.0);
-        // Seek back 30 s.
+        // Tua lùi 30 giây.
         assert_eq!(c.tick(2.0 / 60.0, 3.0, true, 1.0), 3.0);
-        // Paused: exactly the player's position, even backwards.
+        // Tạm dừng: lấy đúng vị trí trình phát, kể cả lùi lại.
         assert_eq!(c.tick(3.0 / 60.0, 2.5, false, 1.0), 2.5);
-        // Hidden for a while: snaps to the report.
+        // Bị ẩn một lúc: nhảy thẳng theo báo cáo.
         c.tick(4.0 / 60.0, 2.5, true, 1.0);
         assert_eq!(c.tick(10.0, 50.0, true, 1.0), 50.0);
     }
 
     #[test]
     fn blank_report_keeps_the_tracks_length_and_place() {
-        // Shown: 72 s into a 212 s song at 100 s on the clock, playing.
+        // Đang hiển thị: giây 72 trong bài dài 212 giây ở mốc 100 giây, đang phát.
         let shown = Timeline::new(72.0, 212.0, 100.0, true);
-        // Zen sends no length and no position at 130 s: the song goes on at 102 s.
+        // Zen không gửi thời lượng lẫn vị trí tại mốc 130 giây: bài tiếp tục ở giây 102.
         let blank = Timeline::new(0.0, 0.0, 130.0, true);
         let t = blank.or_length_of(&shown, 130.0);
         assert!(t.has_duration());
         assert_eq!(t.duration_s, 212.0);
         assert!((t.position_at(130.0) - 102.0).abs() < 1e-9);
         assert!((t.position_at(131.0) - 103.0).abs() < 1e-9);
-        // Paused in the same blank report: it stops where it is.
+        // Tạm dừng trong cùng báo cáo rỗng: đứng yên đúng vị trí.
         let t = Timeline::new(0.0, 0.0, 130.0, false).or_length_of(&shown, 130.0);
         assert!(!t.playing);
         assert!((t.position_at(150.0) - 102.0).abs() < 1e-9);
@@ -326,7 +323,7 @@ mod tests {
         let shown = Timeline::new(72.0, 212.0, 100.0, true);
         let t = Timeline::new(95.0, 0.0, 120.0, true).or_length_of(&shown, 120.0);
         assert_eq!((t.position_s, t.duration_s, t.sampled_at), (95.0, 212.0, 120.0));
-        // Never past the end.
+        // Không bao giờ vượt quá cuối bài.
         let t = Timeline::new(300.0, 0.0, 120.0, true).or_length_of(&shown, 120.0);
         assert_eq!(t.position_s, 212.0);
     }
@@ -334,10 +331,10 @@ mod tests {
     #[test]
     fn full_reports_and_lengthless_tracks_pass_unchanged() {
         let shown = Timeline::new(72.0, 212.0, 100.0, true);
-        // A full report (a seek, the next song) wins as it is.
+        // Báo cáo đầy đủ (tua, chuyển bài) được dùng nguyên vẹn.
         let full = Timeline::new(5.0, 180.0, 120.0, true);
         assert_eq!(full.or_length_of(&shown, 120.0), full);
-        // A stream that never had a length stays without one.
+        // Luồng phát trực tiếp chưa từng có thời lượng thì vẫn không có.
         let live = Timeline::new(0.0, 0.0, 100.0, true);
         let blank = Timeline::new(0.0, 0.0, 120.0, true);
         assert_eq!(blank.or_length_of(&live, 120.0), blank);

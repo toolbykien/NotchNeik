@@ -7,35 +7,35 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-/// Misses are re-checked after 3 days (LRCLIB grows every day).
+/// Kết quả không tìm thấy được kiểm tra lại sau 3 ngày (LRCLIB cập nhật mỗi ngày).
 pub const NEGATIVE_TTL_S: i64 = 3 * 24 * 3600;
-/// Plain-only hits are re-checked after 30 days in case synced lyrics appeared.
+/// Kết quả chỉ có lời thuần được kiểm tra lại sau 30 ngày phòng khi có lời đồng bộ mới.
 pub const PLAIN_TTL_S: i64 = 30 * 24 * 3600;
 
-/// One file in the lyrics cache.
+/// Một tệp trong bộ nhớ đệm lời bài hát.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CacheEntry {
-    /// Format version.
+    /// Phiên bản định dạng.
     #[serde(default)]
     pub v: u32,
-    /// The lookup that wrote it ([`CacheEntry::LOOKUP`]); 0 in files from
-    /// before it was recorded.
+    /// Phiên bản tra cứu đã ghi tệp này ([`CacheEntry::LOOKUP`]); 0 với các tệp
+    /// cũ trước khi trường này được lưu.
     #[serde(default)]
     pub lookup: u32,
-    /// Unix seconds when LRCLIB was asked.
+    /// Dấu thời gian Unix (giây) khi truy vấn LRCLIB.
     pub fetched_at: i64,
-    /// The matched record; `None` records a miss.
+    /// Bản ghi khớp; `None` ghi nhận không tìm thấy.
     #[serde(default)]
     pub record: Option<LrclibRecord>,
 }
 
 impl CacheEntry {
     pub const VERSION: u32 = 1;
-    /// Raised whenever the lookup learns to find songs it used to miss
-    /// (2: subtitle tags and "Song - Artist" video titles; 3: artists
-    /// joined with "y" and the search by title alone, D119; 4: pipe
-    /// separators and keeping the channel name in `title_guesses`), so
-    /// misses from an older lookup are asked again instead of kept for 3 days.
+    /// Tăng giá trị này mỗi khi thuật toán tra cứu tìm được thêm bài hát từng
+    /// bị bỏ sót (2: thẻ phụ đề và tiêu đề video "Song - Artist"; 3: nghệ sĩ
+    /// nối bằng "y" và tìm theo tên bài riêng lẻ, D119; 4: dấu phân cách `|`
+    /// và giữ tên kênh trong `title_guesses`), để các lần hụt từ thuật toán cũ
+    /// được hỏi lại ngay thay vì giữ suốt 3 ngày.
     pub const LOOKUP: u32 = 4;
 
     pub fn new(record: Option<LrclibRecord>, now: i64) -> Self {
@@ -48,34 +48,34 @@ impl CacheEntry {
     }
 }
 
-/// Whether `e` can be used without asking LRCLIB again.
+/// Liệu `e` có thể dùng lại mà không cần truy vấn LRCLIB nữa không.
 pub fn is_fresh(e: &CacheEntry, now: i64) -> bool {
     if let Some(r) = &e.record {
-        // Synced lyrics and instrumental flags don't go stale.
+        // Lời đồng bộ và cờ nhạc không lời không bao giờ hết hạn.
         if r.has_synced() || r.instrumental {
             return true;
         }
     } else if e.lookup < CacheEntry::LOOKUP {
-        // A miss from a lookup that knew fewer ways to find the song.
+        // Lần hụt từ thuật toán tra cứu cũ biết ít cách tìm hơn.
         return false;
     }
     let age = now - e.fetched_at;
     if age < -24 * 3600 {
-        // Written "in the future": the clock was wrong; don't trust it.
+        // Ghi ở "tương lai": đồng hồ hệ thống từng bị sai, không tin cậy.
         return false;
     }
     let ttl = if e.record.is_some() { PLAIN_TTL_S } else { NEGATIVE_TTL_S };
     age < ttl
 }
 
-/// Whether a record answers the lookup (lyrics or a definite "instrumental").
+/// Bản ghi có trả lời được truy vấn không (có lời hoặc xác định là nhạc không lời).
 pub fn usable(r: &LrclibRecord) -> bool {
     r.instrumental || lyrics_from_record(r).is_some()
 }
 
-/// The lyrics to show for a record: synced when available, else plain.
-/// `None` for instrumentals and records without real text (fewer than
-/// `MIN_LINES` lines: a title, a lone "♪").
+/// Lời bài hát cần hiển thị cho một bản ghi: ưu tiên đồng bộ, sau đó là thuần.
+/// Trả về `None` với nhạc không lời và bản ghi không có nội dung thực (ít hơn
+/// `MIN_LINES` dòng: chỉ có tiêu đề hoặc một ký tự "♪").
 pub fn lyrics_from_record(r: &LrclibRecord) -> Option<Lyrics> {
     if r.instrumental {
         return None;
@@ -92,14 +92,14 @@ pub fn lyrics_from_record(r: &LrclibRecord) -> Option<Lyrics> {
             return Some(l);
         }
     }
-    // "Synced" text without usable timestamps still reads as plain lyrics.
+    // Văn bản gắn nhãn "synced" nhưng không có dấu thời gian vẫn đọc như lời thuần.
     synced.map(trim_blank_edges).filter(|l| l.text_lines() >= MIN_LINES)
 }
 
-/// The lyrics to show while a `playing_s`-second track plays. Synced
-/// lyrics stay synced only when the record is about as long; otherwise
-/// (a music video's intro, a radio edit) they would light up the wrong
-/// lines, so they're shown unsynced.
+/// Lời bài hát hiển thị khi đang phát bản nhạc dài `playing_s` giây. Lời đồng
+/// bộ chỉ giữ đồng bộ khi thời lượng bản ghi xấp xỉ bài đang phát; nếu không
+/// (MV có đoạn mở đầu, bản radio edit) chúng sẽ sáng sai dòng, nên hiển thị ở
+/// dạng không đồng bộ.
 pub fn lyrics_for(r: &LrclibRecord, playing_s: u32) -> Option<Lyrics> {
     let l = lyrics_from_record(r)?;
     if !l.synced || timing_fits(r.duration, playing_s) {
@@ -115,8 +115,8 @@ pub fn lyrics_for(r: &LrclibRecord, playing_s: u32) -> Option<Lyrics> {
     Some(trim_blank_edges(Lyrics { lines, synced: false }))
 }
 
-/// Drop blank rows at the start and end of unsynced lyrics (blank rows
-/// in between are stanza breaks and stay).
+/// Bỏ các dòng trống ở đầu và cuối lời không đồng bộ (dòng trống ở giữa là
+/// khoảng ngắt đoạn nên giữ nguyên).
 pub fn trim_blank_edges(mut l: Lyrics) -> Lyrics {
     if !l.synced {
         while l.lines.last().is_some_and(|x| x.text.trim().is_empty()) {
@@ -128,7 +128,7 @@ pub fn trim_blank_edges(mut l: Lyrics) -> Lyrics {
     l
 }
 
-/// Whole seconds for LRCLIB's duration match; 0 when unknown.
+/// Làm tròn sang giây nguyên để so khớp thời lượng LRCLIB; 0 khi không rõ.
 pub fn duration_secs(d: f64) -> u32 {
     if d.is_finite() && d > 0.5 {
         d.round().min(u32::MAX as f64) as u32
@@ -137,13 +137,13 @@ pub fn duration_secs(d: f64) -> u32 {
     }
 }
 
-/// Delay before the n-th delayed retry (0-based attempt that just failed).
+/// Thời gian chờ trước lần thử lại trễ thứ n (chỉ số lần thử vừa thất bại tính từ 0).
 pub fn retry_delay(attempt: u32) -> Duration {
     Duration::from_secs(if attempt == 0 { 30 } else { 120 })
 }
 
-/// Which cache files to delete: none while `files.len() <= max`, else the
-/// oldest ones (unknown times first) down to `keep`.
+/// Chọn các tệp bộ nhớ đệm cần xóa: không xóa khi `files.len() <= max`, ngược
+/// lại xóa các tệp cũ nhất (không rõ thời gian xếp trước) cho tới còn `keep`.
 pub fn prune_victims(mut files: Vec<(Option<SystemTime>, PathBuf)>, max: usize, keep: usize) -> Vec<PathBuf> {
     if files.len() <= max {
         return Vec::new();
@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(breaker_wait(2, Some(9999)), Some(Duration::from_secs(900)), "có giới hạn trần");
     }
 
-    // Fixtures are original placeholder text, not real lyrics.
+    // Dữ liệu test là văn bản giả gốc, không phải lời bài hát thật.
     fn rec(synced: Option<&str>, plain: Option<&str>, instrumental: bool) -> LrclibRecord {
         LrclibRecord {
             id: 1,
@@ -230,12 +230,12 @@ mod tests {
         let rows: Vec<&str> = l.lines.iter().map(|x| x.text.as_str()).collect();
         assert_eq!(rows, vec!["first row", "", "second row", "third row", "fourth row"]);
 
-        // Blank or stub synced text falls back to plain.
+        // Lời đồng bộ rỗng hoặc cụt thì rơi về lời thuần.
         let r = rec(Some("   "), Some(PLAIN), false);
         assert!(!lyrics_from_record(&r).unwrap().synced);
         let r = rec(Some("[00:00.00]Paper Boats"), Some(PLAIN), false);
         assert!(!lyrics_from_record(&r).unwrap().synced);
-        // "Synced" text without timestamps still shows as plain lyrics.
+        // Văn bản gắn nhãn "synced" không có dấu thời gian vẫn hiện như lời thuần.
         let r = rec(Some(PLAIN), None, false);
         let l = lyrics_from_record(&r).unwrap();
         assert!(!l.synced);
@@ -249,22 +249,22 @@ mod tests {
         assert!(lyrics_from_record(&rec(None, None, false)).is_none());
         assert!(!usable(&rec(None, Some("  \n "), false)));
         assert!(usable(&rec(None, Some(PLAIN), false)));
-        // Fewer than MIN_LINES lines of text: a stub, not lyrics.
+        // Ít hơn MIN_LINES dòng chữ: bản cụt, không phải lời bài hát.
         assert!(!usable(&rec(None, Some("only row"), false)));
         assert!(!usable(&rec(Some("[00:00.00]Paper Boats"), None, false)));
     }
 
     #[test]
     fn synced_only_when_the_lengths_match() {
-        // rec() is 201 s long.
+        // rec() dài 201 giây.
         let r = rec(Some(SYNCED), Some(PLAIN), false);
         assert!(lyrics_for(&r, 203).unwrap().synced);
         assert!(lyrics_for(&r, 0).unwrap().synced);
-        // A music video 40 s longer: the plain text, unsynced.
+        // MV dài hơn 40 giây: hiện lời thuần, không đồng bộ.
         let l = lyrics_for(&r, 241).unwrap();
         assert!(!l.synced);
         assert_eq!(l.lines.len(), 4);
-        // Without plain text, the synced rows lose their times.
+        // Không có lời thuần thì các dòng đồng bộ bị bỏ dấu thời gian.
         let l = lyrics_for(&rec(Some(SYNCED), None, false), 160).unwrap();
         assert!(!l.synced);
         assert!(l.lines.iter().all(|x| x.time_s == 0.0));
@@ -287,10 +287,10 @@ mod tests {
         assert!(is_fresh(&plain, now));
         let plain = CacheEntry::new(Some(rec(None, Some("row"), false)), now - 31 * day);
         assert!(!is_fresh(&plain, now));
-        // Timestamps far in the future are distrusted.
+        // Dấu thời gian quá xa trong tương lai không đáng tin.
         let future = CacheEntry::new(None, now + 2 * day);
         assert!(!is_fresh(&future, now));
-        // Misses from an older lookup are asked again; its hits stay.
+        // Lần hụt từ thuật toán tra cứu cũ sẽ được hỏi lại; kết quả trúng vẫn giữ.
         let old_miss = CacheEntry {
             lookup: CacheEntry::LOOKUP - 1,
             ..CacheEntry::new(None, now - day)
@@ -309,7 +309,7 @@ mod tests {
         let json = serde_json::to_string(&e).unwrap();
         let back: CacheEntry = serde_json::from_str(&json).unwrap();
         assert_eq!(back, e);
-        // Files from before the lookup was recorded read as lookup 0.
+        // Tệp tạo trước khi lưu trường lookup được đọc thành lookup 0.
         let miss: CacheEntry = serde_json::from_str(r#"{"v":1,"fetched_at":7,"record":null}"#).unwrap();
         assert_eq!(
             miss,

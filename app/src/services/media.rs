@@ -1,21 +1,22 @@
 //! Nội dung đang phát, qua phiên đa phương tiện Windows (GSMTC, `Windows.Media.Control`).
 //!
-//! One dedicated MTA worker thread owns the session manager and every session
-//! object. WinRT event handlers fire on thread-pool threads and only post a
-//! [`Msg`] to that worker; the worker coalesces bursts into at most one refresh
-//! per ~100 ms, reads the chosen session and tells the UI thread what changed:
+//! Một luồng worker MTA chuyên biệt sở hữu trình quản lý phiên và mọi đối tượng
+//! phiên. Các trình xử lý sự kiện WinRT chạy trên luồng thread-pool và chỉ gửi
+//! một [`Msg`] tới worker đó; worker gộp các loạt sự kiện liên tiếp thành tối đa
+//! một lần làm mới mỗi ~100 ms, đọc phiên được chọn và báo cho luồng giao diện
+//! những gì đã thay đổi:
 //!
-//! * `AppEvent::Media(Some/None)` when the session, track or controls change,
-//! * `AppEvent::MediaTimeline` when only position / play state changed,
-//! * `AppEvent::MediaArt` once the album art of a track is decoded.
+//! * `AppEvent::Media(Some/None)` khi phiên, bản nhạc hoặc nút điều khiển thay đổi,
+//! * `AppEvent::MediaTimeline` khi chỉ vị trí / trạng thái phát thay đổi,
+//! * `AppEvent::MediaArt` sau khi ảnh bìa album của bản nhạc được giải mã.
 //!
-//! UI commands (play/pause, next, seek, …) travel over the same channel, so
-//! the UI thread never waits on GSMTC. GSMTC talks to other processes and can
-//! hang when a player misbehaves, so every async operation is awaited with a
-//! timeout (and cancelled when it expires), and errors from a dead session make
-//! the worker pick another one.
+//! Các lệnh giao diện (phát/tạm dừng, bài tiếp, tua, …) đi qua cùng kênh, nên
+//! luồng giao diện không bao giờ phải chờ GSMTC. GSMTC giao tiếp với tiến trình
+//! khác và có thể treo khi trình phát gặp lỗi, nên mọi thao tác bất đồng bộ đều
+//! được chờ có giới hạn thời gian (và hủy khi hết hạn), còn lỗi từ phiên đã chết
+//! sẽ khiến worker chọn phiên khác.
 //!
-//! When nothing changes the worker sleeps in a blocking `recv` (zero CPU).
+//! Khi không có thay đổi nào, worker ngủ trong `recv` chặn (tốn 0% CPU).
 
 use crate::commands::MediaCmd;
 use crate::events::{AppEvent, EventSink};
@@ -43,41 +44,41 @@ use windows::Win32::Foundation::{E_ABORT, E_FAIL, REGDB_E_CLASSNOTREG};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx, COINIT_MULTITHREADED};
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
 
-/// Wait this long after the first event of a burst before refreshing.
+/// Chờ khoảng thời gian này sau sự kiện đầu tiên của một loạt trước khi làm mới.
 const COALESCE: Duration = Duration::from_millis(50);
-/// Never refresh more often than this.
+/// Không bao giờ làm mới thường xuyên hơn khoảng này.
 const MIN_INTERVAL: Duration = Duration::from_millis(100);
-/// Upper bound for one GSMTC async call.
+/// Giới hạn thời gian cho một lệnh gọi bất đồng bộ GSMTC.
 const OP_TIMEOUT: Duration = Duration::from_secs(2);
-/// Upper bound for creating the session manager (cold start can be slow).
+/// Giới hạn thời gian khi tạo trình quản lý phiên (khởi động nguội có thể chậm).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_RETRY_MIN: Duration = Duration::from_secs(2);
 const CONNECT_RETRY_MAX: Duration = Duration::from_secs(300);
-/// After a command, re-send the real playback state once this much later, so
-/// the UI's optimistic play/pause flip is corrected if the player ignored us.
+/// Sau một lệnh, gửi lại trạng thái phát thực tế sau khoảng thời gian này để sửa
+/// trạng thái phát/tạm dừng lạc quan trên giao diện nếu trình phát bỏ qua lệnh.
 const RESYNC_AFTER_CMD: Duration = Duration::from_millis(1200);
-/// A new track without album art this much later has none: some players
-/// publish it a moment after the title.
+/// Một bản nhạc mới không có ảnh bìa sau khoảng thời gian này nghĩa là không có
+/// ảnh: một số trình phát công bố ảnh sau tiêu đề một chút.
 const NO_ART_AFTER: Duration = Duration::from_millis(1500);
-/// Longer than this (a week) is not a length but a live stream.
+/// Dài hơn mức này (một tuần) không phải thời lượng mà là luồng phát trực tiếp.
 const MAX_LENGTH_S: f64 = 7.0 * 86_400.0;
-/// While a seek waits for the player to report it, look again this often.
+/// Trong khi thao tác tua chờ trình phát báo lại, kiểm tra lại theo chu kỳ này.
 const SEEK_RECHECK: Duration = Duration::from_millis(300);
-/// Retries for a media-properties read that timed out (500 ms, 1 s, 2 s).
+/// Số lần thử lại khi đọc thông tin bản nhạc bị hết thời gian (500 ms, 1 s, 2 s).
 const PROPS_RETRIES: u32 = 3;
-/// Album-art reads per track: the first one plus re-reads when the player
-/// announces new properties for the same track (some send a stale thumbnail first).
+/// Số lần đọc ảnh bìa mỗi bản nhạc: lần đầu cộng các lần đọc lại khi trình phát
+/// thông báo thuộc tính mới cho cùng bản nhạc (một số trình phát gửi ảnh cũ trước).
 const ART_READS_PER_TRACK: u8 = 3;
-/// The side the album art is decoded to: what Music draws (62 dp) at the
-/// notch's scale, set by the UI (O31). 160 px until it says.
+/// Kích thước cạnh ảnh bìa được giải mã: theo kích thước Music vẽ (62 dp) ở tỷ lệ
+/// của notch, do giao diện đặt (O31). Mặc định 160 px cho tới khi được cập nhật.
 static ART_PX: AtomicU32 = AtomicU32::new(160);
 
-/// The UI's scale (px per DIP) changed: the next album art is decoded for it.
+/// Tỷ lệ giao diện (px mỗi DIP) đã thay đổi: ảnh bìa tiếp theo sẽ giải mã theo tỷ lệ này.
 pub fn set_art_scale(scale: f32) {
     ART_PX.store(art_px(scale), Ordering::Relaxed);
 }
 
-/// Pixels for the 62 dp album art at `scale`, within sane bounds.
+/// Số pixel cho ảnh bìa 62 dp ở tỷ lệ `scale`, nằm trong giới hạn hợp lý.
 fn art_px(scale: f32) -> u32 {
     let px = (notchneik_core::music_layout::ART * scale).ceil();
     if px.is_finite() {
@@ -88,23 +89,23 @@ fn art_px(scale: f32) -> u32 {
 }
 const ART_MAX_BYTES: u64 = 16 << 20;
 const TICKS_PER_S: f64 = 10_000_000.0;
-/// Timeline snapshots older than this (or from the future) are not extrapolated.
+/// Ảnh chụp dòng thời gian cũ hơn mức này (hoặc từ tương lai) sẽ không được ngoại suy.
 const MAX_SNAPSHOT_AGE_TICKS: i64 = 3600 * 10_000_000;
-/// Position drift (seconds) tolerated before a timeline update is sent.
+/// Độ lệch vị trí (giây) được chấp nhận trước khi gửi bản cập nhật dòng thời gian.
 const POSITION_TOLERANCE_S: f64 = 0.35;
-/// Position jumps logged per track (how steady a player's reports are; the
-/// lyrics clock smooths them, the log tells how much it had to).
+/// Số lần ghi log bước nhảy vị trí cho mỗi bản nhạc (cho biết báo cáo của trình phát
+/// ổn định đến đâu; đồng hồ lời bài hát sẽ làm mượt và log cho biết phải chỉnh nhiều cỡ nào).
 const TIMELINE_LOGS_PER_TRACK: u32 = 12;
 
-// ------------------------------------------------------------------ service
+// ------------------------------------------------------------------ dịch vụ
 
 pub struct MediaService {
     tx: Sender<Msg>,
 }
 
 impl MediaService {
-    /// Spawn the GSMTC worker. Returns immediately; connecting to the session
-    /// manager happens on the worker (and is retried there if it fails).
+    /// Khởi chạy worker GSMTC. Trả về ngay; việc kết nối trình quản lý phiên diễn
+    /// ra trên luồng worker (và được thử lại ở đó nếu thất bại).
     pub fn start(sink: EventSink) -> windows::core::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let worker_tx = tx.clone();
@@ -115,7 +116,7 @@ impl MediaService {
         Ok(Self { tx })
     }
 
-    /// Queue a transport command; never blocks.
+    /// Đưa lệnh điều khiển vào hàng đợi; không bao giờ chặn.
     pub fn send(&self, cmd: MediaCmd) {
         let _ = self.tx.send(Msg::Cmd(cmd));
     }
@@ -123,8 +124,8 @@ impl MediaService {
 
 impl Drop for MediaService {
     fn drop(&mut self) {
-        // The worker unsubscribes and exits on its own; it is never joined so
-        // the UI thread cannot get stuck behind a hung GSMTC call.
+        // Worker tự hủy đăng ký và thoát; không join để luồng giao diện không thể
+        // bị kẹt phía sau một lệnh gọi GSMTC đang treo.
         let _ = self.tx.send(Msg::Quit);
     }
 }
@@ -134,10 +135,9 @@ enum Msg {
     Cmd(MediaCmd),
     SessionsChanged,
     CurrentChanged,
-    /// Session events carry our id for the session they were registered on.
-    /// Property / timeline events from a session we no longer follow are
-    /// ignored; playback events matter for every session (a player that
-    /// starts playing can take over).
+    /// Các sự kiện phiên mang id nội bộ của phiên mà chúng được đăng ký.
+    /// Sự kiện thuộc tính / dòng thời gian từ phiên không còn theo dõi sẽ bị bỏ qua;
+    /// sự kiện phát lại có ý nghĩa với mọi phiên (trình phát bắt đầu phát có thể giành quyền).
     Props(u64),
     Timeline(u64),
     Playback(u64),
@@ -158,7 +158,7 @@ fn worker_main(sink: EventSink, tx: Sender<Msg>, rx: Receiver<Msg>) {
     unsafe { CoUninitialize() };
 }
 
-// ------------------------------------------------------------------ async helper
+// ------------------------------------------------------------------ hỗ trợ bất đồng bộ
 
 #[derive(Debug)]
 enum OpErr {
@@ -181,10 +181,9 @@ impl std::fmt::Display for OpErr {
     }
 }
 
-/// Wait for a WinRT async operation on the worker thread, giving up (and
-/// cancelling it) after `timeout`. Completion is signalled by the operation's
-/// Completed handler; if that cannot be attached, `Status()` is polled with
-/// short, growing sleeps instead.
+/// Chờ một thao tác bất đồng bộ WinRT trên luồng worker, bỏ cuộc (và hủy nó)
+/// sau `timeout`. Việc hoàn tất được báo qua trình xử lý Completed của thao tác;
+/// nếu không gắn được, `Status()` sẽ được thăm dò với khoảng ngủ ngắn tăng dần.
 fn wait<T: RuntimeType + 'static>(op: &IAsyncOperation<T>, timeout: Duration) -> Result<T, OpErr> {
     if op.Status()? == AsyncStatus::Started {
         let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
@@ -221,7 +220,7 @@ fn run_bool(op: windows::core::Result<IAsyncOperation<bool>>) -> Result<bool, Op
     wait(&op?, OP_TIMEOUT)
 }
 
-/// windows-rs reports a null object as an "empty" error with code S_OK.
+/// `windows-rs` báo đối tượng null như một lỗi "rỗng" với mã S_OK.
 fn is_null(e: &windows::core::Error) -> bool {
     e.code().is_ok()
 }
@@ -242,7 +241,7 @@ fn handler<S: RuntimeType + 'static, A: RuntimeType + 'static>(tx: &Sender<Msg>,
     })
 }
 
-/// COM identity of a session (stable for as long as we hold a reference).
+/// Định danh COM của một phiên (ổn định chừng nào ta còn giữ tham chiếu).
 fn identity(s: &Session) -> usize {
     s.cast::<IUnknown>()
         .map(|u| u.as_raw() as usize)
@@ -287,9 +286,9 @@ fn playback_status(s: &Session) -> PlaybackStatus {
         .unwrap_or(PlaybackStatus::Closed)
 }
 
-// ------------------------------------------------------------------ subscriptions
+// ------------------------------------------------------------------ đăng ký sự kiện
 
-/// The session manager plus its two event registrations.
+/// Trình quản lý phiên cùng hai đăng ký sự kiện của nó.
 struct ManagerSub {
     mgr: Manager,
     current: Option<EventRegistrationToken>,
@@ -327,16 +326,16 @@ impl Drop for ManagerSub {
     }
 }
 
-/// A session we know about. Every session reports playback changes (so a
-/// player that starts playing can take over); the chosen one also reports
-/// media-property and timeline changes.
+/// Một phiên mà ta biết đến. Mọi phiên đều báo thay đổi phát lại (để trình phát
+/// mới bắt đầu có thể giành quyền); phiên được chọn còn báo thêm thay đổi thuộc
+/// tính đa phương tiện và dòng thời gian.
 struct Tracked {
     sid: u64,
     session: Session,
     identity: usize,
     aumid: String,
-    /// A call on it failed; skipped until it reports a playback change or
-    /// the session list changes.
+    /// Một lệnh gọi tới phiên này đã thất bại; tạm bỏ qua cho đến khi nó báo thay
+    /// đổi phát lại hoặc danh sách phiên thay đổi.
     dead: bool,
     playback: Option<EventRegistrationToken>,
     props: Option<EventRegistrationToken>,
@@ -362,7 +361,7 @@ impl Tracked {
     }
 
     fn unfollow(&mut self) {
-        // Errors are expected when the player is gone; nothing left to undo then.
+        // Lỗi là điều bình thường khi trình phát đã thoát; không còn gì để hoàn tác.
         if let Some(t) = self.props.take() {
             let _ = self.session.RemoveMediaPropertiesChanged(t);
         }
@@ -381,7 +380,7 @@ impl Drop for Tracked {
     }
 }
 
-// ------------------------------------------------------------------ data
+// ------------------------------------------------------------------ dữ liệu
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Meta {
@@ -391,12 +390,12 @@ struct Meta {
     artist: String,
     album: String,
     reported_video: bool,
-    /// `title` is the app's name: the player gives none (D160).
+    /// `title` là tên ứng dụng: trình phát không cung cấp tiêu đề (D160).
     untitled: bool,
 }
 
 impl Meta {
-    /// As the UI shows it: an untitled session takes its app's name.
+    /// Đúng như giao diện hiển thị: phiên không tiêu đề sẽ lấy tên ứng dụng.
     fn named(&self) -> Meta {
         if !self.title.is_empty() {
             return self.clone();
@@ -409,7 +408,7 @@ impl Meta {
     }
 }
 
-/// What the UI currently shows (the last thing we sent).
+/// Những gì giao diện đang hiển thị (dữ liệu gần nhất đã gửi).
 struct Shown {
     meta: Meta,
     caps: Caps,
@@ -419,26 +418,26 @@ struct Shown {
 #[derive(Default)]
 struct ArtState {
     track_key: String,
-    /// Hash of the last thumbnail bytes we decoded (or failed to decode).
+    /// Mã băm của dữ liệu ảnh bìa gần nhất đã giải mã (hoặc giải mã thất bại).
     hash: Option<u64>,
     reads: u8,
-    /// The player took the thumbnail away: what is shown may be the previous
-    /// track's. Dropped if it doesn't come back in [`NO_ART_AFTER`].
+    /// Trình phát đã gỡ ảnh bìa: ảnh đang hiện có thể là của bản nhạc trước.
+    /// Sẽ bị xóa nếu không quay lại trong [`NO_ART_AFTER`].
     gone: bool,
 }
 
 impl ArtState {
-    /// The player has no thumbnail now. True when the wait starts.
+    /// Trình phát hiện không có ảnh bìa. Trả về true khi bắt đầu chờ.
     fn withdrawn(&mut self) -> bool {
         self.hash.is_some() && !std::mem::replace(&mut self.gone, self.hash.is_some())
     }
 
-    /// The player has a thumbnail.
+    /// Trình phát đã có lại ảnh bìa.
     fn back(&mut self) {
         self.gone = false;
     }
 
-    /// The wait ran out: true when the track has no album art.
+    /// Đã hết thời gian chờ: trả về true khi bản nhạc thực sự không có ảnh bìa.
     fn expire(&mut self) -> bool {
         if self.gone {
             self.gone = false;
@@ -448,7 +447,7 @@ impl ArtState {
     }
 }
 
-/// What to tell the UI about a thumbnail: one that can't be decoded is none.
+/// Thông báo cho giao diện về ảnh bìa: ảnh không giải mã được coi như không có.
 fn art_event(key: &str, decoded: Result<crate::gfx::Image, String>) -> AppEvent {
     if let Err(e) = &decoded {
         crate::pwarn!("media: album art could not be decoded ({e})");
@@ -465,25 +464,25 @@ struct Props {
     artist: String,
     album: String,
     thumb: Option<IRandomAccessStreamReference>,
-    /// The app says it plays a video (D156).
+    /// Ứng dụng báo rằng đang phát video (D156).
     video: bool,
 }
 
 #[derive(Clone, Copy, Default)]
 struct Dirty {
-    /// Re-read the session list.
+    /// Đọc lại danh sách phiên.
     sessions: bool,
-    /// Re-read the chosen session's media properties.
+    /// Đọc lại thuộc tính đa phương tiện của phiên được chọn.
     props: bool,
-    /// Something changed; refresh.
+    /// Có điều gì đó thay đổi; cần làm mới.
     any: bool,
-    /// The followed session reported a new position (O36).
+    /// Phiên đang theo dõi báo vị trí mới (O36).
     timeline: bool,
 }
 
 impl Dirty {
-    /// Only the followed session's position changed: no need to pick a
-    /// session again or read anything but its timeline (O36).
+    /// Chỉ có vị trí của phiên đang theo dõi thay đổi: không cần chọn lại phiên
+    /// hay đọc gì khác ngoài dòng thời gian của nó (O36).
     fn timeline_only(&self) -> bool {
         self.timeline && !self.any && !self.sessions && !self.props
     }
@@ -494,13 +493,13 @@ impl Dirty {
 struct Worker {
     sink: EventSink,
     tx: Sender<Msg>,
-    // Declared before `mgr` so sessions are released first.
+    // Khai báo trước `mgr` để các phiên được giải phóng trước.
     sessions: Vec<Tracked>,
     mgr: Option<ManagerSub>,
     next_sid: u64,
     chosen: Option<u64>,
 
-    // Chosen-session cache.
+    // Bộ đệm của phiên được chọn.
     meta: Option<Meta>,
     thumb: Option<IRandomAccessStreamReference>,
     start_ticks: i64,
@@ -512,21 +511,21 @@ struct Worker {
 
     dirty: Dirty,
     force_timeline: bool,
-    /// A seek the player hasn't reported yet: its older reports are held back.
+    /// Thao tác tua mà trình phát chưa báo lại: các báo cáo cũ hơn được giữ lại.
     pending_seek: Option<PendingSeek>,
-    /// The controls a player last reported, as logged (session id, controls).
+    /// Các nút điều khiển trình phát báo lần gần nhất, đúng như đã ghi log (id phiên, nút điều khiển).
     logged_caps: Option<(String, Caps)>,
-    /// Position jumps logged for the shown track so far.
+    /// Số lần nhảy vị trí đã ghi log cho bản nhạc đang hiện cho tới nay.
     timeline_logs: u32,
     refresh_at: Option<Instant>,
-    /// The player stopped reporting a track: the shown one stays until the
-    /// grace runs out (D117), when a refresh decides.
+    /// Trình phát ngừng báo bản nhạc: bản đang hiện được giữ đến khi hết thời gian
+    /// ân hạn (D117), sau đó lần làm mới sẽ quyết định.
     nothing: NothingGrace,
-    /// Something plays without a title: shown with the app's name once the
-    /// grace runs out (D160). Shares `nothing_at`.
+    /// Có nội dung phát không tiêu đề: hiển thị với tên ứng dụng sau khi hết thời gian
+    /// ân hạn (D160). Dùng chung `nothing_at`.
     untitled: UntitledGrace,
-    /// When to tell the UI that the new track has no album art (it holds the
-    /// last video's layout until then).
+    /// Thời điểm báo cho giao diện rằng bản nhạc mới không có ảnh bìa (giao diện
+    /// giữ bố cục video trước đó cho tới khi đó).
     no_art_at: Option<Instant>,
     /// Thời điểm kiểm tra lại sau khi video trình duyệt kết thúc để tự quay về phiên còn đang phát.
     end_recheck_at: Option<Instant>,
@@ -628,7 +627,7 @@ impl Worker {
             }
             Msg::CurrentChanged => self.poke(),
             Msg::Playback(sid) => {
-                // A session that reports changes is alive again.
+                // Phiên có báo thay đổi nghĩa là đang hoạt động trở lại.
                 if let Some(i) = self.index_of(sid) {
                     self.sessions[i].dead = false;
                 }
@@ -671,7 +670,7 @@ impl Worker {
             }
         }
         if self.nothing_at.is_some_and(|t| t <= now) {
-            // The grace ran out: look again; still nothing means nothing.
+            // Đã hết thời gian ân hạn: kiểm tra lại; nếu vẫn trống thì coi như không có gì.
             self.nothing_at = None;
             self.poke();
         }
@@ -690,8 +689,8 @@ impl Worker {
         self.schedule(COALESCE);
     }
 
-    /// Ask for a refresh after `delay`, but never sooner than MIN_INTERVAL
-    /// after the previous one. An earlier pending refresh is kept.
+    /// Yêu cầu làm mới sau `delay`, nhưng không bao giờ sớm hơn MIN_INTERVAL
+    /// sau lần làm mới trước. Một lịch làm mới sớm hơn đang chờ sẽ được giữ nguyên.
     fn schedule(&mut self, delay: Duration) {
         let mut at = Instant::now() + delay;
         if let Some(last) = self.last_refresh {
@@ -700,7 +699,7 @@ impl Worker {
         self.refresh_at = Some(self.refresh_at.map_or(at, |t| t.min(at)));
     }
 
-    // -------------------------------------------------------------- manager
+    // -------------------------------------------------------------- trình quản lý phiên
 
     fn connect(&mut self) {
         let result = Manager::RequestAsync()
@@ -731,7 +730,7 @@ impl Worker {
         }
     }
 
-    /// The manager itself failed: drop everything and reconnect shortly.
+    /// Bản thân trình quản lý phiên gặp lỗi: bỏ tất cả và kết nối lại sau ít giây.
     fn manager_failed(&mut self, e: windows::core::Error) {
         crate::pwarn!("media: session manager failed ({e}); reconnecting");
         self.sessions.clear();
@@ -741,8 +740,8 @@ impl Worker {
         self.connect_at = Some(Instant::now() + CONNECT_RETRY_MIN);
     }
 
-    /// Re-read the session list, keeping subscriptions of sessions we already
-    /// track. Returns false when the manager failed.
+    /// Đọc lại danh sách phiên, giữ nguyên đăng ký sự kiện của các phiên đã theo
+    /// dõi. Trả về false khi trình quản lý phiên gặp lỗi.
     fn reload_sessions(&mut self) -> bool {
         let Some(mgr) = self.mgr.as_ref().map(|m| m.mgr.clone()) else {
             return false;
@@ -762,7 +761,7 @@ impl Worker {
         for session in list {
             let id = identity(&session);
             if let Some(pos) = old.iter().position(|t| t.identity == id) {
-                // Sessions changed: give a session that failed earlier another chance.
+                // Danh sách phiên đã đổi: cho phiên từng lỗi trước đó thêm một cơ hội.
                 let mut t = old.swap_remove(pos);
                 t.dead = false;
                 next.push(t);
@@ -794,7 +793,7 @@ impl Worker {
             let name = self.app_name(&t.aumid);
             crate::pinfo!("media: session closed: {name}");
         }
-        // Dropping the leftovers removes their event handlers.
+        // Giải phóng các phiên còn lại sẽ gỡ bỏ trình xử lý sự kiện của chúng.
         drop(old);
         self.sessions = next;
         true
@@ -816,8 +815,8 @@ impl Worker {
             .or_else(|| self.sessions.iter().position(|t| t.aumid == aumid))
     }
 
-    /// Pick the session to show. `None` with `self.mgr == None` means the
-    /// manager failed while choosing.
+    /// Chọn phiên để hiển thị. Trả về `None` cùng `self.mgr == None` nghĩa là
+    /// trình quản lý phiên gặp lỗi trong lúc chọn.
     fn choose(&mut self, allow_reload: bool) -> Option<usize> {
         let mgr = self.mgr.as_ref()?.mgr.clone();
         let current = match opt(mgr.GetCurrentSession()) {
@@ -829,7 +828,7 @@ impl Worker {
         };
         let mut cur = current.as_ref().and_then(|c| self.find(c));
         if current.is_some() && cur.is_none() && allow_reload {
-            // The list is stale (SessionsChanged not delivered yet).
+            // Danh sách đã cũ (sự kiện SessionsChanged chưa kịp gửi tới).
             if !self.reload_sessions() {
                 return None;
             }
@@ -845,7 +844,7 @@ impl Worker {
         pick_session(cur, prev, &playing, &alive)
     }
 
-    /// Make `idx` the followed session. Returns true when it changed.
+    /// Đặt `idx` làm phiên đang theo dõi. Trả về true khi có sự thay đổi.
     fn set_chosen(&mut self, idx: Option<usize>) -> bool {
         let sid = idx.and_then(|i| self.sessions.get(i)).map(|t| t.sid);
         if sid == self.chosen {
@@ -887,19 +886,18 @@ impl Worker {
         name
     }
 
-    // -------------------------------------------------------------- refresh
+    // -------------------------------------------------------------- làm mới
 
     fn refresh(&mut self) {
         self.last_refresh = Some(Instant::now());
         if self.mgr.is_none() {
-            // connect() pokes again once the manager is back.
+            // connect() sẽ gọi lại ngay khi trình quản lý phiên sẵn sàng.
             return;
         }
         let d = std::mem::take(&mut self.dirty);
         let force = std::mem::take(&mut self.force_timeline);
-        // Just a new position from the followed session: read its timeline
-        // and nothing else (O36). If it stopped/finished while another session
-        // exists, fall through to re-pick.
+        // Chỉ có vị trí mới từ phiên đang theo dõi: chỉ đọc dòng thời gian của nó
+        // (O36). Nếu nó đã dừng/kết thúc trong khi có phiên khác, chuyển xuống chọn lại.
         if d.timeline_only() && self.meta.is_some() {
             if let Some(i) = self.chosen.and_then(|sid| self.index_of(sid)) {
                 let still_active = self.sessions.len() <= 1 || is_actively_playing(&self.sessions[i].session, &self.sessions[i].aumid);
@@ -920,15 +918,15 @@ impl Worker {
             }
             let changed = self.set_chosen(idx);
             let Some(i) = idx else {
-                // Some players drop their session for a moment between tracks.
+                // Một số trình phát tạm gỡ phiên của mình trong chốc lát giữa các bài.
                 self.show_nothing_soon();
                 return;
             };
             match self.read_and_publish(i, d.props || changed, d.props, force) {
                 Ok(()) => return,
                 Err(e) => {
-                    // The player crashed or disconnected. Windows drops its
-                    // session shortly (SessionsChanged); until then skip it.
+                    // Trình phát bị sập hoặc mất kết nối. Windows sẽ sớm gỡ phiên đó
+                    // (SessionsChanged); cho tới khi đó hãy bỏ qua nó.
                     let aumid = self.sessions[i].aumid.clone();
                     let name = self.app_name(&aumid);
                     crate::pinfo!("media: {name} session stopped responding ({e}); picking another");
@@ -940,8 +938,8 @@ impl Worker {
         self.show_nothing();
     }
 
-    /// Read the chosen session and send what changed. An `Err` means the
-    /// session is unusable (player crashed / disconnected).
+    /// Đọc phiên được chọn và gửi phần đã thay đổi. Trả về `Err` nghĩa là phiên
+    /// không còn dùng được (trình phát bị sập / mất kết nối).
     fn read_and_publish(&mut self, i: usize, need_props: bool, explicit_props: bool, force: bool) -> windows::core::Result<()> {
         let session = self.sessions[i].session.clone();
         let mut fresh_props = false;
@@ -952,8 +950,7 @@ impl Worker {
                     // O35: không lấy trang web từ trình duyệt (duyệt cửa sổ và đọc
                     // lại sau 1,5 s) hay làm gì khác: tên ứng dụng chỉ ghi log (D23).
                     let app_name = self.app_name(&app_id);
-                    // A re-read that lost the type doesn't turn a video back
-                    // into a song.
+                    // Lần đọc lại bị mất loại nội dung sẽ không biến video trở lại thành bài hát.
                     let was_video = self
                         .meta
                         .as_ref()
@@ -974,8 +971,8 @@ impl Worker {
                 Err(OpErr::Timeout) => {
                     self.retry_props();
                     if self.meta.is_none() {
-                        // Don't keep showing another app's track (its buttons
-                        // would now control this one).
+                        // Không giữ hiển thị bài của ứng dụng khác (các nút bấm giờ đây
+                        // sẽ điều khiển ứng dụng này).
                         let aumid = &self.sessions[i].aumid;
                         if self.shown.as_ref().is_some_and(|s| &s.meta.app_id != aumid) {
                             self.show_nothing();
@@ -990,8 +987,8 @@ impl Worker {
         let info = session.GetPlaybackInfo()?;
         let playing = match info.PlaybackStatus()? {
             PlaybackStatus::Playing => true,
-            // Briefly reported between tracks: keep the current state so the
-            // UI doesn't flash paused.
+            // Được báo thoáng qua giữa các bài: giữ trạng thái hiện tại để giao diện
+            // không bị nháy sang tạm dừng.
             PlaybackStatus::Changing => self.shown.as_ref().is_some_and(|s| s.timeline.playing),
             _ => false,
         };
@@ -1004,8 +1001,8 @@ impl Worker {
         let updated = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or(0);
         let now = crate::clock::mono();
         let mut timeline = make_timeline(start, end, pos, updated, playing, rate, crate::clock::filetime_now(), now);
-        // Before the controls are worked out: a blank length would also turn
-        // seeking off and replace the whole card.
+        // Thực hiện trước khi tính toán nút điều khiển: thời lượng trống cũng sẽ tắt
+        // khả năng tua và thay thế cả thẻ.
         let same_track = self
             .shown
             .as_ref()
@@ -1075,14 +1072,13 @@ impl Worker {
         let Some(raw) = self.meta.as_ref() else { return };
         let meta = raw.named();
         if meta.untitled {
-            // Skipping a track, most players report an empty title first; what
-            // keeps playing without one is shown with the app's name.
+            // Khi chuyển bài, phần lớn trình phát báo tiêu đề rỗng trước; nội dung
+            // vẫn tiếp tục phát mà không có tiêu đề sẽ hiển thị với tên ứng dụng.
             let now = crate::clock::mono();
             let shown = self.shown.as_ref().is_some_and(|s| s.meta.untitled && s.meta.app_id == meta.app_id);
             if !self.untitled.untitled(now, timeline.playing, shown) {
                 if self.shown.as_ref().is_some_and(|s| s.meta.app_id != meta.app_id) {
-                    // The buttons already go to this app: the card can't be
-                    // another one's.
+                    // Các nút đã trỏ tới ứng dụng này: thẻ không thể là của ứng dụng khác.
                     self.show_nothing();
                 } else {
                     self.show_nothing_soon();
@@ -1110,8 +1106,8 @@ impl Worker {
             Some(s) if s.meta == meta && s.caps == caps => {
                 let now = crate::clock::mono();
                 if self.pending_seek.is_some_and(|p| p.holds(&timeline, now)) {
-                    // After a seek the bar shows where it was dropped; a report
-                    // from before the seek would pull it back for a moment.
+                    // Sau khi tua, thanh tiến trình hiển thị vị trí vừa thả; báo cáo từ
+                    // trước lúc tua sẽ kéo nó lùi lại trong thoáng chốc.
                     self.schedule(SEEK_RECHECK);
                 } else {
                     let settled = self.pending_seek.take();
@@ -1135,8 +1131,8 @@ impl Worker {
                             );
                         }
                     }
-                    // Once a seek settles the UI gets the player's own timeline,
-                    // even when it matches the one sent before the seek.
+                    // Khi thao tác tua đã ổn định, giao diện nhận dòng thời gian thực của
+                    // trình phát, ngay cả khi nó khớp với giá trị đã gửi trước khi tua.
                     if force || settled.is_some() || timeline_differs(&s.timeline, &timeline, now) {
                         s.timeline = timeline;
                         self.sink.send(AppEvent::MediaTimeline {
@@ -1179,15 +1175,15 @@ impl Worker {
                 self.timeline_logs = 0;
             }
         }
-        // An untitled session is shown some time after its properties were read.
+        // Phiên không tiêu đề được hiển thị một lúc sau khi thuộc tính của nó được đọc.
         if fresh_props || self.art.reads == 0 {
             self.update_art(&key, explicit_props);
         }
     }
 
-    /// Nothing is playing, as far as the player says now: keep the shown
-    /// track for [`nowplaying::NOTHING_GRACE_S`] in case the next one is on
-    /// its way, then show nothing (D117).
+    /// Theo trình phát hiện tại thì không có gì đang phát: giữ bản nhạc đang hiển thị
+    /// trong [`nowplaying::NOTHING_GRACE_S`] phòng khi bài tiếp theo sắp tới, rồi mới
+    /// hiển thị trống (D117).
     fn show_nothing_soon(&mut self) {
         let now = crate::clock::mono();
         if self.nothing.nothing(now, self.shown.is_some()) {
@@ -1210,9 +1206,9 @@ impl Worker {
         self.pending_seek = None;
     }
 
-    /// Read + decode the thumbnail once per track; re-read (and only decode
-    /// when the bytes differ) when the player announces new properties for the
-    /// same track, since some players publish a stale thumbnail first.
+    /// Đọc + giải mã ảnh bìa một lần mỗi bản nhạc; đọc lại (và chỉ giải mã khi dữ liệu
+    /// khác đi) khi trình phát thông báo thuộc tính mới cho cùng bản nhạc, vì một số
+    /// trình phát gửi ảnh cũ trước.
     fn update_art(&mut self, key: &str, explicit_props: bool) {
         let Some(thumb) = self.thumb.clone() else {
             if explicit_props && self.art.withdrawn() {
@@ -1221,7 +1217,7 @@ impl Worker {
             return;
         };
         self.art.back();
-        // Untitled items share one key: the limit would leave the first one's art.
+        // Các mục không tiêu đề dùng chung một khóa: giới hạn này sẽ làm giữ lại ảnh đầu tiên.
         let untitled = self.shown.as_ref().is_some_and(|s| s.meta.untitled);
         if (self.art.reads >= ART_READS_PER_TRACK && !untitled) || (self.art.hash.is_some() && !explicit_props) {
             return;
@@ -1246,7 +1242,7 @@ impl Worker {
         self.sink.send(art_event(key, decoded));
     }
 
-    // -------------------------------------------------------------- commands
+    // -------------------------------------------------------------- lệnh điều khiển
 
     fn command(&mut self, cmd: MediaCmd) {
         let Some(i) = self.chosen.and_then(|sid| self.index_of(sid)) else {
@@ -1278,8 +1274,8 @@ impl Worker {
                 self.poke();
             }
         }
-        // Players often don't report a refused or partial change; re-send the
-        // real state shortly so the UI's optimistic update can't stick.
+        // Trình phát thường không báo khi từ chối hoặc chỉ thực hiện một phần thay đổi;
+        // gửi lại trạng thái thực tế sau ít giây để cập nhật lạc quan trên giao diện không bị kẹt.
         self.resync_at = Some(Instant::now() + RESYNC_AFTER_CMD);
     }
 
@@ -1293,7 +1289,7 @@ fn toggle_play_pause(session: &Session) -> Result<bool, OpErr> {
     if run_bool(session.TryTogglePlayPauseAsync())? {
         return Ok(true);
     }
-    // Some players only implement separate play and pause.
+    // Một số trình phát chỉ hỗ trợ lệnh phát và tạm dừng riêng biệt.
     if playback_status(session) == PlaybackStatus::Playing {
         run_bool(session.TryPauseAsync())
     } else {
@@ -1301,7 +1297,7 @@ fn toggle_play_pause(session: &Session) -> Result<bool, OpErr> {
     }
 }
 
-// ------------------------------------------------------------------ reading
+// ------------------------------------------------------------------ đọc dữ liệu
 
 fn clean(s: windows::core::Result<HSTRING>) -> String {
     s.map(|h| {
@@ -1319,11 +1315,11 @@ fn read_props(session: &Session) -> Result<Props, OpErr> {
     let op = session.TryGetMediaPropertiesAsync()?;
     let p = match wait(&op, OP_TIMEOUT) {
         Ok(p) => p,
-        // No properties published (yet): treat as an empty track.
+        // Chưa công bố thuộc tính (vào lúc này): coi như bản nhạc rỗng.
         Err(OpErr::Os(e)) if is_null(&e) => return Ok(Props::default()),
         Err(e) => return Err(e),
     };
-    // Either report counts; a missing or failed one is a "no".
+    // Báo cáo từ một trong hai nguồn đều được tính; thiếu hoặc lỗi coi như "không".
     let is_video =
         |t: windows::core::Result<IReference<MediaPlaybackType>>| t.and_then(|t| t.Value()).is_ok_and(|t| t == MediaPlaybackType::Video);
     let video = is_video(p.PlaybackType()) || is_video(session.GetPlaybackInfo().and_then(|i| i.PlaybackType()));
@@ -1351,7 +1347,7 @@ fn read_caps(info: &PlaybackInfo) -> Caps {
     }
 }
 
-/// Read a thumbnail stream to bytes with a DataReader.
+/// Đọc luồng ảnh bìa thành mảng byte bằng `DataReader`.
 fn read_stream_bytes(r: &IRandomAccessStreamReference) -> Result<Vec<u8>, OpErr> {
     let stream = wait(&r.OpenReadAsync()?, OP_TIMEOUT)?;
     let size = stream.Size().unwrap_or(0);
@@ -1369,7 +1365,7 @@ fn read_stream_bytes(r: &IRandomAccessStreamReference) -> Result<Vec<u8>, OpErr>
             out.resize(got as usize, 0);
             reader.ReadBytes(&mut out)?;
         } else {
-            // Unknown length: read in chunks until the stream ends.
+            // Không rõ độ dài: đọc theo từng khối cho tới khi hết luồng.
             reader.SetInputStreamOptions(InputStreamOptions::Partial)?;
             loop {
                 let got = wait(&reader.LoadAsync(64 * 1024)?.cast::<IAsyncOperation<u32>>()?, OP_TIMEOUT)?;
@@ -1386,12 +1382,12 @@ fn read_stream_bytes(r: &IRandomAccessStreamReference) -> Result<Vec<u8>, OpErr>
         }
         Ok(out)
     })();
-    // The reader (dropped above) only held a reference; close the stream itself.
+    // Trình đọc (đã được giải phóng ở trên) chỉ giữ tham chiếu; cần tự đóng luồng.
     let _ = stream.Close();
     result
 }
 
-/// Display name of an installed app from the shell's Apps folder.
+/// Tên hiển thị của ứng dụng đã cài từ thư mục Apps của shell.
 fn shell_display_name(aumid: &str) -> Option<String> {
     if aumid.is_empty() {
         return None;
@@ -1410,7 +1406,7 @@ fn shell_display_name(aumid: &str) -> Option<String> {
     }
 }
 
-// ------------------------------------------------------------------ pure logic
+// ------------------------------------------------------------------ logic thuần túy
 
 /// Kiểm tra một phiên có thực sự đang phát hay không (loại trừ trình duyệt
 /// đứng yên với `rate == 0` hoặc video đã chạy hết đến cuối thời lượng).
@@ -1424,9 +1420,9 @@ fn session_actively_playing(status: PlaybackStatus, rate: f64, pos_s: f64, dur_s
     true
 }
 
-/// The current session, unless it isn't playing while another one is (then
-/// prefer the playing one, sticking with the previous pick when it plays).
-/// Dead sessions are never picked.
+/// Chọn phiên hiện tại, trừ khi nó không phát trong khi phiên khác đang phát (khi đó
+/// ưu tiên phiên đang phát, giữ lựa chọn trước nếu phiên đó vẫn đang phát).
+/// Không bao giờ chọn phiên đã chết.
 fn pick_session(current: Option<usize>, previous: Option<usize>, playing: &[bool], alive: &[bool]) -> Option<usize> {
     let ok = |i: &usize| alive.get(*i).copied().unwrap_or(false);
     let is_playing = |i: &usize| playing.get(*i).copied().unwrap_or(false);
@@ -1444,7 +1440,7 @@ fn pick_session(current: Option<usize>, previous: Option<usize>, playing: &[bool
     current.or(previous).or_else(|| (0..alive.len()).find(ok))
 }
 
-/// Convert a GSMTC timeline snapshot (100 ns ticks) into our monotonic clock.
+/// Chuyển ảnh chụp dòng thời gian GSMTC (tick 100 ns) sang đồng hồ đơn điệu của ta.
 #[allow(clippy::too_many_arguments)]
 fn make_timeline(
     start: i64,
@@ -1457,7 +1453,7 @@ fn make_timeline(
     now_mono: f64,
 ) -> Timeline {
     let length_s = end.saturating_sub(start) as f64 / TICKS_PER_S;
-    // A live stream may report "forever": no known length.
+    // Luồng phát trực tiếp có thể báo thời lượng "vô tận": coi như không rõ độ dài.
     let duration_s = if end > start && length_s <= MAX_LENGTH_S { length_s } else { 0.0 };
     let mut position_s = position.saturating_sub(start).max(0) as f64 / TICKS_PER_S;
     if duration_s > 0.0 {
@@ -1483,8 +1479,8 @@ fn make_timeline(
     }
 }
 
-/// Whether the UI needs a new timeline (drift-free extrapolations are skipped
-/// so chatty players don't wake the UI).
+/// Có cần gửi dòng thời gian mới cho giao diện hay không (các ngoại suy không lệch
+/// sẽ bị bỏ qua để trình phát báo liên tục không đánh thức giao diện).
 fn timeline_differs(a: &Timeline, b: &Timeline, now: f64) -> bool {
     a.playing != b.playing
         || (a.rate - b.rate).abs() > 0.01
@@ -1492,10 +1488,10 @@ fn timeline_differs(a: &Timeline, b: &Timeline, now: f64) -> bool {
         || (a.position_at(now) - b.position_at(now)).abs() > POSITION_TOLERANCE_S
 }
 
-/// YouTube Music installed as a browser web app.
+/// YouTube Music được cài dưới dạng ứng dụng web của trình duyệt.
 const YT_MUSIC_CRX: &str = "cinhimbnkkaeohfgghhklpknlkffjgod";
 
-/// Lower-case AUMID fragments → friendly names (first match wins).
+/// Các mảnh AUMID viết thường → tên thân thiện (lấy mục khớp đầu tiên).
 const KNOWN_APPS: &[(&str, &str)] = &[
     (YT_MUSIC_CRX, "YouTube Music"),
     ("youtube-music", "YouTube Music"),
@@ -1514,18 +1510,18 @@ const KNOWN_APPS: &[(&str, &str)] = &[
 
 fn known_app_name(aumid: &str) -> Option<&'static str> {
     let id = aumid.trim().to_ascii_lowercase();
-    // Firefox registers a 16-hex-digit hash of its install path as its AUMID.
+    // Firefox đăng ký chuỗi băm hex 16 ký tự của đường dẫn cài đặt làm AUMID.
     if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Some("Firefox");
     }
-    // Other browser web apps ("Chrome._crx_<id>"): let the shell name them.
+    // Các ứng dụng web trình duyệt khác ("Chrome._crx_<id>"): để shell đặt tên.
     if id.contains("_crx_") && !id.contains(YT_MUSIC_CRX) {
         return None;
     }
     KNOWN_APPS.iter().find(|(k, _)| id.contains(k)).map(|(_, v)| *v)
 }
 
-/// Best-effort name from the AUMID itself: `C:\…\foo.exe` → "Foo",
+/// Suy đoán tên tốt nhất có thể từ chính AUMID: `C:\…\foo.exe` → "Foo",
 /// `Publisher.AppName_8wekyb3d8bbwe!App` → "App Name".
 fn fallback_app_name(aumid: &str) -> String {
     let id = aumid.trim();
@@ -1539,7 +1535,7 @@ fn fallback_app_name(aumid: &str) -> String {
     if let Some(p) = s.find('!') {
         s = &s[..p];
     }
-    // Package family name: Name_<13-char publisher id>.
+    // Tên họ gói: Name_<mã nhà phát hành 13 ký tự>.
     if let Some((name, publisher)) = s.rsplit_once('_') {
         if publisher.len() == 13 && publisher.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
             s = name;
@@ -1548,7 +1544,7 @@ fn fallback_app_name(aumid: &str) -> String {
     if s.len() >= 4 && s.get(s.len() - 4..).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe")) {
         s = &s[..s.len() - 4];
     }
-    // "Publisher.AppName" / reverse-DNS ids → the last segment.
+    // "Publisher.AppName" / id dạng DNS đảo ngược → lấy đoạn cuối cùng.
     if let Some(last) = s.rsplit('.').next().filter(|x| !x.is_empty()) {
         s = last;
     }
@@ -1569,7 +1565,7 @@ fn fallback_app_name(aumid: &str) -> String {
     }
     let name = name.trim().to_string();
     if name.is_empty() {
-        notchneik_core::t!("Multimedia", "Media", "Đa phương tiện").to_string()
+        notchneik_core::t!("Media", "Đa phương tiện").to_string()
     } else {
         name
     }
@@ -1638,10 +1634,10 @@ mod tests {
         assert_eq!(fallback_app_name("Chrome._crx_abcdefabcdefabcdefabcdefabcdefab"), "Chrome");
         assert_eq!(fallback_app_name("MSEdge._crx_abcdefabcdefabcdefabcdefabcdefab"), "Edge");
         assert_eq!(fallback_app_name("com.example.tunes"), "Tunes");
-        assert_eq!(fallback_app_name(""), "Multimedia");
+        assert_eq!(fallback_app_name(""), "Media");
         {
-            let _en = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::En);
-            assert_eq!(fallback_app_name(""), "Media");
+            let _vi = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::Vi);
+            assert_eq!(fallback_app_name(""), "Đa phương tiện");
         }
         assert_eq!(fallback_app_name("über.exe"), "Über");
     }
@@ -1679,7 +1675,7 @@ mod tests {
     #[test]
     fn timeline_from_ticks() {
         let now_ft = 133_000_000_000_000_000;
-        // 30 s into a 200 s track, sampled 2 s ago, playing.
+        // Ở giây thứ 30 của bài dài 200 s, lấy mẫu cách đây 2 s, đang phát.
         let t = make_timeline(
             0,
             200 * 10_000_000,
@@ -1741,22 +1737,22 @@ mod tests {
     #[test]
     fn timeline_clamps_bad_ages_and_offsets() {
         let now_ft = 133_000_000_000_000_000;
-        // Snapshot from the future: not extrapolated.
+        // Ảnh chụp từ tương lai: không ngoại suy.
         let t = make_timeline(0, 0, 10 * 10_000_000, now_ft + 50 * 10_000_000, true, 1.0, now_ft, 10.0);
         assert_eq!(t.sampled_at, 10.0);
         assert_eq!(t.duration_s, 0.0);
-        // Two hours old: not extrapolated.
+        // Cũ hơn hai giờ: không ngoại suy.
         let t = make_timeline(0, 600 * 10_000_000, 0, now_ft - 7200 * 10_000_000, true, 1.0, now_ft, 10.0);
         assert_eq!(t.sampled_at, 10.0);
-        // Unset update time, non-zero start, bogus rate.
+        // Chưa đặt thời gian cập nhật, mốc bắt đầu khác 0, tốc độ phát vô lý.
         let t = make_timeline(5 * 10_000_000, 65 * 10_000_000, 15 * 10_000_000, 0, false, f64::NAN, now_ft, 1.0);
         assert!((t.position_s - 10.0).abs() < 1e-9);
         assert!((t.duration_s - 60.0).abs() < 1e-9);
         assert_eq!(t.rate, 1.0);
-        // A live stream with an absurd length (browsers): no known length.
+        // Luồng phát trực tiếp có độ dài phi lý (trình duyệt): coi như không rõ độ dài.
         let t = make_timeline(0, i64::MAX, 60 * 10_000_000, 0, true, 1.0, now_ft, 1.0);
         assert_eq!((t.duration_s, t.position_s), (0.0, 60.0));
-        // Position past the end is clamped.
+        // Vị trí vượt quá cuối bài được kẹp lại.
         let t = make_timeline(0, 60 * 10_000_000, 90 * 10_000_000, 0, false, 1.0, now_ft, 1.0);
         assert_eq!(t.position_s, 60.0);
     }
@@ -1764,7 +1760,7 @@ mod tests {
     #[test]
     fn timeline_dedup() {
         let a = Timeline::new(10.0, 200.0, 100.0, true);
-        // Same extrapolated position, sampled later.
+        // Cùng vị trí ngoại suy, lấy mẫu muộn hơn.
         let b = Timeline::new(15.0, 200.0, 105.0, true);
         assert!(!timeline_differs(&a, &b, 106.0));
         let c = Timeline::new(15.0, 200.0, 100.0, true);

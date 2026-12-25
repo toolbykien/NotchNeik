@@ -1,4 +1,4 @@
-//! Domain module: `system`.
+//! Mô-đun miền nghiệp vụ: `system`.
 
 pub mod activity;
 pub mod addon;

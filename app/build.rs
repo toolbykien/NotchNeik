@@ -22,8 +22,8 @@ fn main() {
             .replace("\"notchneik.manifest\"", &format!("\"{manifest_dir}/res/notchneik.manifest\""));
         let out_rc = Path::new(&out_dir).join("notchneik.rc");
         std::fs::write(&out_rc, rc).expect("write generated notchneik.rc");
-        // Thất bại với thông báo rõ ràng nếu không có rc.exe.
-        embed_resource::compile(&out_rc, embed_resource::NONE);
+        // Chỉ nhúng resource/manifest vào binary chính, không nhúng vào các binary test.
+        embed_resource::compile_for(&out_rc, ["notchneik"], embed_resource::NONE);
         // MSVC: chỉ phân giải các DLL import không phải KnownDLLs (d2d1, dwrite,
         // dwmapi, winmm) từ System32, không bao giờ từ thư mục của exe.
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {

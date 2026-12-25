@@ -1,25 +1,26 @@
 //! Thiết bị Bluetooth kết nối hoặc ngắt kết nối kèm mức pin; app
 //! chỉ thông báo khi thiết bị âm thanh kết nối (D96).
 //!
-//! Bluetooth connect/disconnect pop-ups with battery level.
+//! Pop-up kết nối/ngắt kết nối Bluetooth kèm mức pin.
 //!
-//! Two WinRT `DeviceWatcher`s (classic and LE association endpoints, filtered
-//! to connected devices) feed one worker thread. The watcher handlers run on
-//! the thread pool and only copy a few properties into a message. The worker:
+//! Hai WinRT `DeviceWatcher` (các endpoint association classic và LE, lọc
+//! theo thiết bị đang kết nối) đẩy dữ liệu cho một worker thread. Các handler
+//! của watcher chạy trên thread pool và chỉ sao chép vài thuộc tính vào thông
+//! điệp. Worker sẽ:
 //!
-//! * records the devices found during the initial enumeration silently
-//!   (already-connected devices are not news),
-//! * groups endpoints by device container, so a dual-mode headset (classic +
-//!   LE endpoint) is one device and pops up once,
-//! * throttles flapping: the first change of a device is reported at once,
-//!   further changes within 3 s are folded into one trailing report (and
-//!   dropped if the device ends up where it started),
-//! * looks up the battery level (PnP property, then GATT Battery Service for
-//!   LE) with bounded waits, so a slow device delays its pop-up by at most
-//!   ~2.5 s and a failed lookup just means no battery badge.
+//! * âm thầm ghi nhận các thiết bị tìm thấy trong lần liệt kê ban đầu
+//!   (thiết bị đã kết nối sẵn không phải thông tin mới),
+//! * gom các endpoint theo device container, để tai nghe dual-mode (endpoint
+//!   classic + LE) chỉ tính là một thiết bị và chỉ bật pop-up một lần,
+//! * giảm nhiễu khi trạng thái chập chờn: thay đổi đầu tiên của thiết bị được
+//!   báo ngay, các thay đổi tiếp theo trong 3 giây được gộp thành một báo cáo
+//!   cuối (và bỏ qua nếu thiết bị quay lại trạng thái ban đầu),
+//! * tra cứu mức pin (thuộc tính PnP, sau đó đến GATT Battery Service cho LE)
+//!   với thời gian chờ có giới hạn, nên thiết bị chậm chỉ làm trễ pop-up tối
+//!   đa ~2,5 giây và tra cứu lỗi chỉ đơn giản là không có huy hiệu pin.
 //!
-//! Idle cost: the worker sleeps in a blocking `recv` (with a timeout only
-//! while a throttled report or a watcher restart is due); nothing polls.
+//! Chi phí khi rảnh: worker ngủ trong lời gọi `recv` chặn (chỉ có timeout
+//! khi còn báo cáo đang chờ hoặc lịch khởi động lại watcher); không có polling.
 
 use crate::events::{AppEvent, EventSink};
 use notchneik_core::i18n::Text;
@@ -43,37 +44,37 @@ use windows::Storage::Streams::DataReader;
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-/// Changes of one device closer together than this are folded into one report.
+/// Các thay đổi của cùng một thiết bị gần hơn khoảng này sẽ được gộp thành một báo cáo.
 const DEBOUNCE: Duration = Duration::from_secs(3);
-/// Upper bound for all lookups behind one report.
+/// Giới hạn thời gian tổng cho mọi lượt tra cứu của một báo cáo.
 const LOOKUP_BUDGET: Duration = Duration::from_millis(2500);
-/// Opening a device object (local, normally a few ms).
+/// Mở đối tượng thiết bị (cục bộ, thường chỉ vài ms).
 const OPEN_TIMEOUT: Duration = Duration::from_millis(1000);
-/// PnP battery property query over the device's container.
+/// Truy vấn thuộc tính pin PnP trên container của thiết bị.
 const PNP_TIMEOUT: Duration = Duration::from_millis(1500);
-/// GATT Battery Service read (radio round trips).
+/// Đọc GATT Battery Service (các lượt gửi/nhận qua sóng).
 const GATT_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long `Drop` waits for the worker before detaching it.
+/// Thời gian `Drop` chờ worker trước khi tách (detach) thread.
 const STOP_TIMEOUT: Duration = Duration::from_millis(1000);
-/// Restarts of an aborted watcher (delay grows linearly).
+/// Số lần khởi động lại watcher bị hủy (độ trễ tăng tuyến tính).
 const MAX_RESTARTS: u32 = 5;
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 
-/// DEVPKEY_Bluetooth_Battery (byte, 0..=100), set on the device's PnP nodes.
+/// DEVPKEY_Bluetooth_Battery (byte, 0..=100), đặt trên các node PnP của thiết bị.
 const PKEY_BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 const PKEY_CONTAINER: &str = "System.Devices.Aep.ContainerId";
 const PKEY_CONNECTED: &str = "System.Devices.Aep.IsConnected";
 const PKEY_COD_MAJOR: &str = "System.Devices.Aep.Bluetooth.Cod.Major";
 const PKEY_LE_CATEGORY: &str = "System.Devices.Aep.Bluetooth.Le.Appearance.Category";
 
-/// Bluetooth LE appearance categories (appearance >> 6) that are audio gear:
-/// media player, audio sink, audio source, AV equipment, wearable audio
-/// device (earbuds / headsets / headphones), hearing aid.
+/// Các nhóm appearance của Bluetooth LE (appearance >> 6) thuộc thiết bị âm thanh:
+/// trình phát nhạc, audio sink, audio source, thiết bị AV, thiết bị âm thanh
+/// đeo được (earbuds / tai nghe chụp / tai nghe có mic), máy trợ thính.
 const LE_AUDIO_CATEGORIES: [u32; 6] = [0x0A, 0x21, 0x22, 0x25, 0x27, 0x29];
 
-const FALLBACK_NAME: Text = Text::new("Dispositivo Bluetooth", "Bluetooth device", "Thiết bị Bluetooth");
+const FALLBACK_NAME: Text = Text::new("Bluetooth device", "Thiết bị Bluetooth");
 
-/// Bluetooth connect/disconnect watcher. Dropping it stops the watchers.
+/// Bộ theo dõi kết nối/ngắt kết nối Bluetooth. Drop sẽ dừng các watcher.
 pub struct BluetoothService {
     tx: Sender<Msg>,
     done: Receiver<()>,
@@ -120,15 +121,15 @@ impl Drop for BluetoothService {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
                 let _ = thread.join();
             }
-            // Most likely inside a bounded battery lookup; the process is
-            // exiting anyway, so don't hold the UI thread hostage.
+            // Nhiều khả năng đang kẹt trong một lượt tra cứu pin có giới hạn thời gian;
+            // dù sao tiến trình cũng đang thoát nên không giữ UI thread bị treo.
             Err(RecvTimeoutError::Timeout) => crate::pwarn!("bluetooth: worker did not stop in time; detaching it"),
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Messages from the watcher handlers.
+// Thông điệp từ các handler của watcher.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -160,7 +161,7 @@ impl Kind {
         }
     }
 
-    /// The property that hints whether the device is audio gear.
+    /// Thuộc tính gợi ý xem thiết bị có phải thiết bị âm thanh hay không.
     fn class_key(self) -> &'static str {
         match self {
             Kind::Classic => PKEY_COD_MAJOR,
@@ -168,8 +169,8 @@ impl Kind {
         }
     }
 
-    /// Extra watcher properties, from most to least ambitious (older builds
-    /// may reject a property name; then we retry with fewer).
+    /// Các thuộc tính bổ sung cho watcher, xếp từ đầy đủ nhất đến ít nhất
+    /// (các bản Windows cũ có thể từ chối một số tên thuộc tính; khi đó thử lại với ít hơn).
     fn property_sets(self) -> [&'static [&'static str]; 3] {
         match self {
             Kind::Classic => [
@@ -186,13 +187,13 @@ impl Kind {
     }
 }
 
-/// An endpoint reported by a watcher.
+/// Một endpoint do watcher báo về.
 struct Seen {
     kind: Kind,
     id: String,
     name: String,
     container: Option<GUID>,
-    /// CoD major class (classic) or appearance category (LE).
+    /// Lớp chính CoD (classic) hoặc nhóm appearance (LE).
     class_hint: Option<u32>,
     at: Instant,
 }
@@ -222,7 +223,7 @@ enum Msg {
         gen: u32,
         seen: Seen,
     },
-    /// A known endpoint (dis)connected (watcher removal or IsConnected update).
+    /// Một endpoint đã biết kết nối/ngắt kết nối (watcher gỡ bỏ hoặc cập nhật IsConnected).
     Changed {
         gen: u32,
         kind: Kind,
@@ -247,7 +248,7 @@ enum Msg {
 }
 
 // ---------------------------------------------------------------------------
-// Watchers.
+// Các watcher.
 
 #[derive(Default)]
 struct Tokens {
@@ -313,8 +314,8 @@ impl Watch {
                 }))?,
         );
 
-        // Belt and braces: some stacks report (dis)connects as an update of
-        // IsConnected instead of removing / re-adding the endpoint.
+        // Phòng hờ: một số stack báo kết nối/ngắt kết nối bằng cập nhật
+        // IsConnected thay vì gỡ bỏ / thêm lại endpoint.
         let t = tx.clone();
         self.tokens.updated = Some(
             self.watcher
@@ -357,7 +358,7 @@ impl Watch {
         Ok(())
     }
 
-    /// Stop (if running) and release the handlers (and the senders they hold).
+    /// Dừng (nếu đang chạy) và giải phóng các handler (cùng các sender mà chúng giữ).
     fn stop(self) {
         let status = self.watcher.Status().ok();
         if status == Some(DeviceWatcherStatus::Started) || status == Some(DeviceWatcherStatus::EnumerationCompleted) {
@@ -385,7 +386,7 @@ impl Watch {
 }
 
 // ---------------------------------------------------------------------------
-// Worker state.
+// Trạng thái worker.
 
 #[derive(Clone)]
 struct Endpoint {
@@ -399,13 +400,13 @@ struct Device {
     name: String,
     container: Option<GUID>,
     endpoints: Vec<Endpoint>,
-    /// Resolved once per device and remembered (also for the disconnect).
+    /// Xác định một lần cho mỗi thiết bị và lưu lại (dùng cả khi ngắt kết nối).
     audio: Option<bool>,
-    /// Connection state last reported to the UI (or learned silently).
+    /// Trạng thái kết nối báo lần cuối lên UI (hoặc ghi nhận âm thầm).
     shown: Option<bool>,
-    /// When it was reported; `None` = learned silently, no throttle window.
+    /// Thời điểm báo cáo; `None` = ghi nhận âm thầm, chưa có cửa sổ giảm nhiễu.
     shown_at: Option<Instant>,
-    /// A throttled report is due at this time.
+    /// Thời điểm đến hạn gửi báo cáo đã giảm nhiễu.
     due: Option<Instant>,
 }
 
@@ -415,7 +416,7 @@ impl Device {
     }
 }
 
-/// What the lookups need, detached from the worker's maps.
+/// Dữ liệu cần cho các lượt tra cứu, tách rời khỏi các map của worker.
 struct Snapshot {
     container: Option<GUID>,
     endpoints: Vec<Endpoint>,
@@ -423,7 +424,7 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    /// An endpoint of `kind`, preferring a connected one.
+    /// Một endpoint thuộc `kind`, ưu tiên endpoint đang kết nối.
     fn endpoint(&self, kind: Kind) -> Option<&Endpoint> {
         let mut of_kind = self.endpoints.iter().filter(|e| e.kind == kind);
         let first = of_kind.clone().next();
@@ -436,7 +437,7 @@ struct Slot {
     watch: Option<Watch>,
     generation: u32,
     enumerated: bool,
-    /// Index into `Kind::property_sets`.
+    /// Chỉ số trong `Kind::property_sets`.
     level: usize,
     restarts: u32,
     restart_at: Option<Instant>,
@@ -446,7 +447,7 @@ struct Worker {
     sink: EventSink,
     tx: Sender<Msg>,
     devices: HashMap<String, Device>,
-    /// Endpoint id -> device key.
+    /// ID endpoint -> khóa thiết bị.
     keys: HashMap<String, String>,
     slots: [Slot; 2],
     /// Pin của các thiết bị (NotchNeik, spec thiết bị 5.3):
@@ -456,7 +457,7 @@ struct Worker {
     battery_sent: HashMap<String, notchneik_core::devices::DeviceReading>,
 }
 
-/// COM apartment membership for the current thread.
+/// Tư cách COM apartment cho thread hiện tại.
 struct ComApartment {
     initialized: bool,
 }
@@ -480,7 +481,7 @@ impl Drop for ComApartment {
 }
 
 fn run(sink: EventSink, tx: Sender<Msg>, rx: Receiver<Msg>) {
-    // Declared first so it is dropped last, after every WinRT object.
+    // Khai báo đầu tiên để được drop cuối cùng, sau mọi đối tượng WinRT.
     let com = ComApartment::enter_mta();
     if !com.initialized {
         return;
@@ -610,8 +611,8 @@ impl Worker {
         }
     }
 
-    /// `Some(silent)` when the message comes from the current watcher of
-    /// `kind`; `silent` while its initial enumeration is still running.
+    /// `Some(silent)` khi thông điệp đến từ watcher hiện hành của `kind`;
+    /// `silent` là true khi lượt liệt kê ban đầu vẫn đang chạy.
     fn live(&self, kind: Kind, gen: u32) -> Option<bool> {
         let slot = &self.slots[kind.index()];
         (slot.watch.is_some() && slot.generation == gen).then_some(!slot.enumerated)
@@ -635,7 +636,7 @@ impl Worker {
             due: None,
         });
         let was = dev.connected();
-        // Classic endpoints carry the user-facing name; LE names are a fallback.
+        // Endpoint classic mang tên hiển thị cho người dùng; tên LE chỉ là dự phòng.
         if !seen.name.is_empty() && (dev.name.is_empty() || seen.kind == Kind::Classic) {
             dev.name = seen.name;
         }
@@ -656,8 +657,8 @@ impl Worker {
         self.transition(&key, was, seen.at, silent);
     }
 
-    /// Only for endpoints we already know (an unknown one that connects
-    /// arrives as `Added`, with its name).
+    /// Chỉ dành cho endpoint đã biết (endpoint lạ khi kết nối sẽ đến qua
+    /// `Added` kèm tên của nó).
     fn on_changed(&mut self, id: &str, connected: bool, at: Instant, silent: bool) {
         let Some(key) = self.keys.get(id).cloned() else { return };
         let Some(dev) = self.devices.get_mut(&key) else { return };
@@ -675,8 +676,8 @@ impl Worker {
             watch.stop();
         }
         if !slot.enumerated && slot.level < 2 {
-            // It died before finishing; maybe a requested property is the
-            // problem on this build. Ask for less next time.
+            // Watcher chết trước khi liệt kê xong; có thể một thuộc tính yêu cầu
+            // gây lỗi trên bản Windows này. Lần sau sẽ yêu cầu ít hơn.
             slot.level += 1;
         }
         slot.enumerated = false;
@@ -686,8 +687,8 @@ impl Worker {
             if aborted { "aborted" } else { "stopped" }
         );
 
-        // Its endpoints are unknown now; the restart re-learns the connected
-        // ones silently.
+        // Các endpoint của watcher này giờ không rõ trạng thái; lần khởi động lại
+        // sẽ âm thầm ghi nhận lại các endpoint đang kết nối.
         for dev in self.devices.values_mut() {
             let mut changed = false;
             for e in dev.endpoints.iter_mut().filter(|e| e.kind == kind && e.connected) {
@@ -714,8 +715,8 @@ impl Worker {
         }
     }
 
-    /// Apply a possible connection change of device `key` (`was` = state
-    /// before the endpoint update) with throttling.
+    /// Áp dụng thay đổi kết nối có thể xảy ra của thiết bị `key` (`was` là
+    /// trạng thái trước khi cập nhật endpoint) có áp dụng giảm nhiễu.
     fn transition(&mut self, key: &str, was: bool, at: Instant, silent: bool) {
         let Some(dev) = self.devices.get_mut(key) else { return };
         let now = dev.connected();
@@ -730,7 +731,7 @@ impl Worker {
         }
         match dev.shown_at {
             Some(t) if at.saturating_duration_since(t) < DEBOUNCE => {
-                // Inside the window: one trailing report, decided when it ends.
+                // Trong cửa sổ giảm nhiễu: gửi một báo cáo cuối khi hết hạn.
                 dev.due = Some(t + DEBOUNCE);
             }
             _ => {
@@ -742,7 +743,7 @@ impl Worker {
         }
     }
 
-    /// Fire due throttled reports and watcher restarts.
+    /// Phát các báo cáo giảm nhiễu và khởi động lại watcher khi đến hạn.
     fn tick(&mut self, now: Instant) {
         let due: Vec<String> = self
             .devices
@@ -774,7 +775,7 @@ impl Worker {
         }
     }
 
-    /// Look up details (bounded) and send the pop-up event.
+    /// Tra cứu chi tiết (có giới hạn thời gian) và gửi sự kiện pop-up.
     fn report(&mut self, key: &str, connected: bool, at: Instant) {
         let Some(dev) = self.devices.get(key) else { return };
         let snap = Snapshot {
@@ -882,13 +883,13 @@ fn kind_from(audio: bool, name: &str) -> notchneik_core::devices::DeviceKind {
     }
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if has(&["mouse", "ratón", "raton", "mx master", "trackball"]) {
+    if has(&["mouse", "mx master", "trackball"]) {
         DeviceKind::Mouse
-    } else if has(&["keyboard", "teclado", "keys"]) {
+    } else if has(&["keyboard", "keys"]) {
         DeviceKind::Keyboard
-    } else if has(&["controller", "gamepad", "mando", "dualsense", "dualshock", "joy-con"]) {
+    } else if has(&["controller", "gamepad", "dualsense", "dualshock", "joy-con"]) {
         DeviceKind::Gamepad
-    } else if has(&["buds", "headphone", "headset", "auricular", "cascos", "airpods"]) {
+    } else if has(&["buds", "headphone", "headset", "airpods"]) {
         DeviceKind::Headset
     } else {
         DeviceKind::Other
@@ -896,9 +897,9 @@ fn kind_from(audio: bool, name: &str) -> notchneik_core::devices::DeviceKind {
 }
 
 // ---------------------------------------------------------------------------
-// Lookups (worker thread only; every wait is bounded).
+// Tra cứu (chỉ trên worker thread; mọi thao tác chờ đều có giới hạn thời gian).
 
-/// `(audio, battery)` for a report. Battery only for connects.
+/// `(audio, battery)` cho một báo cáo. Chỉ đọc pin khi kết nối.
 fn describe(dev: &Snapshot, connected: bool) -> (Option<bool>, Option<u8>) {
     let deadline = Instant::now() + LOOKUP_BUDGET;
     let mut audio = dev.audio.or_else(|| audio_from_hints(&dev.endpoints));
@@ -925,8 +926,8 @@ fn describe(dev: &Snapshot, connected: bool) -> (Option<bool>, Option<u8>) {
     (audio, battery)
 }
 
-/// `Some(true)` if any endpoint's class says audio, `Some(false)` if every
-/// endpoint's class is known and none does, else `None`.
+/// `Some(true)` nếu có bất kỳ endpoint nào có lớp âm thanh, `Some(false)` nếu
+/// mọi endpoint đều rõ lớp và không cái nào là âm thanh, ngược lại là `None`.
 fn audio_from_hints(endpoints: &[Endpoint]) -> Option<bool> {
     let mut all_known = !endpoints.is_empty();
     for e in endpoints {
@@ -941,7 +942,7 @@ fn audio_from_hints(endpoints: &[Endpoint]) -> Option<bool> {
 
 fn is_audio_class(kind: Kind, hint: u32) -> bool {
     match kind {
-        // Major class number, or a raw Class of Device (major in bits 8..=12).
+        // Mã major class, hoặc giá trị Class of Device thô (major ở bit 8..=12).
         Kind::Classic => {
             let major = if hint > 0x1F { (hint >> 8) & 0x1F } else { hint };
             major == BluetoothMajorClass::AudioVideo.0 as u32
@@ -950,7 +951,7 @@ fn is_audio_class(kind: Kind, hint: u32) -> bool {
     }
 }
 
-/// Classic device: Class of Device major class.
+/// Thiết bị classic: lớp chính Class of Device.
 fn classic_is_audio(id: &str, deadline: Instant) -> Option<bool> {
     let dev = wait(deadline, || BluetoothDevice::FromIdAsync(&HSTRING::from(id)))?;
     let major = dev.ClassOfDevice().and_then(|c| c.MajorClass());
@@ -961,7 +962,7 @@ fn classic_is_audio(id: &str, deadline: Instant) -> Option<bool> {
         .map(|m| m == BluetoothMajorClass::AudioVideo)
 }
 
-/// The Windows-maintained battery level on any PnP node of the device.
+/// Mức pin do Windows lưu giữ trên bất kỳ node PnP nào của thiết bị.
 fn pnp_battery(container: &GUID, deadline: Instant) -> Option<u8> {
     let aqs = HSTRING::from(format!("System.Devices.ContainerId:=\"{}\"", braced(container)));
     let props = IIterable::<HSTRING>::try_from(vec![HSTRING::from(PKEY_BATTERY)]).ok()?;
@@ -981,7 +982,7 @@ struct LeProbe {
     battery: Option<u8>,
 }
 
-/// LE device: appearance category and/or the GATT battery level.
+/// Thiết bị LE: nhóm appearance và/hoặc mức pin qua GATT.
 fn le_probe(id: &str, want_battery: bool, want_audio: bool, deadline: Instant) -> LeProbe {
     let mut out = LeProbe::default();
     let Some(dev) = wait(deadline, || BluetoothLEDevice::FromIdAsync(&HSTRING::from(id))) else {
@@ -1008,7 +1009,7 @@ fn gatt_battery(dev: &BluetoothLEDevice, deadline: Instant) -> Option<u8> {
     let level_uuid = GattCharacteristicUuids::BatteryLevel().ok()?;
     let mut found = None;
     for mode in [BluetoothCacheMode::Cached, BluetoothCacheMode::Uncached] {
-        // After a timeout the next `wait` returns at once (deadline passed).
+        // Sau khi hết giờ, lần `wait` tiếp theo sẽ trả về ngay (deadline đã qua).
         let Some(result) = wait(deadline, || dev.GetGattServicesForUuidWithCacheModeAsync(service_uuid, mode)) else {
             continue;
         };
@@ -1022,7 +1023,7 @@ fn gatt_battery(dev: &BluetoothLEDevice, deadline: Instant) -> Option<u8> {
             if found.is_none() {
                 found = read_battery_level(&service, level_uuid, deadline);
             }
-            // Each service object holds a GATT session reference.
+            // Mỗi đối tượng service giữ một tham chiếu phiên GATT.
             let _ = service.Close();
         }
         if n > 0 {
@@ -1058,8 +1059,8 @@ fn read_battery_level(service: &GattDeviceService, level_uuid: GUID, deadline: I
     (level <= 100).then_some(level)
 }
 
-/// Run a WinRT async operation and wait for it until `deadline` (cancelling
-/// it on timeout). Blocks the calling worker thread only.
+/// Chạy thao tác bất đồng bộ WinRT và chờ tới `deadline` (hủy nếu quá hạn).
+/// Chỉ chặn worker thread đang gọi.
 fn wait<T, F>(deadline: Instant, start: F) -> Option<T>
 where
     T: windows::core::RuntimeType + 'static,
@@ -1086,20 +1087,20 @@ where
     }
 }
 
-/// `now + limit`, but never past `deadline`.
+/// `now + limit`, nhưng không bao giờ vượt quá `deadline`.
 fn soon(limit: Duration, deadline: Instant) -> Instant {
     (Instant::now() + limit).min(deadline)
 }
 
 // ---------------------------------------------------------------------------
-// Property helpers.
+// Các hàm hỗ trợ thuộc tính.
 
 fn prop_value(map: &IMapView<HSTRING, IInspectable>, key: &str) -> Option<IPropertyValue> {
     let key = HSTRING::from(key);
     if !map.HasKey(&key).unwrap_or(false) {
         return None;
     }
-    // A present-but-empty property comes back as null, which is an Err here.
+    // Thuộc tính tồn tại nhưng rỗng sẽ trả về null, ở đây thành Err.
     map.Lookup(&key).ok()?.cast::<IPropertyValue>().ok()
 }
 
@@ -1125,13 +1126,13 @@ fn prop_guid(map: &IMapView<HSTRING, IInspectable>, key: &str) -> Option<GUID> {
     (v.Type().ok()? == PropertyType::Guid).then(|| v.GetGuid().ok()).flatten()
 }
 
-/// Real device containers only (not "none" or the local machine's).
+/// Chỉ nhận container thiết bị thực (không phải "none" hay của máy cục bộ).
 fn usable_container(g: &GUID) -> bool {
     const LOCAL_MACHINE: GUID = GUID::from_u128(0x00000000_0000_0000_ffff_ffffffffffff);
     *g != GUID::zeroed() && *g != LOCAL_MACHINE
 }
 
-/// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`, the form AQS expects.
+/// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`, định dạng mà AQS yêu cầu.
 fn braced(g: &GUID) -> String {
     let d = g.data4;
     format!(
@@ -1147,12 +1148,12 @@ mod tests {
 
     #[test]
     fn audio_is_headset() {
-        assert_eq!(kind_from(true, "Lo que sea"), DeviceKind::Headset);
+        assert_eq!(kind_from(true, "Anything"), DeviceKind::Headset);
         assert_eq!(kind_from(false, "MX Master 3S"), DeviceKind::Mouse);
-        assert_eq!(kind_from(false, "Teclado K380"), DeviceKind::Keyboard);
+        assert_eq!(kind_from(false, "Keyboard K380"), DeviceKind::Keyboard);
         assert_eq!(kind_from(false, "Xbox Wireless Controller"), DeviceKind::Gamepad);
         assert_eq!(kind_from(false, "Galaxy Buds2"), DeviceKind::Headset);
-        assert_eq!(kind_from(false, "Altavoz"), DeviceKind::Other);
+        assert_eq!(kind_from(false, "Speaker"), DeviceKind::Other);
     }
 
     #[test]

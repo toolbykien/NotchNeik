@@ -24,43 +24,43 @@ struct Knob {
 const KNOBS: [Knob; 7] = [
     Knob {
         key: "set.glass.blur",
-        title: Text::new("Desenfoque", "Blur", "Độ mờ"),
+        title: Text::new("Blur", "Độ mờ"),
         range: BLUR,
         field: |p| &mut p.blur,
     },
     Knob {
         key: "set.glass.see_through",
-        title: Text::new("Transparencia", "Transparency", "Độ trong suốt"),
+        title: Text::new("Transparency", "Độ trong suốt"),
         range: SEE_THROUGH,
         field: |p| &mut p.see_through,
     },
     Knob {
         key: "set.glass.lens",
-        title: Text::new("Lupa del borde", "Edge lens", "Khúc xạ viền"),
+        title: Text::new("Edge lens", "Khúc xạ viền"),
         range: LENS,
         field: |p| &mut p.lens,
     },
     Knob {
         key: "set.glass.rim",
-        title: Text::new("Brillo del borde", "Edge highlight", "Ánh sáng viền"),
+        title: Text::new("Edge highlight", "Ánh sáng viền"),
         range: RIM,
         field: |p| &mut p.rim,
     },
     Knob {
         key: "set.glass.dispersion",
-        title: Text::new("Arcoíris del borde", "Edge rainbow", "Tán sắc viền"),
+        title: Text::new("Edge rainbow", "Tán sắc viền"),
         range: DISPERSION,
         field: |p| &mut p.dispersion,
     },
     Knob {
         key: "set.glass.saturation",
-        title: Text::new("Color", "Color", "Màu sắc"),
+        title: Text::new("Color", "Màu sắc"),
         range: SATURATION,
         field: |p| &mut p.saturation,
     },
     Knob {
         key: "set.glass.shadow",
-        title: Text::new("Sombra", "Shadow", "Đổ bóng"),
+        title: Text::new("Shadow", "Đổ bóng"),
         range: SHADOW,
         field: |p| &mut p.shadow,
     },
@@ -84,26 +84,22 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         ui,
         ctl,
         if style == Style::Frost {
-            t!("Cristal esmerilado", "Frosted glass", "Kính mờ")
+            t!("Frosted glass", "Kính mờ")
         } else {
-            t!("Cristal líquido", "Liquid glass", "Kính lỏng")
+            t!("Liquid glass", "Kính lỏng")
         },
     );
     let mut kinds = vec![RowKind::Plain];
     kinds.extend([RowKind::TwoLine; KNOBS.len()]);
     let rows = p.card(ui, ctl, &kinds);
-    let slot = row(ui, rows[0], None, t!("Modo", "Mode", "Chế độ"), None, SEGMENTED_W, ctl.c());
+    let slot = row(ui, rows[0], None, t!("Mode", "Chế độ"), None, SEGMENTED_W, ctl.c());
     let at = MODES.iter().position(|m| *m == prefs.mode).unwrap_or(0);
     if let Some(i) = segmented(
         ui,
         ctl,
         wid("set.glass.mode"),
         slot,
-        &[
-            t!("Automático", "Automatic", "Tự động"),
-            t!("Oscuro", "Dark", "Tối"),
-            t!("Claro", "Light", "Sáng"),
-        ],
+        &[t!("Automatic", "Tự động"), t!("Dark", "Tối"), t!("Light", "Sáng")],
         at,
     ) {
         prefs.mode = MODES[i];
@@ -124,17 +120,9 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         }
     }
 
-    p.header(ui, ctl, t!("Rendimiento del cristal", "Glass performance", "Hiệu năng kính"));
+    p.header(ui, ctl, t!("Glass performance", "Hiệu năng kính"));
     let rows = p.card(ui, ctl, &[RowKind::Plain, RowKind::Plain, RowKind::TwoLine]);
-    let slot = row(
-        ui,
-        rows[0],
-        None,
-        t!("Fluidez", "Smoothness", "Độ mượt"),
-        None,
-        SEGMENTED_W,
-        ctl.c(),
-    );
+    let slot = row(ui, rows[0], None, t!("Smoothness", "Độ mượt"), None, SEGMENTED_W, ctl.c());
     let at = FLUENCIES.iter().position(|f| *f == prefs.fluency).unwrap_or(1);
     if let Some(i) = segmented(
         ui,
@@ -142,10 +130,10 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         wid("set.glass.fluency"),
         slot,
         &[
-            t!("Ahorro", "Saver", "Tiết kiệm"),
-            t!("Normal", "Normal", "Thường"),
-            t!("Alta", "High", "Cao"),
-            t!("Máxima", "Maximum", "Tối đa"),
+            t!("Saver", "Tiết kiệm"),
+            t!("Normal", "Thường"),
+            t!("High", "Cao"),
+            t!("Maximum", "Tối đa"),
         ],
         at,
     ) {
@@ -155,7 +143,7 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         ui,
         rows[1],
         None,
-        t!("Calidad del desenfoque", "Blur quality", "Chất lượng làm mờ"),
+        t!("Blur quality", "Chất lượng làm mờ"),
         None,
         SEGMENTED_W,
         ctl.c(),
@@ -166,11 +154,7 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         ctl,
         wid("set.glass.quality"),
         slot,
-        &[
-            t!("Rápida", "Fast", "Nhanh"),
-            t!("Equilibrada", "Balanced", "Cân bằng"),
-            t!("Máxima", "Best", "Tốt nhất"),
-        ],
+        &[t!("Fast", "Nhanh"), t!("Balanced", "Cân bằng"), t!("Best", "Tốt nhất")],
         at,
     ) {
         prefs.blur_quality = QUALITIES[i];
@@ -181,25 +165,16 @@ pub(super) fn draw(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         rows[2],
         "set.glass.freeze",
         None,
-        t!("Congelar en reposo", "Freeze when idle", "Đóng băng khi rảnh"),
+        t!("Freeze when idle", "Đóng băng khi rảnh"),
         Some(t!(
-            "Con la mascota dormida, el cristal se queda quieto y gasta casi nada",
             "While the mascot sleeps, the glass stays still and uses almost nothing",
             "Khi linh vật ngủ, hiệu ứng kính đứng yên và gần như không tốn tài nguyên"
         )),
         &mut prefs.freeze_in_rest,
     );
     let rows = p.card(ui, ctl, &[RowKind::Plain]);
-    let slot = row(
-        ui,
-        rows[0],
-        None,
-        t!("Valores predeterminados", "Default values", "Giá trị mặc định"),
-        None,
-        SLIDER_W,
-        ctl.c(),
-    );
-    if link_button(ui, ctl, wid("set.glass.reset"), slot, t!("Restablecer", "Reset", "Đặt lại")) {
+    let slot = row(ui, rows[0], None, t!("Default values", "Giá trị mặc định"), None, SLIDER_W, ctl.c());
+    if link_button(ui, ctl, wid("set.glass.reset"), slot, t!("Reset", "Đặt lại")) {
         prefs = serie;
     }
 

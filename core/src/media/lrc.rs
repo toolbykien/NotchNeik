@@ -1,8 +1,8 @@
-//! LRC (timed lyrics) parsing and lookup.
+//! Phân tích cú pháp và tra cứu LRC (lời bài hát đồng bộ thời gian).
 //!
-//! Supports `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss:xx]`, `[mm:ss]`, several
-//! timestamps on one line, `[offset:±ms]`, and ignores metadata tags
-//! (`[ar:…]`, `[ti:…]`, …) and enhanced word timings (`<mm:ss.xx>`).
+//! Hỗ trợ `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss:xx]`, `[mm:ss]`, nhiều dấu
+//! thời gian trên cùng một dòng, `[offset:±ms]`, và bỏ qua thẻ siêu dữ liệu
+//! (`[ar:…]`, `[ti:…]`, …) cũng như dấu thời gian theo từ (`<mm:ss.xx>`).
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LyricLine {
@@ -13,12 +13,12 @@ pub struct LyricLine {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lyrics {
     pub lines: Vec<LyricLine>,
-    /// `true` when lines carry real timestamps.
+    /// `true` khi các dòng có dấu thời gian thật.
     pub synced: bool,
 }
 
 impl Lyrics {
-    /// Unsynced lyrics from plain text (one line per row, all at t=0).
+    /// Lời bài hát không đồng bộ từ văn bản thuần (mỗi dòng một hàng, tất cả tại t=0).
     pub fn plain(text: &str) -> Lyrics {
         let lines = text
             .lines()
@@ -34,18 +34,18 @@ impl Lyrics {
         self.lines.iter().all(|l| l.text.trim().is_empty())
     }
 
-    /// Number of lines with text (blank stanza breaks don't count).
+    /// Số dòng có nội dung chữ (dòng trống ngắt đoạn không tính).
     pub fn text_lines(&self) -> usize {
         self.lines.iter().filter(|l| !l.text.trim().is_empty()).count()
     }
 
-    /// Index of the line active at `t` seconds: the last line whose time is
-    /// `<= t`. `None` before the first line or for unsynced lyrics.
+    /// Chỉ số dòng đang hiển thị ở giây `t`: dòng cuối cùng có thời gian
+    /// `<= t`. Trả về `None` trước dòng đầu tiên hoặc với lời không đồng bộ.
     pub fn line_index_at(&self, t: f64) -> Option<usize> {
         if !self.synced || self.lines.is_empty() {
             return None;
         }
-        // partition_point: first index whose time > t
+        // partition_point: chỉ số đầu tiên có thời gian > t
         let idx = self.lines.partition_point(|l| l.time_s <= t);
         if idx == 0 {
             None
@@ -54,7 +54,7 @@ impl Lyrics {
         }
     }
 
-    /// Progress 0..=1 through line `i` at time `t` (used for smooth scrolling).
+    /// Tiến độ 0..=1 trong dòng `i` ở thời điểm `t` (dùng để cuộn mượt).
     pub fn line_progress(&self, i: usize, t: f64) -> f32 {
         let Some(line) = self.lines.get(i) else { return 0.0 };
         let next = self.lines.get(i + 1).map(|l| l.time_s).unwrap_or(line.time_s + 4.0);
@@ -63,8 +63,8 @@ impl Lyrics {
     }
 }
 
-/// Parse LRC text. Lines without timestamps are ignored when at least one
-/// timestamped line exists; otherwise the text is treated as plain lyrics.
+/// Phân tích văn bản LRC. Các dòng không có dấu thời gian sẽ bị bỏ qua khi có
+/// ít nhất một dòng có dấu thời gian; nếu không, toàn bộ được xem là lời thuần.
 pub fn parse_lrc(src: &str) -> Lyrics {
     let mut offset_ms: f64 = 0.0;
     let mut out: Vec<LyricLine> = Vec::new();
@@ -107,7 +107,7 @@ pub fn parse_lrc(src: &str) -> Lyrics {
     if out.is_empty() {
         return Lyrics::plain(&plain_rows.join("\n"));
     }
-    // Positive offset means lyrics appear earlier (LRC convention).
+    // Offset dương nghĩa là lời hiện sớm hơn (quy ước LRC).
     let shift = offset_ms / 1000.0;
     for l in &mut out {
         l.time_s = (l.time_s - shift).max(0.0);
@@ -116,7 +116,7 @@ pub fn parse_lrc(src: &str) -> Lyrics {
     Lyrics { lines: out, synced: true }
 }
 
-/// `mm:ss`, `mm:ss.xx`, `mm:ss.xxx`, `mm:ss:xx` → seconds.
+/// `mm:ss`, `mm:ss.xx`, `mm:ss.xxx`, `mm:ss:xx` → giây.
 fn parse_stamp(s: &str) -> Option<f64> {
     let s = s.trim();
     let (min, rest) = s.split_once(':')?;
@@ -142,7 +142,7 @@ fn parse_stamp(s: &str) -> Option<f64> {
     Some(min as f64 * 60.0 + sec as f64 + frac_s)
 }
 
-/// Remove enhanced-LRC word timings like `<00:12.34>`.
+/// Xóa dấu thời gian theo từ của LRC nâng cao như `<00:12.34>`.
 fn strip_word_timings(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -176,7 +176,7 @@ fn strip_word_timings(s: &str) -> String {
 mod tests {
     use super::*;
 
-    // Test fixtures are original placeholder text, not real song lyrics.
+    // Dữ liệu test là văn bản giả gốc, không phải lời bài hát thật.
     const SAMPLE: &str = "[ti:Test]\n[ar:Nobody]\n[00:01.00]first line\n[00:05.50][00:20.00]repeat line\n[00:10.250]third <00:10.50>word <00:11.00>timed\n[00:15:00]colon fraction\nno stamp here\n";
 
     #[test]

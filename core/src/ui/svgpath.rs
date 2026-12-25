@@ -1,6 +1,6 @@
-//! A small SVG path-data parser (`M L H V C S Q T A Z`, absolute and
-//! relative). Icons are stored as SVG path strings in a 24×24 box and turned
-//! into Direct2D geometry by the Windows crate.
+//! Trình phân tích dữ liệu đường dẫn SVG nhỏ gọn (`M L H V C S Q T A Z`, cả
+//! tuyệt đối lẫn tương đối). Các biểu tượng được lưu dạng chuỗi đường dẫn SVG
+//! trong khung 24×24 rồi được crate Windows chuyển thành hình học Direct2D.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seg {
@@ -8,7 +8,7 @@ pub enum Seg {
     LineTo(f32, f32),
     CubicTo(f32, f32, f32, f32, f32, f32),
     QuadTo(f32, f32, f32, f32),
-    /// rx, ry, x-axis rotation (degrees), large_arc, sweep (true = clockwise in y-down), end x, end y
+    /// rx, ry, góc xoay trục x (độ), large_arc, sweep (true = thuận chiều kim đồng hồ khi trục y hướng xuống), end x, end y
     ArcTo(f32, f32, f32, bool, bool, f32, f32),
     Close,
 }
@@ -71,7 +71,7 @@ impl<'a> Lexer<'a> {
             .and_then(|t| t.parse::<f32>().ok())
             .ok_or_else(|| ParseError(format!("bad number at byte {start}")))
     }
-    /// Arc flags may be written without separators ("a1 1 0 01 2 2").
+    /// Cờ của cung tròn có thể viết liền không có dấu phân cách ("a1 1 0 01 2 2").
     fn flag(&mut self) -> Result<bool, ParseError> {
         self.skip_ws();
         match self.s.get(self.i) {
@@ -88,8 +88,8 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// Parse path data into absolute segments. Smooth curves (S/T) are expanded
-/// into full cubic/quadratic segments.
+/// Phân tích dữ liệu đường dẫn thành các đoạn tuyệt đối. Đường cong mượt (S/T)
+/// được khai triển thành đoạn Bézier bậc ba / bậc hai đầy đủ.
 pub fn parse(d: &str) -> Result<Vec<Seg>, ParseError> {
     let mut lx = Lexer { s: d.as_bytes(), i: 0 };
     let mut out = Vec::new();
@@ -119,7 +119,7 @@ pub fn parse(d: &str) -> Result<Vec<Seg>, ParseError> {
                 sx = x;
                 sy = y;
                 last_ctrl = None;
-                // Subsequent pairs are implicit LineTo.
+                // Các cặp tọa độ tiếp theo là LineTo ngầm định.
                 cmd = Some(if rel { b'l' } else { b'L' });
             }
             b'L' => {
@@ -206,13 +206,13 @@ pub fn parse(d: &str) -> Result<Vec<Seg>, ParseError> {
     Ok(out)
 }
 
-/// Convert an SVG elliptical arc (endpoint parameterisation) into cubic
-/// Bézier segments `[c1x, c1y, c2x, c2y, x, y]`, at most 90° each.
+/// Chuyển một cung elip SVG (tham số hóa theo điểm đầu/cuối) thành các đoạn
+/// Bézier bậc ba `[c1x, c1y, c2x, c2y, x, y]`, mỗi đoạn tối đa 90°.
 ///
-/// Renderers differ in how well they draw native arcs (Wine's Direct2D, for
-/// one, draws them as straight chords), so NotchNeik always flattens arcs into
-/// Béziers itself. Follows SVG 1.1 appendix F.6.5/F.6.6. `sweep = true` is
-/// the positive-angle direction (clockwise on a y-down screen).
+/// Các trình vẽ xử lý cung gốc khác nhau (chẳng hạn Direct2D của Wine vẽ thành
+/// dây cung thẳng), nên NotchNeik luôn tự làm phẳng cung thành Bézier. Làm theo
+/// SVG 1.1 phụ lục F.6.5/F.6.6. `sweep = true` là chiều tăng góc (thuận chiều
+/// kim đồng hồ trên màn hình có trục y hướng xuống).
 #[allow(clippy::too_many_arguments)]
 pub fn arc_to_cubics(x1: f32, y1: f32, rx: f32, ry: f32, rot_deg: f32, large: bool, sweep: bool, x2: f32, y2: f32) -> Vec<[f32; 6]> {
     let (x1d, y1d, x2d, y2d) = (x1 as f64, y1 as f64, x2 as f64, y2 as f64);
@@ -221,7 +221,7 @@ pub fn arc_to_cubics(x1: f32, y1: f32, rx: f32, ry: f32, rot_deg: f32, large: bo
     }
     let (mut rx, mut ry) = ((rx as f64).abs(), (ry as f64).abs());
     if rx < 1e-9 || ry < 1e-9 {
-        // Degenerate radius: a straight line (as a cubic with collinear controls).
+        // Bán kính suy biến: đoạn thẳng (dưới dạng cubic với điểm điều khiển thẳng hàng).
         return vec![[x1, y1, x2, y2, x2, y2]];
     }
     let phi = (rot_deg as f64).to_radians();
@@ -230,7 +230,7 @@ pub fn arc_to_cubics(x1: f32, y1: f32, rx: f32, ry: f32, rot_deg: f32, large: bo
     let dy = (y1d - y2d) / 2.0;
     let x1p = cos_p * dx + sin_p * dy;
     let y1p = -sin_p * dx + cos_p * dy;
-    // Scale radii up if the arc can't reach the endpoint.
+    // Phóng to bán kính nếu cung không với tới được điểm cuối.
     let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
     if lambda > 1.0 {
         let s = lambda.sqrt();
@@ -286,7 +286,7 @@ pub fn arc_to_cubics(x1: f32, y1: f32, rx: f32, ry: f32, rot_deg: f32, large: bo
         let (s2, c2) = t2.sin_cos();
         let p1 = map(c1 - k * s1, s1 + k * c1);
         let p2 = map(c2 + k * s2, s2 - k * c2);
-        // Land exactly on the requested endpoint.
+        // Đáp đúng điểm cuối được yêu cầu.
         let p3 = if i + 1 == n { (x2, y2) } else { map(c2, s2) };
         out.push([p1.0, p1.1, p2.0, p2.1, p3.0, p3.1]);
         t = t2;
@@ -294,12 +294,12 @@ pub fn arc_to_cubics(x1: f32, y1: f32, rx: f32, ry: f32, rot_deg: f32, large: bo
     out
 }
 
-/// Convenience: SVG `<circle>` as path data (two arcs).
+/// Tiện ích: `<circle>` SVG dưới dạng dữ liệu đường dẫn (hai cung).
 pub fn circle(cx: f32, cy: f32, r: f32) -> String {
     format!("M{} {}a{r} {r} 0 1 0 {} 0a{r} {r} 0 1 0 {} 0", cx - r, cy, 2.0 * r, -2.0 * r)
 }
 
-/// Convenience: SVG `<rect>` with corner radius as path data.
+/// Tiện ích: `<rect>` SVG bo góc dưới dạng dữ liệu đường dẫn.
 pub fn rect(x: f32, y: f32, w: f32, h: f32, rx: f32) -> String {
     let r = rx.min(w / 2.0).min(h / 2.0);
     if r <= 0.0 {
@@ -376,7 +376,7 @@ mod tests {
         (x, y)
     }
 
-    /// Every sampled point of the flattened arc must lie on the circle.
+    /// Mọi điểm lấy mẫu trên cung đã làm phẳng đều phải nằm trên đường tròn.
     fn assert_on_circle(start: (f32, f32), cubics: &[[f32; 6]], cx: f32, cy: f32, r: f32) {
         let mut p0 = start;
         for c in cubics {
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn quarter_arc_clockwise() {
-        // (10,0) → (0,10) around the origin, sweep=1 (clockwise on screen), small arc.
+        // (10,0) → (0,10) quanh gốc tọa độ, sweep=1 (thuận kim đồng hồ trên màn hình), cung nhỏ.
         let c = arc_to_cubics(10.0, 0.0, 10.0, 10.0, 0.0, false, true, 0.0, 10.0);
         assert_eq!(c.len(), 1);
         assert_eq!((c[0][4], c[0][5]), (0.0, 10.0));
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn large_arc_goes_the_long_way() {
-        // Same endpoints, large arc, sweep=0 → 270° around the origin.
+        // Cùng hai đầu mút, cung lớn, sweep=0 → 270° quanh gốc tọa độ.
         let c = arc_to_cubics(10.0, 0.0, 10.0, 10.0, 0.0, true, false, 0.0, 10.0);
         assert_eq!(c.len(), 3);
         assert_on_circle((10.0, 0.0), &c, 0.0, 0.0, 10.0);
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn half_circles_from_helper() {
-        // The circle helper: two 180° arcs about (12,12) r=9.
+        // Tiện ích circle: hai cung 180° quanh (12,12) bán kính r=9.
         let segs = parse(&circle(12.0, 12.0, 9.0)).unwrap();
         let mut cur = (0.0, 0.0);
         for s in segs {
@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn radii_scale_up_and_degenerate_cases() {
-        // Radius too small to span the endpoints: scaled to a half circle of r=5.
+        // Bán kính quá nhỏ để nối hai đầu mút: phóng lên thành nửa đường tròn r=5.
         let c = arc_to_cubics(0.0, 0.0, 1.0, 1.0, 0.0, false, true, 10.0, 0.0);
         assert_on_circle((0.0, 0.0), &c, 5.0, 0.0, 5.0);
         assert!(arc_to_cubics(1.0, 1.0, 5.0, 5.0, 0.0, false, true, 1.0, 1.0).is_empty());

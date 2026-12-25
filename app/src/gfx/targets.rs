@@ -1,11 +1,11 @@
-//! Software DIB and GPU DirectComposition render targets.
+//! Đích vẽ (render target) phần mềm DIB và GPU DirectComposition.
 
 use super::*;
 
 // ---------------------------------------------------------------- targets
 
-/// Direct2D (software) into a top-down 32-bit premultiplied DIB that is
-/// pushed to the layered window with `UpdateLayeredWindowIndirect`.
+/// Direct2D (phần mềm) vẽ vào DIB 32-bit premultiplied từ trên xuống, được
+/// đẩy lên cửa sổ layered bằng `UpdateLayeredWindowIndirect`.
 pub(super) struct SoftTarget {
     pub(super) rt: ID2D1DCRenderTarget,
     pub(super) mem_dc: HDC,
@@ -14,7 +14,7 @@ pub(super) struct SoftTarget {
     pub(super) bits: *mut u8,
     pub(super) cap_w: i32,
     pub(super) cap_h: i32,
-    /// Position and size last given to the window: (x, y, w, h).
+    /// Vị trí và kích thước lần cuối gán cho cửa sổ: (x, y, w, h).
     pub(super) shown: Option<(i32, i32, i32, i32)>,
 }
 
@@ -58,7 +58,7 @@ impl SoftTarget {
         }
     }
 
-    /// Make sure the DIB can hold a `w`×`h` pixel frame.
+    /// Đảm bảo DIB đủ chỗ chứa khung hình `w`×`h` pixel.
     pub(super) fn ensure_capacity(&mut self, w: i32, h: i32) -> Result<()> {
         if w <= self.cap_w && h <= self.cap_h && !self.bits.is_null() {
             return Ok(());
@@ -84,7 +84,7 @@ impl SoftTarget {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: nw,
-                    biHeight: -nh, // top-down
+                    biHeight: -nh, // từ trên xuống
                     biPlanes: 1,
                     biBitCount: 32,
                     biCompression: BI_RGB.0,
@@ -104,7 +104,7 @@ impl SoftTarget {
             self.bits = bits as *mut u8;
             self.cap_w = nw;
             self.cap_h = nh;
-            // A fresh DIB is zeroed (transparent); the window must get all of it.
+            // DIB mới được điền 0 (trong suốt); cửa sổ phải nhận toàn bộ nội dung.
             self.shown = None;
         }
         Ok(())
@@ -123,8 +123,8 @@ impl SoftTarget {
         Ok(())
     }
 
-    /// Push the DIB to the window at (`x`, `y`), size `w`×`h`. With `dirty`,
-    /// only that rectangle is copied (unless the window moved or resized).
+    /// Đẩy DIB lên cửa sổ tại (`x`, `y`), kích thước `w`×`h`. Với `dirty`,
+    /// chỉ vùng chữ nhật đó được sao chép (trừ khi cửa sổ đã di chuyển hoặc đổi cỡ).
     pub(super) unsafe fn push(&mut self, hwnd: HWND, x: i32, y: i32, w: i32, h: i32, dirty: Option<RECT>) -> Result<()> {
         let same = self.shown == Some((x, y, w, h));
         let dirty = dirty.filter(|_| same).map(|d| RECT {
@@ -164,10 +164,10 @@ impl SoftTarget {
         }
     }
 
-    /// Give `hwnd`, another layered window, a fully transparent `w`×`h`
-    /// bitmap at (`x`, `y`): it places and sizes that window and shows
-    /// nothing of its own. Clears the DIB on the way; what the island's
-    /// window shows stays, and its next push redraws what it copies.
+    /// Cấp cho `hwnd` (một cửa sổ layered khác) bitmap `w`×`h` trong suốt hoàn toàn
+    /// tại (`x`, `y`): dùng để đặt vị trí và kích thước mà không tự hiển thị gì.
+    /// Xóa DIB trong quá trình này; nội dung cửa sổ island giữ nguyên và lần đẩy
+    /// kế tiếp sẽ vẽ lại phần nó sao chép.
     pub(super) unsafe fn push_clear(&mut self, hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> Result<()> {
         self.ensure_capacity(w, h)?;
         for row in 0..h {
@@ -200,15 +200,15 @@ impl SoftTarget {
     }
 }
 
-/// Direct2D on a Direct3D 11 device, drawing into a flip-model swap chain
-/// that DirectComposition shows on the island window.
+/// Direct2D trên thiết bị Direct3D 11, vẽ vào swap chain mô hình flip
+/// mà DirectComposition hiển thị trên cửa sổ island.
 pub(super) struct GpuTarget {
-    // Declaration order is drop order: the composition target goes first, so
-    // the window falls back to its own bitmap before the device goes away.
+    // Thứ tự khai báo cũng là thứ tự giải phóng: đích composition hủy trước,
+    // để cửa sổ quay về bitmap riêng trước khi thiết bị bị giải phóng.
     pub(super) _target: IDCompositionTarget,
     pub(super) _visual: IDCompositionVisual,
     pub(super) _dcomp: IDCompositionDevice,
-    /// The bitmap over the back buffer and its DPI (O14).
+    /// Bitmap gắn với back buffer và DPI của nó (O14).
     pub(super) target_bmp: Option<(ID2D1Bitmap1, f32)>,
     pub(super) dc: ID2D1DeviceContext,
     pub(super) swap: IDXGISwapChain1,
@@ -217,19 +217,19 @@ pub(super) struct GpuTarget {
     pub(super) w: i32,
     pub(super) h: i32,
     pub(super) warp: bool,
-    /// The adapter is Microsoft's software rasterizer (WARP, or the Basic
-    /// Render Driver a machine without a GPU driver offers as "hardware").
+    /// Adapter là trình rasterizer phần mềm của Microsoft (WARP, hoặc Basic
+    /// Render Driver mà máy không có driver GPU báo là "phần cứng").
     pub(super) soft_adapter: bool,
-    /// The adapter's name, for the log.
+    /// Tên adapter, dùng để ghi log.
     pub(super) adapter: String,
 }
 
-/// Microsoft's PCI vendor id and the Basic Render Driver's device id: a
-/// "hardware" adapter that is really WARP (VMs and CI runners without a GPU).
+/// Mã vendor PCI của Microsoft và mã thiết bị Basic Render Driver: một adapter
+/// "phần cứng" thực chất là WARP (máy ảo và CI runner không có GPU).
 const MICROSOFT_VENDOR: u32 = 0x1414;
 const BASIC_RENDER_DEVICE: u32 = 0x8C;
 
-/// A Direct3D 11 device that Direct2D can draw with: the GPU, else WARP.
+/// Thiết bị Direct3D 11 mà Direct2D vẽ được: ưu tiên GPU, nếu không thì dùng WARP.
 pub(super) unsafe fn create_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext, bool)> {
     let levels = [
         D3D_FEATURE_LEVEL_11_1,
@@ -242,7 +242,7 @@ pub(super) unsafe fn create_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceCo
     ];
     let mut last = None;
     for (driver, warp) in [(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)] {
-        // Runtimes that don't know 11.1 reject the whole list: retry without it.
+        // Runtime không hỗ trợ 11.1 sẽ từ chối cả danh sách: thử lại không có 11.1.
         for lv in [&levels[..], &levels[1..]] {
             let (mut dev, mut ctx) = (None, None);
             match D3D11CreateDevice(
@@ -268,8 +268,8 @@ pub(super) unsafe fn create_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceCo
     Err(last.unwrap_or_else(|| E_NOTIMPL.into()))
 }
 
-/// `DCompositionCreateDevice`, looked up at run time from System32 (it is
-/// missing or a stub on some systems, and must never load from the app folder).
+/// `DCompositionCreateDevice`, tra cứu lúc chạy từ System32 (có thể thiếu
+/// hoặc chỉ là stub trên một số hệ thống, và tuyệt đối không nạp từ thư mục app).
 pub(super) unsafe fn dcomp_create_device(dxgi: &IDXGIDevice) -> Result<IDCompositionDevice> {
     type Create = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
     let lib = LoadLibraryExW(w!("dcomp.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
@@ -285,14 +285,14 @@ pub(super) unsafe fn dcomp_create_device(dxgi: &IDXGIDevice) -> Result<IDComposi
     Ok(IDCompositionDevice::from_raw(out))
 }
 
-/// A D3D11 device made on another thread (O30). The device is free-threaded;
-/// the immediate context is only handed over, never shared.
+/// Thiết bị D3D11 được tạo trên luồng khác (O30). Thiết bị là free-threaded;
+/// immediate context chỉ được bàn giao, không bao giờ dùng chung.
 pub(super) struct MadeDevice(pub(super) ID3D11Device, pub(super) ID3D11DeviceContext, pub(super) bool);
 unsafe impl Send for MadeDevice {}
 
 impl GpuTarget {
-    /// The rest of the GPU renderer over a device from [`create_d3d_device`]:
-    /// what belongs to this thread (Direct2D, the swap chain, DirectComposition).
+    /// Phần còn lại của trình kết xuất GPU trên thiết bị từ [`create_d3d_device`]:
+    /// các tài nguyên thuộc về luồng này (Direct2D, swap chain, DirectComposition).
     pub(super) unsafe fn new(d2d: &ID2D1Factory1, hwnd: HWND, w: i32, h: i32, dev: MadeDevice) -> Result<Self> {
         let MadeDevice(d3d, ctx, warp) = dev;
         let dxgi: IDXGIDevice = d3d.cast()?;
@@ -313,7 +313,7 @@ impl GpuTarget {
             Stereo: BOOL(0),
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            // Three: drawing the next frame never waits for DWM to let go of one.
+            // Ba buffer: vẽ khung hình tiếp theo không phải chờ DWM nhả buffer cũ.
             BufferCount: 3,
             Scaling: DXGI_SCALING_STRETCH,
             SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
@@ -354,9 +354,9 @@ impl GpuTarget {
         Ok(())
     }
 
-    /// Point the device context at the swap chain's back buffer. The bitmap
-    /// over buffer 0 is made once per size and DPI (O14): with the flip
-    /// model, D3D11 renames buffer 0 to the next back buffer on each present.
+    /// Trỏ device context vào back buffer của swap chain. Bitmap của buffer 0
+    /// chỉ tạo một lần cho mỗi kích thước và DPI (O14): với mô hình flip,
+    /// D3D11 tự đổi tên buffer 0 sang back buffer kế tiếp sau mỗi lần present.
     pub(super) unsafe fn begin(&mut self, dpi: f32) -> Result<()> {
         let bmp = match &self.target_bmp {
             Some((bmp, d)) if *d == dpi => bmp.clone(),
@@ -381,8 +381,8 @@ impl GpuTarget {
         Ok(())
     }
 
-    /// The target is unset between frames (the glass pass points the same
-    /// context at its own bitmaps); the bitmap stays for the next frame.
+    /// Gỡ đích vẽ giữa các khung hình (bước kính cũng trỏ cùng context vào
+    /// bitmap riêng của nó); bitmap được giữ lại cho khung hình sau.
     pub(super) unsafe fn end(&mut self) {
         self.dc.SetTarget(None::<&ID2D1Image>);
     }

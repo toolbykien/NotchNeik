@@ -410,7 +410,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         };
         if gear_resp.hovered {
             ui.c.fill_rrect(gear, gear.h / 2.0, Color::white(0.10 * k));
-            hovered_tip = Some((gear.center().x, notchneik_core::t!("Configuración", "Settings", "Cài đặt")));
+            hovered_tip = Some((gear.center().x, notchneik_core::t!("Settings", "Cài đặt")));
         }
         let gear_col = if gear_resp.hovered { palette::TEXT } else { palette::TEXT_FAINT };
         ui.c.icon(
@@ -471,9 +471,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             hovered_tip = Some((
                 pin.center().x,
                 if st.pinned {
-                    notchneik_core::t!("Soltar notch", "Unpin notch", "Bỏ ghim")
+                    notchneik_core::t!("Unpin notch", "Bỏ ghim")
                 } else {
-                    notchneik_core::t!("Fijar notch", "Pin notch", "Ghim notch")
+                    notchneik_core::t!("Pin notch", "Ghim notch")
                 },
             ));
         }

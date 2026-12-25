@@ -13,32 +13,24 @@ use notchneik_core::shelf::{drop_label, fmt_size, path_name, DropVerdict, ItemKi
 use notchneik_core::shelf_layout::{card_rect, close_rect, max_scroll, scroll_by, thumb_rect, visible_range, STRIP, TOP_ROW, VISIBLE};
 
 // Chuỗi văn bản giao diện.
-const ONE_ITEM: Text = Text::new("1 elemento", "1 item", "1 mục");
-const ITEMS: Text = Text::new("elementos", "items", "mục");
-const SELECT: Text = Text::new("Elegir", "Select", "Chọn");
-const SELECT_ALL: Text = Text::new("Todo", "Select all", "Chọn tất cả");
-const DESELECT_ALL: Text = Text::new("Ninguno", "Deselect", "Bỏ chọn");
-const CLEAR: Text = Text::new("Quitar todo", "Remove all", "Bỏ tất cả");
-const SURE: Text = Text::new("¿Seguro?", "Sure?", "Chắc chắn?");
-const SELECTED: Text = Text::new("elegidos", "selected", "đã chọn");
-const SELECTED_ONE: Text = Text::new("elegido", "selected", "đã chọn");
-const REMOVE: Text = Text::new("Quitar", "Remove", "Bỏ");
-const DONE: Text = Text::new("Hecho", "Done", "Xong");
-const FOLDER: Text = Text::new("Carpeta", "Folder", "Thư mục");
-const MISSING: Text = Text::new("No está", "Missing", "Không thấy");
-const EMPTY: Text = Text::new(
-    "Suelte aquí archivos o carpetas",
-    "Drop files or folders here",
-    "Thả tệp hoặc thư mục vào đây",
-);
-const LAN_HINT: Text = Text::new(
-    "Escanea desde el móvil (mismo Wi-Fi)",
-    "Scan on phone (same Wi-Fi)",
-    "Quét bằng điện thoại (cùng Wi-Fi)",
-);
-const LAN_COPIED: Text = Text::new("Copiado", "Copied", "Đã sao chép");
-const LAN_STOP: Text = Text::new("Detener", "Stop", "Dừng");
-const LAN_RECEIVED: Text = Text::new("recibidos", "received", "đã nhận");
+const ONE_ITEM: Text = Text::new("1 item", "1 mục");
+const ITEMS: Text = Text::new("items", "mục");
+const SELECT: Text = Text::new("Select", "Chọn");
+const SELECT_ALL: Text = Text::new("Select all", "Chọn tất cả");
+const DESELECT_ALL: Text = Text::new("Deselect", "Bỏ chọn");
+const CLEAR: Text = Text::new("Remove all", "Bỏ tất cả");
+const SURE: Text = Text::new("Sure?", "Chắc chắn?");
+const SELECTED: Text = Text::new("selected", "đã chọn");
+const SELECTED_ONE: Text = Text::new("selected", "đã chọn");
+const REMOVE: Text = Text::new("Remove", "Bỏ");
+const DONE: Text = Text::new("Done", "Xong");
+const FOLDER: Text = Text::new("Folder", "Thư mục");
+const MISSING: Text = Text::new("Missing", "Không thấy");
+const EMPTY: Text = Text::new("Drop files or folders here", "Thả tệp hoặc thư mục vào đây");
+const LAN_HINT: Text = Text::new("Scan on phone (same Wi-Fi)", "Quét bằng điện thoại (cùng Wi-Fi)");
+const LAN_COPIED: Text = Text::new("Copied", "Đã sao chép");
+const LAN_STOP: Text = Text::new("Stop", "Dừng");
+const LAN_RECEIVED: Text = Text::new("received", "đã nhận");
 
 /// Khoảng cách cần di chuyển con trỏ khi đang nhấn giữ thẻ để bắt đầu
 /// kéo nó ra (giống kéo một công việc trong trình lập kế hoạch, D74).
@@ -500,8 +492,8 @@ mod tests {
 
     #[test]
     fn one_selected_is_singular() {
-        assert_eq!(selected_label(1), "1 elegido");
-        assert_eq!(selected_label(3), "3 elegidos");
+        assert_eq!(selected_label(1), "1 selected");
+        assert_eq!(selected_label(3), "3 selected");
     }
 
     #[test]

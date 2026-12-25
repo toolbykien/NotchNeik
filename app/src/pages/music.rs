@@ -17,7 +17,7 @@ use notchneik_core::spring::Spring;
 use notchneik_core::timeline::Timeline;
 
 // Văn bản giao diện (D111).
-const NOTHING_PLAYING: Text = Text::new("No suena nada", "Nothing playing", "Không có nhạc đang phát");
+const NOTHING_PLAYING: Text = Text::new("Nothing playing", "Không có nhạc đang phát");
 
 /// Các nút tua nhanh/lùi trong video, dùng chung cho mọi ngôn ngữ.
 const BACK: &str = "−10";

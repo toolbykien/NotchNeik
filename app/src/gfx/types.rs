@@ -1,10 +1,10 @@
-//! Shared graphics types: images, text styles, and Direct2D conversion helpers.
+//! Các kiểu đồ họa dùng chung: hình ảnh, kiểu văn bản và hàm chuyển đổi Direct2D.
 
 use super::*;
 
 // ---------------------------------------------------------------- images
 
-/// Decoded image: premultiplied BGRA, top-down rows, `width * 4` stride.
+/// Ảnh đã giải mã: BGRA premultiplied, hàng từ trên xuống, bước dòng `width * 4`.
 pub struct ImageData {
     pub id: u64,
     pub width: u32,
@@ -33,8 +33,8 @@ impl ImageData {
         })
     }
 
-    /// A saturated, reasonably bright colour from the image (for accents),
-    /// falling back to the plain average for greyscale art.
+    /// Một màu bão hòa và đủ sáng trích từ ảnh (để làm màu nhấn),
+    /// dự phòng về màu trung bình đối với ảnh xám.
     pub fn accent_color(&self) -> Color {
         let (mut best, mut best_score) = (None, 0.0f32);
         let (mut sr, mut sg, mut sb, mut n) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
@@ -55,7 +55,7 @@ impl ImageData {
                 let max = r.max(g).max(b);
                 let min = r.min(g).min(b);
                 let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
-                // Prefer vivid AND bright pixels (the old score picked dark seas).
+                // Ưu tiên pixel vừa rực rỡ vừa sáng (cách tính cũ chọn cả vùng biển tối).
                 let score = sat * max * max;
                 if score > best_score {
                     best_score = score;
@@ -100,7 +100,7 @@ pub enum Align {
     Right,
 }
 
-/// The type scale. Use these instead of literal sizes; nothing below CAPTION.
+/// Thang kích thước chữ. Dùng các hằng này thay vì số cố định; không nhỏ hơn `CAPTION`.
 pub mod ts {
     pub const CAPTION: f32 = 11.0;
     pub const FOOTNOTE: f32 = 12.0;
@@ -116,13 +116,13 @@ pub struct TextStyle {
     pub weight: Weight,
     pub color: Color,
     pub align: Align,
-    /// Fixed-width digits (timers, clocks) so numbers don't jiggle.
+    /// Chữ số đồng độ rộng (bộ hẹn giờ, đồng hồ) để số không bị giật.
     pub tabular: bool,
-    /// Wrap onto several lines instead of a single ellipsized line.
+    /// Xuống dòng thành nhiều dòng thay vì một dòng có dấu ba chấm.
     pub wrap: bool,
-    /// Vertically centre inside the rect (default) or top-align.
+    /// Căn giữa theo chiều dọc trong khung (mặc định) hoặc căn trên.
     pub vcenter: bool,
-    /// Uniform line height as a multiple of the size (0 = font default).
+    /// Chiều cao dòng đồng đều tính theo bội số kích thước chữ (0 = mặc định của font).
     pub line: f32,
 }
 
@@ -157,7 +157,7 @@ impl TextStyle {
     pub fn display() -> Self {
         Self::new(ts::DISPLAY).weight(Weight::Semibold)
     }
-    /// Uniform line spacing (e.g. 1.2) so wrapped lines read as one unit.
+    /// Giãn dòng đồng đều (ví dụ 1.2) để các dòng xuống hàng đọc liền mạch.
     pub fn line_spacing(mut self, mult: f32) -> Self {
         self.line = mult;
         self

@@ -70,17 +70,17 @@ fn tool_icon(tool: DrawTool) -> Icon {
 
 fn tool_tip(tool: DrawTool) -> &'static str {
     match tool {
-        DrawTool::Select => notchneik_core::t!("Seleccionar (V)", "Select / Move (V)", "Chọn / Di chuyển (V)"),
-        DrawTool::Rect => notchneik_core::t!("Rectángulo (R)", "Rectangle (R)", "Hình chữ nhật (R)"),
-        DrawTool::Ellipse => notchneik_core::t!("Elipse (O)", "Ellipse (O)", "Elip / Tròn (O)"),
-        DrawTool::Arrow => notchneik_core::t!("Flecha (A)", "Arrow (A)", "Mũi tên (A)"),
-        DrawTool::Line => notchneik_core::t!("Línea (L)", "Line (L)", "Đường thẳng (L)"),
-        DrawTool::Pen => notchneik_core::t!("Lápiz (P)", "Freehand pen (P)", "Bút vẽ tự do (P)"),
-        DrawTool::Highlighter => notchneik_core::t!("Resaltador (H)", "Highlighter (H)", "Bút dạ quang (H)"),
-        DrawTool::Text => notchneik_core::t!("Texto (T)", "Text (T)", "Chèn chữ (T)"),
-        DrawTool::SpeechBubble => notchneik_core::t!("Bocadillo (S)", "Speech bubble (S)", "Bong bóng thoại (S)"),
-        DrawTool::StepNumber => notchneik_core::t!("Pasos ① (N)", "Step number (N)", "Đánh số bước (N)"),
-        DrawTool::Blur => notchneik_core::t!("Desenfoque (B)", "Blur / Mosaic (B)", "Che mờ / Mosaic (B)"),
+        DrawTool::Select => notchneik_core::t!("Select / Move (V)", "Chọn / Di chuyển (V)"),
+        DrawTool::Rect => notchneik_core::t!("Rectangle (R)", "Hình chữ nhật (R)"),
+        DrawTool::Ellipse => notchneik_core::t!("Ellipse (O)", "Elip / Tròn (O)"),
+        DrawTool::Arrow => notchneik_core::t!("Arrow (A)", "Mũi tên (A)"),
+        DrawTool::Line => notchneik_core::t!("Line (L)", "Đường thẳng (L)"),
+        DrawTool::Pen => notchneik_core::t!("Freehand pen (P)", "Bút vẽ tự do (P)"),
+        DrawTool::Highlighter => notchneik_core::t!("Highlighter (H)", "Bút dạ quang (H)"),
+        DrawTool::Text => notchneik_core::t!("Text (T)", "Chèn chữ (T)"),
+        DrawTool::SpeechBubble => notchneik_core::t!("Speech bubble (S)", "Bong bóng thoại (S)"),
+        DrawTool::StepNumber => notchneik_core::t!("Step number (N)", "Đánh số bước (N)"),
+        DrawTool::Blur => notchneik_core::t!("Blur / Mosaic (B)", "Che mờ / Mosaic (B)"),
     }
 }
 
@@ -174,9 +174,9 @@ pub(super) fn draw(
         palette::AURORA_CYAN,
     );
     let ocr_lbl = if state.ocr_busy {
-        notchneik_core::t!("Leyendo…", "Reading…", "Đang đọc…")
+        notchneik_core::t!("Reading…", "Đang đọc…")
     } else {
-        notchneik_core::t!("Leer texto", "OCR Text", "Đọc chữ")
+        notchneik_core::t!("OCR Text", "Đọc chữ")
     };
     ui.c.text(
         ocr_lbl,
@@ -215,7 +215,7 @@ pub(super) fn draw(
     if grip_resp.hovered {
         hovered_tip = Some((
             grip_r.center().x,
-            notchneik_core::t!("Arrastrar barra", "Drag toolbar", "Kéo để di chuyển thanh công cụ"),
+            notchneik_core::t!("Drag toolbar", "Kéo để di chuyển thanh công cụ"),
         ));
     }
 
@@ -288,21 +288,21 @@ pub(super) fn draw(
             Icon::Undo,
             state.can_undo(),
             0u8,
-            notchneik_core::t!("Deshacer (Ctrl+Z)", "Undo (Ctrl+Z)", "Hoàn tác (Ctrl+Z)"),
+            notchneik_core::t!("Undo (Ctrl+Z)", "Hoàn tác (Ctrl+Z)"),
         ),
         (
             "cap.redo",
             Icon::Redo,
             state.can_redo(),
             1u8,
-            notchneik_core::t!("Rehacer (Ctrl+Y)", "Redo (Ctrl+Y)", "Làm lại (Ctrl+Y)"),
+            notchneik_core::t!("Redo (Ctrl+Y)", "Làm lại (Ctrl+Y)"),
         ),
         (
             "cap.clear",
             Icon::Trash,
             !state.annotations.is_empty(),
             2u8,
-            notchneik_core::t!("Borrar todo", "Clear all", "Xóa tất cả chú thích"),
+            notchneik_core::t!("Clear all", "Xóa tất cả chú thích"),
         ),
     ];
     for (id, icon, enabled, act, tip) in hist_items {
@@ -408,8 +408,8 @@ pub(super) fn draw(
             ax += 2.0;
             let mut new_mode = None;
             for (i, (m, lbl, w)) in [
-                (BlurMode::Mosaic, notchneik_core::t!("Mosaico", "Mosaic", "Ô vuông"), 48.0),
-                (BlurMode::BoxBlur, notchneik_core::t!("Difuso", "Blur", "Mờ mịn"), 46.0),
+                (BlurMode::Mosaic, notchneik_core::t!("Mosaic", "Ô vuông"), 48.0),
+                (BlurMode::BoxBlur, notchneik_core::t!("Blur", "Mờ mịn"), 46.0),
             ]
             .iter()
             .enumerate()
@@ -502,9 +502,9 @@ pub(super) fn draw(
             );
             ax += 2.0;
             for (i, (s, lbl)) in [
-                (BubbleStyle::Light, notchneik_core::t!("Claro", "Light", "Sáng")),
-                (BubbleStyle::Accent, notchneik_core::t!("Color", "Color", "Màu")),
-                (BubbleStyle::Dark, notchneik_core::t!("Oscuro", "Dark", "Tối")),
+                (BubbleStyle::Light, notchneik_core::t!("Light", "Sáng")),
+                (BubbleStyle::Accent, notchneik_core::t!("Color", "Màu")),
+                (BubbleStyle::Dark, notchneik_core::t!("Dark", "Tối")),
             ]
             .iter()
             .enumerate()
@@ -563,7 +563,7 @@ pub(super) fn draw(
             let resp = ui.interact(wid("cap.stepreset"), rr, CursorKind::Hand);
             ui.c.fill_rrect(rr, 5.0, Color::white(if resp.hovered { 0.14 } else { 0.06 }));
             ui.c.text(
-                notchneik_core::t!("Reiniciar 1", "Reset 1", "Đặt lại 1"),
+                notchneik_core::t!("Reset 1", "Đặt lại 1"),
                 rr,
                 &TextStyle::new(9.5).weight(Weight::Semibold).center(),
             );
@@ -606,11 +606,7 @@ pub(super) fn draw(
     if loupe_resp.hovered {
         hovered_tip = Some((
             loupe_r.center().x,
-            notchneik_core::t!(
-                "Lupa de píxeles (rueda = zoom)",
-                "Pixel loupe (scroll = zoom)",
-                "Kính lúp (cuộn chuột đổi zoom)"
-            ),
+            notchneik_core::t!("Pixel loupe (scroll = zoom)", "Kính lúp (cuộn chuột đổi zoom)"),
         ));
     }
     if loupe_resp.clicked {
@@ -658,50 +654,16 @@ pub(super) fn draw(
         resp.clicked
     };
 
-    if draw_action(
-        ui,
-        "cap.copy",
-        &mut rx,
-        88.0,
-        Icon::Copy,
-        notchneik_core::t!("Copiar", "Copy", "Sao chép"),
-        2,
-    ) {
+    if draw_action(ui, "cap.copy", &mut rx, 88.0, Icon::Copy, notchneik_core::t!("Copy", "Sao chép"), 2) {
         cmd = Some(TbCmd::Copy);
     }
-    if draw_action(
-        ui,
-        "cap.save",
-        &mut rx,
-        74.0,
-        Icon::Save,
-        notchneik_core::t!("Guardar", "Save", "Lưu"),
-        1,
-    ) {
+    if draw_action(ui, "cap.save", &mut rx, 74.0, Icon::Save, notchneik_core::t!("Save", "Lưu"), 1) {
         cmd = Some(TbCmd::Save);
     }
-    if show_shelf_btn
-        && draw_action(
-            ui,
-            "cap.shelf",
-            &mut rx,
-            76.0,
-            Icon::Tray,
-            notchneik_core::t!("Estante", "Shelf", "Kệ tệp"),
-            1,
-        )
-    {
+    if show_shelf_btn && draw_action(ui, "cap.shelf", &mut rx, 76.0, Icon::Tray, notchneik_core::t!("Shelf", "Kệ tệp"), 1) {
         cmd = Some(TbCmd::AddToShelf);
     }
-    if draw_action(
-        ui,
-        "cap.cancel",
-        &mut rx,
-        62.0,
-        Icon::Close,
-        notchneik_core::t!("Cerrar", "Cancel", "Hủy"),
-        0,
-    ) {
+    if draw_action(ui, "cap.cancel", &mut rx, 62.0, Icon::Close, notchneik_core::t!("Cancel", "Hủy"), 0) {
         cmd = Some(TbCmd::Cancel);
     }
 
@@ -757,7 +719,7 @@ pub(super) fn draw(
             palette::AURORA_CYAN,
         );
         ui.c.text(
-            notchneik_core::t!("Texto reconocido (OCR)", "Recognized text (OCR)", "Văn bản OCR"),
+            notchneik_core::t!("Recognized text (OCR)", "Văn bản OCR"),
             Rect::new(pr.x + 34.0, pr.y + 10.0, pr.w - 74.0, 20.0),
             &TextStyle::new(12.5).weight(Weight::Semibold),
         );
@@ -779,7 +741,6 @@ pub(super) fn draw(
                 0.0
             };
             let txt = notchneik_core::tf!(
-                "Descargando modelo OCR… {} / {}",
                 "Downloading OCR model… {} / {}",
                 "Đang tải mô hình OCR… {} / {}",
                 format_bytes(dl.downloaded_bytes),
@@ -801,7 +762,6 @@ pub(super) fn draw(
             );
         } else if !ocr::has_any_pack() {
             let msg = notchneik_core::t!(
-                "Aún no se ha descargado el modelo OCR (PaddleOCR v5, ~13 MB).",
                 "OCR model is not downloaded yet (PaddleOCR v5, ~13 MB).",
                 "Chưa tải mô hình OCR (PaddleOCR v5, ~13 MB)."
             );
@@ -824,7 +784,7 @@ pub(super) fn draw(
                 true,
             );
             ui.c.text(
-                notchneik_core::t!("Descargar paquete Vi/En", "Download Vi/En pack", "Tải gói OCR Việt · Anh"),
+                notchneik_core::t!("Download Vi/En pack", "Tải gói OCR Việt · Anh"),
                 dl_r,
                 &TextStyle::new(12.0).weight(Weight::Semibold).color(Color::hex(0x061019)).center(),
             );
@@ -833,7 +793,7 @@ pub(super) fn draw(
             }
         } else if state.ocr_busy {
             ui.c.text(
-                notchneik_core::t!("Reconociendo texto…", "Recognizing text…", "Đang nhận diện văn bản…"),
+                notchneik_core::t!("Recognizing text…", "Đang nhận diện văn bản…"),
                 body,
                 &TextStyle::new(12.0).color(palette::TEXT_DIM).center(),
             );
@@ -890,11 +850,7 @@ pub(super) fn draw(
             }
             if txt.is_empty() && !ocr_editing {
                 ui.c.text(
-                    notchneik_core::t!(
-                        "No se detectó texto · Haz clic para escribir",
-                        "No text detected · Click to type",
-                        "Không tìm thấy chữ · Nhấp để nhập"
-                    ),
+                    notchneik_core::t!("No text detected · Click to type", "Không tìm thấy chữ · Nhấp để nhập"),
                     text_inner,
                     &TextStyle::new(12.0).color(palette::TEXT_DIM).center(),
                 );
@@ -933,9 +889,9 @@ pub(super) fn draw(
                     true,
                 );
                 let cp_lbl = if ocr_copied_flash {
-                    notchneik_core::t!("¡Copiado!", "Copied!", "Đã chép!")
+                    notchneik_core::t!("Copied!", "Đã chép!")
                 } else {
-                    notchneik_core::t!("Copiar texto", "Copy text", "Sao chép chữ")
+                    notchneik_core::t!("Copy text", "Sao chép chữ")
                 };
                 ui.c.text(
                     cp_lbl,

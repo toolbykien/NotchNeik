@@ -8,8 +8,8 @@ use notchneik_core::geom::{Color, Rect};
 use notchneik_core::i18n::{choice_index, from_choice, Lang, Text};
 use notchneik_core::pomodoro::{phase_name, Phase, Preset};
 use notchneik_core::settings::{
-    choose_monitor, DateFormat, HoverOpen, MonitorChoice, NotchShape, RightClick, Settings, Style, TimeFormat, MASCOT_AFTER_OPTIONS,
-    PHASE_NAME_MAX,
+    choose_monitor, DateFormat, DefaultPage, HoverOpen, MonitorChoice, NotchShape, RightClick, Settings, Style, TimeFormat,
+    MASCOT_AFTER_OPTIONS, PHASE_NAME_MAX,
 };
 use notchneik_core::settings_layout::{fit_monitors, water_hour_ranges, RowKind};
 use notchneik_core::t;
@@ -27,21 +27,21 @@ use crate::ui::{wid, wid_n, CursorKind, FieldLook, Ui};
 use crate::window::Display;
 use notchneik_core::geom::{palette, Point};
 
-/// Right-side control widths in compact rows.
+/// Độ rộng vùng điều khiển bên phải ở các hàng gọn.
 const SWITCH_W: f32 = 40.0 + SWITCH_LABEL_W;
 const STEPPER_W: f32 = 136.0;
 const SEGMENTED_W: f32 = 260.0;
 const SLIDER_W: f32 = 176.0;
 const FIELD_W: f32 = 176.0;
 const MOVE_W: f32 = 50.0;
-/// Preview stage heights.
+/// Chiều cao khu vực xem trước.
 const MONITORS_H: f32 = 144.0;
 const STYLE_H: f32 = 104.0;
-/// Top padding inside the scrollable content pane (below the sticky title bar).
+/// Khoảng đệm trên bên trong khung nội dung cuộn (bên dưới thanh tiêu đề dính).
 const TOP: f32 = 14.0;
-/// Horizontal padding inside the centered content area.
+/// Khoảng đệm ngang bên trong vùng nội dung căn giữa.
 const BENTO_PAD: f32 = 16.0;
-/// Vertical gap between cards.
+/// Khoảng cách dọc giữa các thẻ.
 const BENTO_GAP: f32 = 10.0;
 
 struct Panel {
@@ -52,7 +52,7 @@ struct Panel {
 }
 
 impl Panel {
-    /// Unified compact container holding stacked rows separated by hairline dividers.
+    /// Khung gọn thống nhất chứa các hàng xếp chồng ngăn bằng đường mảnh.
     fn card(&mut self, ui: &mut Ui, ctl: &Ctl, rows: &[RowKind]) -> Vec<Rect> {
         let mut y = self.y;
         let x = self.x + BENTO_PAD;
@@ -73,7 +73,7 @@ impl Panel {
         rects
     }
 
-    /// Two side-by-side equal compact cards in a single row.
+    /// Hai thẻ gọn bằng nhau nằm cạnh nhau trên cùng một hàng.
     fn bento_pair(&mut self, ui: &mut Ui, ctl: &Ctl, h: f32) -> (Rect, Rect) {
         let gap = 10.0;
         let total_w = self.w - 2.0 * BENTO_PAD;
@@ -87,7 +87,7 @@ impl Panel {
         (l, r)
     }
 
-    /// Free-height glass container (Monitor Stage, Style Gallery, About Hero).
+    /// Khung kính chiều cao tự do (Sân khấu màn hình, Bộ sưu tập kiểu, Giới thiệu).
     fn free_card(&mut self, ui: &mut Ui, ctl: &Ctl, h: f32) -> Rect {
         let r = Rect::new(self.x + BENTO_PAD, self.y, self.w - 2.0 * BENTO_PAD, h);
         card_box(ui, r, ctl.c());
@@ -96,7 +96,7 @@ impl Panel {
         r
     }
 
-    /// Compact micro-label section header with a glowing Aurora indicator dot.
+    /// Tiêu đề mục chữ nhỏ kèm chấm tròn chỉ báo màu Aurora.
     fn header(&mut self, ui: &mut Ui, ctl: &Ctl, text: &str) {
         let c = ctl.c();
         if self.after_card {
@@ -139,6 +139,7 @@ pub fn draw(
     devices: &[notchneik_core::devices::Device],
     update: &notchneik_core::updater::UpdateStatus,
     ocr_download: &Option<crate::services::ocr::OcrDownloadProgress>,
+    capture_helper_state: crate::services::capture_helper::CaptureHelperState,
     recording_hotkey: &mut Option<u8>,
 ) -> (Option<Settings>, f32) {
     let mut s = settings.clone();
@@ -160,7 +161,7 @@ pub fn draw(
         Section::Pomodoro => productivity::pomodoro(ui, ctl, &mut p, &mut s),
         Section::Water => productivity::water(ui, ctl, &mut p, &mut s),
         Section::Todo => productivity::todo(ui, ctl, &mut p, &mut s),
-        Section::Capture => capture::capture_section(ui, ctl, &mut p, &mut s, ocr_download, recording_hotkey),
+        Section::Capture => capture::capture_section(ui, ctl, &mut p, &mut s, ocr_download, capture_helper_state, recording_hotkey),
         Section::About => general::about(ui, ctl, &mut p, update),
     }
     let content_h = p.y - (area.y - scroll) - BENTO_GAP + 24.0;

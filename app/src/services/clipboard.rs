@@ -5,10 +5,10 @@
 //! `read_for_history`, tôn trọng cờ riêng tư do trình quản lý mật khẩu
 //! đánh dấu (D142).
 //!
-//! The clipboard is a shared, global lock: another process (a clipboard
-//! manager, Windows clipboard history, RDP) may hold it for a few
-//! milliseconds right after a copy, so opening it is retried briefly instead
-//! of failing the first time. Every open is paired with a close through
+//! Clipboard là khóa toàn cục dùng chung: tiến trình khác (trình quản lý
+//! clipboard, lịch sử clipboard Windows, RDP) có thể giữ nó trong vài
+//! mili-giây ngay sau khi sao chép, nên việc mở clipboard được thử lại
+//! ngắn thay vì thất bại ngay lần đầu. Mỗi lần mở đều được đóng qua
 //! [`OpenGuard`].
 
 use std::time::Duration;
@@ -21,7 +21,7 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 
-/// `CF_DIB` (8) và `CF_DIBV5` (17) clipboard format constants.
+/// Các hằng định dạng clipboard `CF_DIB` (8) và `CF_DIBV5` (17).
 const CF_DIB: u32 = 8;
 const CF_DIBV5: u32 = 17;
 /// Giới hạn tối đa khi đọc ảnh DIB từ clipboard.
@@ -31,17 +31,45 @@ const MAX_IMAGE_DIM: u32 = 8192;
 const CLIP_THUMB_MAX_W: u32 = 56;
 const CLIP_THUMB_MAX_H: u32 = 36;
 
-/// Put an RGBA image on the clipboard as a 32-bit `CF_DIB` (`hwnd` becomes the owner).
-pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
+/// Mã hóa ảnh `RgbaImage` thành byte `CF_DIB` 32-bit bottom-up BGRA (40 byte header + pixel).
+pub(crate) fn encode_dib_bytes(rgba: &image::RgbaImage) -> Option<Vec<u8>> {
     let (w, h) = (rgba.width(), rgba.height());
     if w == 0 || h == 0 {
-        return false;
+        return None;
     }
     let header_size = 40usize;
-    let Some(pixel_bytes) = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) else {
-        return false;
-    };
-    let Some(total_bytes) = header_size.checked_add(pixel_bytes) else {
+    let pixel_bytes = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let total_bytes = header_size.checked_add(pixel_bytes)?;
+    let mut out = vec![0u8; total_bytes];
+    // BITMAPINFOHEADER (BGRA 32-bit từ dưới lên).
+    out[0..4].copy_from_slice(&(40u32).to_le_bytes());
+    out[4..8].copy_from_slice(&(w as i32).to_le_bytes());
+    out[8..12].copy_from_slice(&(h as i32).to_le_bytes());
+    out[12..14].copy_from_slice(&(1u16).to_le_bytes());
+    out[14..16].copy_from_slice(&(32u16).to_le_bytes());
+    // BI_RGB = 0 (đã được khởi tạo bằng 0).
+    out[20..24].copy_from_slice(&(pixel_bytes as u32).to_le_bytes());
+
+    let src = rgba.as_raw();
+    let row_bytes = w as usize * 4;
+    let out_pixels = &mut out[header_size..];
+    for y in 0..h as usize {
+        let src_y = h as usize - 1 - y;
+        let s_row = &src[src_y * row_bytes..(src_y + 1) * row_bytes];
+        let d_row = &mut out_pixels[y * row_bytes..(y + 1) * row_bytes];
+        for (sp, dp) in s_row.as_chunks::<4>().0.iter().zip(d_row.as_chunks_mut::<4>().0.iter_mut()) {
+            dp[0] = sp[2]; // B
+            dp[1] = sp[1]; // G
+            dp[2] = sp[0]; // R
+            dp[3] = 255; // A
+        }
+    }
+    Some(out)
+}
+
+/// Đặt ảnh RGBA vào clipboard dưới dạng `CF_DIB` 32-bit (`hwnd` trở thành chủ sở hữu).
+pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
+    let Some(dib) = encode_dib_bytes(rgba) else {
         return false;
     };
     let Some(_open) = OpenGuard::open(hwnd) else {
@@ -52,10 +80,10 @@ pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
             crate::pwarn!("clipboard: EmptyClipboard failed ({e})");
             return false;
         }
-        let mem = match GlobalAlloc(GMEM_MOVEABLE, total_bytes) {
+        let mem = match GlobalAlloc(GMEM_MOVEABLE, dib.len()) {
             Ok(m) => m,
             Err(e) => {
-                crate::pwarn!("clipboard: GlobalAlloc({total_bytes}) failed ({e})");
+                crate::pwarn!("clipboard: GlobalAlloc({}) failed ({e})", dib.len());
                 return false;
             }
         };
@@ -65,31 +93,7 @@ pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
             let _ = GlobalFree(mem);
             return false;
         }
-        // BITMAPINFOHEADER (bottom-up BGRA 32-bit).
-        let mut hdr = [0u8; 40];
-        hdr[0..4].copy_from_slice(&(40u32).to_le_bytes());
-        hdr[4..8].copy_from_slice(&(w as i32).to_le_bytes());
-        hdr[8..12].copy_from_slice(&(h as i32).to_le_bytes());
-        hdr[12..14].copy_from_slice(&(1u16).to_le_bytes());
-        hdr[14..16].copy_from_slice(&(32u16).to_le_bytes());
-        // BI_RGB = 0 (already zeroed).
-        hdr[20..24].copy_from_slice(&(pixel_bytes as u32).to_le_bytes());
-        std::ptr::copy_nonoverlapping(hdr.as_ptr(), dst, header_size);
-
-        let src = rgba.as_raw();
-        let row_bytes = w as usize * 4;
-        let out_pixels = std::slice::from_raw_parts_mut(dst.add(header_size), pixel_bytes);
-        for y in 0..h as usize {
-            let src_y = h as usize - 1 - y;
-            let s_row = &src[src_y * row_bytes..(src_y + 1) * row_bytes];
-            let d_row = &mut out_pixels[y * row_bytes..(y + 1) * row_bytes];
-            for (sp, dp) in s_row.as_chunks::<4>().0.iter().zip(d_row.as_chunks_mut::<4>().0.iter_mut()) {
-                dp[0] = sp[2]; // B
-                dp[1] = sp[1]; // G
-                dp[2] = sp[0]; // R
-                dp[3] = 255; // A
-            }
-        }
+        std::ptr::copy_nonoverlapping(dib.as_ptr(), dst, dib.len());
         let _ = GlobalUnlock(mem);
         if let Err(e) = SetClipboardData(CF_DIB, HANDLE(mem.0)) {
             crate::pwarn!("clipboard: SetClipboardData(CF_DIB) failed ({e})");
@@ -100,13 +104,13 @@ pub fn set_image(hwnd: HWND, rgba: &image::RgbaImage) -> bool {
     }
 }
 
-/// Largest clipboard text we read or write: 1 MiB of UTF-16 (512 Ki units).
+/// Văn bản clipboard lớn nhất đọc hoặc ghi: 1 MiB UTF-16 (512 Ki đơn vị).
 const MAX_TEXT_UNITS: usize = 1024 * 1024 / 2;
 
-/// Pauses between `OpenClipboard` attempts (at most ~50 ms in total).
+/// Thời gian nghỉ giữa các lần thử `OpenClipboard` (tối đa khoảng ~50 ms tổng cộng).
 const OPEN_RETRY_MS: [u64; 4] = [4, 8, 16, 24];
 
-/// Current clipboard text (for paste into text fields).
+/// Văn bản hiện tại trong clipboard (để dán vào các ô nhập liệu).
 pub fn read_text(hwnd: HWND) -> Option<String> {
     let _open = OpenGuard::open(hwnd)?;
     unsafe { read_unicode_text() }
@@ -409,13 +413,13 @@ fn stays_out(bytes: &[u8]) -> bool {
         .is_some_and(|b| u32::from_le_bytes(b) != 0)
 }
 
-/// Put `text` on the clipboard as `CF_UNICODETEXT` (`hwnd` becomes the owner).
+/// Đặt `text` vào clipboard dưới dạng `CF_UNICODETEXT` (`hwnd` trở thành chủ sở hữu).
 pub fn set_text(hwnd: HWND, text: &str) {
     let mut units: Vec<u16> = text.encode_utf16().take(MAX_TEXT_UNITS).collect();
     trim_split_surrogate(&mut units);
     units.push(0);
 
-    // A failed open is logged by the guard.
+    // Lỗi khi mở clipboard đã được guard ghi log.
     let Some(_open) = OpenGuard::open(hwnd) else { return };
     unsafe {
         if let Err(e) = EmptyClipboard() {
@@ -437,18 +441,18 @@ pub fn set_text(hwnd: HWND, text: &str) {
             return;
         }
         std::ptr::copy_nonoverlapping(units.as_ptr(), dst, units.len());
-        // Returns FALSE once the lock count reaches zero; that is success.
+        // Trả về FALSE khi bộ đếm khóa về 0; đó là thành công.
         let _ = GlobalUnlock(mem);
         if let Err(e) = SetClipboardData(u32::from(CF_UNICODETEXT.0), HANDLE(mem.0)) {
-            // Ownership only moves to the system on success.
+            // Quyền sở hữu chỉ chuyển cho hệ thống khi thành công.
             crate::pwarn!("clipboard: SetClipboardData failed ({e})");
-            // GlobalFree's wrapper reports success as an error (it returns NULL); ignore it.
+            // Wrapper của GlobalFree báo thành công là lỗi (trả về NULL); bỏ qua.
             let _ = GlobalFree(mem);
         }
     }
 }
 
-/// An open clipboard; closed on drop.
+/// Clipboard đang mở; tự đóng khi drop.
 struct OpenGuard;
 
 impl OpenGuard {
@@ -480,8 +484,8 @@ impl Drop for OpenGuard {
     }
 }
 
-/// Reads `CF_UNICODETEXT` (the system converts from `CF_TEXT`/`CF_OEMTEXT`).
-/// Must be called with the clipboard open.
+/// Đọc `CF_UNICODETEXT` (hệ thống tự chuyển từ `CF_TEXT`/`CF_OEMTEXT`).
+/// Phải gọi khi clipboard đang mở.
 unsafe fn read_unicode_text() -> Option<String> {
     if IsClipboardFormatAvailable(u32::from(CF_UNICODETEXT.0)).is_err() {
         return None;
@@ -489,7 +493,7 @@ unsafe fn read_unicode_text() -> Option<String> {
     let handle = GetClipboardData(u32::from(CF_UNICODETEXT.0)).ok()?;
     with_locked(handle, |bytes| {
         if bytes.as_ptr().align_offset(std::mem::align_of::<u16>()) == 0 {
-            // Global memory is 8-byte aligned: read the UTF-16 in place.
+            // Bộ nhớ toàn cục căn lề 8 byte: đọc UTF-16 trực tiếp tại chỗ.
             decode_clipboard_text(std::slice::from_raw_parts(bytes.as_ptr().cast::<u16>(), bytes.len() / 2))
         } else {
             let units: Vec<u16> = (0..bytes.len() / 2)
@@ -501,8 +505,8 @@ unsafe fn read_unicode_text() -> Option<String> {
     .flatten()
 }
 
-/// Locks a clipboard `HGLOBAL` and lends its bytes (at most 1 MiB) to `f`.
-/// The clipboard keeps ownership; we only lock and unlock.
+/// Khóa một `HGLOBAL` của clipboard và cho `f` mượn byte của nó (tối đa 1 MiB).
+/// Clipboard vẫn giữ quyền sở hữu; ta chỉ khóa và mở khóa.
 unsafe fn with_locked<R>(handle: HANDLE, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
     let mem = HGLOBAL(handle.0);
     let size = GlobalSize(mem).min(MAX_TEXT_UNITS * 2);
@@ -515,8 +519,8 @@ unsafe fn with_locked<R>(handle: HANDLE, f: impl FnOnce(&[u8]) -> R) -> Option<R
     Some(r)
 }
 
-/// UTF-16 clipboard text up to the first NUL (or the end of the buffer).
-/// A surrogate pair cut by the size cap is dropped instead of becoming U+FFFD.
+/// Văn bản clipboard UTF-16 cho tới ký tự NUL đầu tiên (hoặc hết bộ đệm).
+/// Một cặp surrogate bị cắt do giới hạn kích thước sẽ bị bỏ thay vì thành U+FFFD.
 fn decode_clipboard_text(units: &[u16]) -> Option<String> {
     let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
     let mut text = units[..end].to_vec();
@@ -527,7 +531,7 @@ fn decode_clipboard_text(units: &[u16]) -> Option<String> {
     Some(String::from_utf16_lossy(&text))
 }
 
-/// Drops a trailing lone high surrogate (left over from truncation).
+/// Bỏ high surrogate lẻ ở cuối (do bị cắt cụt).
 fn trim_split_surrogate(units: &mut Vec<u16>) {
     if units.last().is_some_and(|u| (0xD800..=0xDBFF).contains(u)) {
         units.pop();
@@ -572,7 +576,7 @@ mod tests {
     #[test]
     fn split_surrogate_pair_is_dropped() {
         let mut u = utf16("ok \u{1F600}");
-        u.pop(); // cut the low surrogate, as a size cap would
+        u.pop(); // cắt mất low surrogate, giống như khi bị giới hạn kích thước
         assert_eq!(decode_clipboard_text(&u).as_deref(), Some("ok "));
     }
 
@@ -592,7 +596,7 @@ mod tests {
     #[test]
     fn decode_dib_32bit_bottom_up_zero_alpha_becomes_opaque() {
         let mut dib = dib_header(2, 2, 32, 0, &[]);
-        // Bottom row: red, green; top row: blue, white (all alpha 0).
+        // Hàng dưới: đỏ, xanh lá; hàng trên: xanh dương, trắng (mọi alpha = 0).
         dib.extend_from_slice(&[0, 0, 255, 0, 0, 255, 0, 0]);
         dib.extend_from_slice(&[255, 0, 0, 0, 255, 255, 255, 0]);
         let img = decode_dib(&dib).unwrap();
@@ -616,9 +620,9 @@ mod tests {
     #[test]
     fn decode_dib_24bit_handles_padded_stride() {
         let mut dib = dib_header(1, 2, 24, 0, &[]);
-        // Stride for 1px * 24bpp = 4 bytes (3 BGR + 1 pad).
-        dib.extend_from_slice(&[1, 2, 3, 0xAA]); // bottom row (y=1)
-        dib.extend_from_slice(&[4, 5, 6, 0xBB]); // top row (y=0)
+        // Stride cho 1px * 24bpp = 4 byte (3 BGR + 1 pad).
+        dib.extend_from_slice(&[1, 2, 3, 0xAA]); // hàng dưới (y=1)
+        dib.extend_from_slice(&[4, 5, 6, 0xBB]); // hàng trên (y=0)
         let img = decode_dib(&dib).unwrap();
         assert_eq!(img.get_pixel(0, 0).0, [6, 5, 4, 255]);
         assert_eq!(img.get_pixel(0, 1).0, [3, 2, 1, 255]);
@@ -652,7 +656,7 @@ mod tests {
         assert_eq!(thumb.width, 56);
         assert_eq!(thumb.height, 28);
         assert_eq!(thumb.pixels.len(), (thumb.width * thumb.height * 4) as usize);
-        // Premultiplied BGRA check.
+        // Kiểm tra BGRA premultiplied.
         assert_eq!(thumb.pixels[3], 128);
         assert!(thumb.pixels[2] < 200);
     }

@@ -89,34 +89,18 @@ fn item(label: &str, cmd: MenuCmd, checked: bool) -> MenuItem {
 pub fn menu_items(s: &Settings, autostart: Option<bool>) -> Vec<MenuItem> {
     let on = autostart.unwrap_or(s.autostart);
     vec![
-        item(
-            notchneik_core::t!("Capturar pantalla", "Take screenshot", "Chụp màn hình"),
-            MenuCmd::Capture,
-            false,
-        ),
-        item(
-            notchneik_core::t!("Configuración\u{2026}", "Settings\u{2026}", "Cài đặt\u{2026}"),
-            MenuCmd::Settings,
-            false,
-        ),
+        item(notchneik_core::t!("Take screenshot", "Chụp màn hình"), MenuCmd::Capture, false),
+        item(notchneik_core::t!("Settings\u{2026}", "Cài đặt\u{2026}"), MenuCmd::Settings, false),
         MenuItem::Separator,
         item(
-            notchneik_core::t!("Iniciar con Windows", "Start with Windows", "Khởi động cùng Windows"),
+            notchneik_core::t!("Start with Windows", "Khởi động cùng Windows"),
             MenuCmd::Autostart(!on),
             on,
         ),
-        item(
-            notchneik_core::t!("Mascota", "Mascot", "Linh vật"),
-            MenuCmd::Mascot(!s.mascot),
-            s.mascot,
-        ),
-        item(
-            notchneik_core::t!("Minimalista", "Minimal", "Tối giản"),
-            MenuCmd::Minimal(!s.minimal),
-            s.minimal,
-        ),
+        item(notchneik_core::t!("Mascot", "Linh vật"), MenuCmd::Mascot(!s.mascot), s.mascot),
+        item(notchneik_core::t!("Minimal", "Tối giản"), MenuCmd::Minimal(!s.minimal), s.minimal),
         MenuItem::Separator,
-        item(notchneik_core::t!("Salir", "Quit", "Thoát"), MenuCmd::Exit, false),
+        item(notchneik_core::t!("Quit", "Thoát"), MenuCmd::Exit, false),
     ]
 }
 
@@ -168,8 +152,8 @@ mod tests {
     #[test]
     fn menu_starts_with_settings() {
         let items = menu_items(&Settings::default(), None);
-        assert_eq!(items[0], item("Capturar pantalla", MenuCmd::Capture, false));
-        assert_eq!(items[1], item("Configuración\u{2026}", MenuCmd::Settings, false));
+        assert_eq!(items[0], item("Take screenshot", MenuCmd::Capture, false));
+        assert_eq!(items[1], item("Settings\u{2026}", MenuCmd::Settings, false));
         assert_eq!(items[2], MenuItem::Separator);
         assert_eq!(items.len(), 8);
     }
@@ -181,13 +165,13 @@ mod tests {
         assert_eq!(items.len(), 5);
         assert_eq!(
             items[0],
-            item("Iniciar con Windows", MenuCmd::Autostart(false), true),
+            item("Start with Windows", MenuCmd::Autostart(false), true),
             "on by default, so clicking turns it off"
         );
-        assert_eq!(items[1], item("Mascota", MenuCmd::Mascot(false), true));
-        assert_eq!(items[2], item("Minimalista", MenuCmd::Minimal(true), false));
+        assert_eq!(items[1], item("Mascot", MenuCmd::Mascot(false), true));
+        assert_eq!(items[2], item("Minimal", MenuCmd::Minimal(true), false));
         assert_eq!(items[3], MenuItem::Separator);
-        assert_eq!(items[4], item("Salir", MenuCmd::Exit, false));
+        assert_eq!(items[4], item("Quit", MenuCmd::Exit, false));
     }
 
     #[test]
@@ -240,6 +224,6 @@ mod tests {
     fn the_run_key_wins_over_the_settings() {
         let s = Settings::default();
         let items = menu_items(&s, Some(false));
-        assert_eq!(items[3], item("Iniciar con Windows", MenuCmd::Autostart(true), false));
+        assert_eq!(items[3], item("Start with Windows", MenuCmd::Autostart(true), false));
     }
 }

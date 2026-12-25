@@ -167,8 +167,11 @@ pub enum Deferred {
     DragOut(Vec<u64>),
     /// Kéo một đoạn văn bản thuần (`CF_UNICODETEXT`) ra ngoài bằng `DoDragDrop`.
     DragOutText(String),
-    /// Kéo tệp ảnh tạm PNG của bộ nhớ tạm ra ngoài bằng `DoDragDrop`.
-    DragOutTempFile(String),
+    /// Kéo ảnh đa định dạng (`CF_HDROP`, `PNG`, `CF_DIB`) từ bộ nhớ tạm ra ngoài.
+    DragOutImage {
+        path: String,
+        png: Vec<u8>,
+    },
 }
 
 /// Hoạt ảnh trượt/biến hình mượt của ảnh bìa giữa notch đóng và trang Nhạc.
@@ -411,26 +414,26 @@ fn run_deferred(d: Deferred) {
             with_app(|app| app.end_drag_out(&ids, &outcome));
         }
         Deferred::DragOutText(text) => {
-            if with_app(|app| app.begin_drag_out_input()) != Some(true) {
+            let Some(was_pinned) = with_app(|app| app.begin_drag_out_input()).flatten() else {
                 return;
-            }
+            };
             match dragdrop::drag_out_text(&text) {
                 Ok(true) => pinfo!("clipboard: dragged out text"),
                 Ok(false) => pinfo!("clipboard: text drag out cancelled"),
                 Err(e) => pwarn!("clipboard: text drag out failed: {e}"),
             }
-            with_app(|app| app.request_frame());
+            with_app(|app| app.end_drag_out_input(was_pinned));
         }
-        Deferred::DragOutTempFile(path) => {
-            if with_app(|app| app.begin_drag_out_input()) != Some(true) {
+        Deferred::DragOutImage { path, png } => {
+            let Some(was_pinned) = with_app(|app| app.begin_drag_out_input()).flatten() else {
                 return;
-            }
-            match dragdrop::drag_out(&[path]) {
-                Ok(out) if out.dropped => pinfo!("clipboard: dragged out image"),
-                Ok(_) => pinfo!("clipboard: image drag out cancelled"),
+            };
+            match dragdrop::drag_out_image(&path, &png) {
+                Ok(true) => pinfo!("clipboard: dragged out image"),
+                Ok(false) => pinfo!("clipboard: image drag out cancelled"),
                 Err(e) => pwarn!("clipboard: image drag out failed: {e}"),
             }
-            with_app(|app| app.request_frame());
+            with_app(|app| app.end_drag_out_input(was_pinned));
         }
         Deferred::Menu(pt) => {
             let Some((helper, items)) = with_app(|app| (app.helper, tray::menu_items(&app.st.settings, app.st.autostart))) else {
@@ -623,6 +626,8 @@ pub struct App {
     mascot_preview: bool,
     /// Máy chủ HTTP tạm thời cho LAN Drop trong Shelf.
     landrop: Option<services::landrop::LanDropServer>,
+    /// Máy chủ IPC giao tiếp với tiến trình phụ chụp màn hình quyền Admin.
+    capture_helper: Option<services::capture_helper::CaptureHelperHost>,
     /// Lần nhấn chuột trái hiện tại bắt đầu ở khoảng trống khi notch đang mở.
     empty_press: bool,
     /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch.
@@ -760,6 +765,7 @@ impl App {
             asleep_logged: false,
             mascot_preview: false,
             landrop: None,
+            capture_helper: None,
             empty_press: false,
             empty_click_pending: false,
             art_morph: None,
@@ -800,6 +806,13 @@ impl App {
             self.st.settings.capture.hotkey_capture.clone(),
             self.st.settings.capture.hotkey_with_notch.clone(),
         );
+        if self.st.settings.capture.admin_helper {
+            self.start_capture_helper_host();
+            if notchneik_core::settings::should_prompt_admin_helper(self.simulate, &self.st.settings.capture) {
+                self.st.capture_helper_state = services::capture_helper::CaptureHelperState::Busy;
+                services::capture_helper::setup_first_run_async(self.sink.clone());
+            }
+        }
         self.hover.set_open_delay(self.st.settings.hover.open_delay_s());
         self.try_add_tray();
         // `notchneik.exe --settings` khi chưa có tiến trình khác: khởi chạy và mở Cài đặt
@@ -910,9 +923,33 @@ impl App {
         }
     }
 
+    pub(super) fn start_capture_helper_host(&mut self) {
+        if self.capture_helper.is_some() {
+            return;
+        }
+        match services::capture_helper::CaptureHelperHost::start(
+            self.sink.clone(),
+            self.st.settings.capture.hotkey_capture.clone(),
+            self.st.settings.capture.hotkey_with_notch.clone(),
+        ) {
+            Ok(host) => {
+                self.capture_helper = Some(host);
+                self.st.capture_helper_state = services::capture_helper::CaptureHelperState::Waiting;
+                pinfo!("capture_helper: host started, waiting for helper");
+            }
+            Err(e) => {
+                pwarn!("capture_helper: failed to start host ({e})");
+                self.st.capture_helper_state = services::capture_helper::CaptureHelperState::Off;
+            }
+        }
+    }
+
     pub(super) fn shutdown(&mut self) -> i32 {
         dragdrop::revoke(self.hwnd);
         self.glass.stop(self.hwnd, &mut self.gfx);
+        if let Some(host) = self.capture_helper.take() {
+            host.stop();
+        }
         // Trước khi hủy cửa sổ phụ: gỡ đăng ký AppBar và các hook.
         if let Some(w) = self.fullscreen_watch.take() {
             w.stop();

@@ -1,5 +1,5 @@
-//! Calendar helpers. The Windows layer supplies the local wall-clock time
-//! (`GetLocalTime`); everything here is pure arithmetic. Thời gian và ngày
+//! Các hàm tiện ích lịch. Lớp Windows cung cấp thời gian cục bộ
+//! (`GetLocalTime`); mọi thứ ở đây là số học thuần túy. Thời gian và ngày
 //! hiển thị do Windows (`winfmt`) định dạng, nên ở đây không có định dạng đồng hồ.
 
 use serde::{Deserialize, Serialize};
@@ -27,19 +27,19 @@ impl LocalDateTime {
             && self.second < 60
     }
 
-    /// 0 = Sunday … 6 = Saturday.
+    /// 0 = Chủ nhật … 6 = Thứ bảy.
     pub fn weekday(&self) -> u8 {
         weekday_from_days(days_from_civil(self.year, self.month, self.day))
     }
-    /// `YYYY-MM-DD`, used as the key for daily logs.
+    /// `YYYY-MM-DD`, dùng làm khóa cho nhật ký theo ngày.
     pub fn day_key(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
-    /// Minutes since local midnight.
+    /// Số phút tính từ nửa đêm theo giờ địa phương.
     pub fn minute_of_day(&self) -> u32 {
         self.hour as u32 * 60 + self.minute as u32
     }
-    /// The same wall-clock day shifted by `delta` days.
+    /// Cùng ngày giờ địa phương nhưng dịch đi `delta` ngày.
     pub fn add_days(&self, delta: i64) -> LocalDateTime {
         let (y, m, d) = civil_from_days(days_from_civil(self.year, self.month, self.day) + delta);
         LocalDateTime {
@@ -161,7 +161,7 @@ pub fn add_months(year: i32, month: u8, delta: i32) -> (i32, u8) {
     (m.div_euclid(12) as i32, (m.rem_euclid(12) + 1) as u8)
 }
 
-/// Days since 1970-01-01 for a proleptic Gregorian date (H. Hinnant's algorithm).
+/// Số ngày kể từ 1970-01-01 theo lịch Gregory mở rộng (thuật toán H. Hinnant).
 pub fn days_from_civil(y: i32, m: u8, d: u8) -> i64 {
     let y = if m <= 2 { y as i64 - 1 } else { y as i64 };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -204,7 +204,7 @@ pub fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
-/// "3:07", "1:02:03" (negative values clamp to 0).
+/// Định dạng `"3:07"`, `"1:02:03"` (giá trị âm kẹp về 0).
 pub fn fmt_duration(secs: f64) -> String {
     let s = secs.max(0.0).floor() as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
@@ -215,7 +215,7 @@ pub fn fmt_duration(secs: f64) -> String {
     }
 }
 
-/// Countdown "24:59" — rounds up so a timer shows 25:00 at start and 0:00 only at the end.
+/// Đồng hồ đếm ngược `"24:59"` — làm tròn lên để hiện 25:00 lúc bắt đầu và 0:00 chỉ khi hết giờ.
 pub fn fmt_countdown(secs: f64) -> String {
     let s = secs.max(0.0).ceil() as u64;
     format!("{:02}:{:02}", s / 60, s % 60)
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn known_weekday() {
-        // 24 Oct 2026 is a Saturday.
+        // 24/10/2026 là Thứ Bảy.
         let t = LocalDateTime {
             year: 2026,
             month: 10,
@@ -243,7 +243,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(t.weekday(), 6);
-        // 1 Jan 1970 was a Thursday.
+        // 01/01/1970 là Thứ Năm.
         assert_eq!(weekday_from_days(0), 4);
     }
 

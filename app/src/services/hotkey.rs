@@ -34,7 +34,16 @@ pub enum HotkeySlot {
     WithNotch,
 }
 
+/// Sự kiện phát ra từ luồng lắng nghe phím tắt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HotkeyEvent {
+    Trigger { hide_notch: bool },
+    Record(String),
+    Status { hide_state: u8, with_state: u8 },
+}
+
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
+static DELEGATED: AtomicBool = AtomicBool::new(false);
 static HIDE_STATE: AtomicU8 = AtomicU8::new(0);
 static WITH_STATE: AtomicU8 = AtomicU8::new(0);
 static PRTSC_HIDE_MASK: AtomicU32 = AtomicU32::new(0);
@@ -50,6 +59,22 @@ fn combos_store() -> &'static Mutex<(String, String)> {
 
 /// Khởi động luồng lắng nghe phím tắt toàn hệ thống (gọi 1 lần).
 pub fn install(sink: EventSink, hide_combo: String, with_combo: String) {
+    install_with_handler(
+        move |ev| match ev {
+            HotkeyEvent::Trigger { hide_notch } => sink.send(AppEvent::StartCapture { hide_notch }),
+            HotkeyEvent::Record(combo) => sink.send(AppEvent::RecordHotkey(combo)),
+            HotkeyEvent::Status { .. } => {}
+        },
+        hide_combo,
+        with_combo,
+    );
+}
+
+/// Khởi động luồng lắng nghe phím tắt với callback tùy chỉnh (dùng chung cho tiến trình chính và tiến trình phụ quyền Admin).
+pub fn install_with_handler<F>(handler: F, hide_combo: String, with_combo: String)
+where
+    F: Fn(HotkeyEvent) + Send + 'static,
+{
     {
         let mut g = combos_store().lock().unwrap_or_else(|e| e.into_inner());
         *g = (hide_combo, with_combo);
@@ -65,12 +90,12 @@ pub fn install(sink: EventSink, hide_combo: String, with_combo: String) {
         HOTKEY_TID.store(tid, Ordering::SeqCst);
 
         let mut hook = HHOOK::default();
-        register_current(&mut hook);
+        register_current(&mut hook, &handler);
 
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
                 WM_RELOAD_HOTKEYS => {
-                    register_current(&mut hook);
+                    register_current(&mut hook, &handler);
                 }
                 WM_HOTKEY | WM_HOOK_HOTKEY => {
                     let id = msg.wParam.0 as i32;
@@ -83,7 +108,7 @@ pub fn install(sink: EventSink, hide_combo: String, with_combo: String) {
                             _ => None,
                         };
                         if let Some(combo) = rec {
-                            sink.send(AppEvent::RecordHotkey(combo.to_string()));
+                            handler(HotkeyEvent::Record(combo.to_string()));
                         }
                         continue;
                     }
@@ -93,9 +118,13 @@ pub fn install(sink: EventSink, hide_combo: String, with_combo: String) {
                         continue;
                     }
                     LAST_TRIGGER_MS.store(now_ms, Ordering::Relaxed);
+                    crate::pdebug!(
+                        "hotkeys: triggered {} (id={id})",
+                        if msg.message == WM_HOTKEY { "WM_HOTKEY" } else { "WH_KEYBOARD_LL" }
+                    );
                     match id {
-                        HOTKEY_ID_HIDE => sink.send(AppEvent::StartCapture { hide_notch: true }),
-                        HOTKEY_ID_WITH => sink.send(AppEvent::StartCapture { hide_notch: false }),
+                        HOTKEY_ID_HIDE => handler(HotkeyEvent::Trigger { hide_notch: true }),
+                        HOTKEY_ID_WITH => handler(HotkeyEvent::Trigger { hide_notch: false }),
                         _ => {}
                     }
                 }
@@ -106,6 +135,21 @@ pub fn install(sink: EventSink, hide_combo: String, with_combo: String) {
         sync_prtsc_hook(&mut hook, false);
         HOTKEY_TID.store(0, Ordering::SeqCst);
     });
+}
+
+/// Ủy quyền việc đăng ký phím tắt cho tiến trình khác (vd tiến trình phụ quyền Admin).
+pub fn set_delegated(delegated: bool) {
+    if DELEGATED.swap(delegated, Ordering::SeqCst) != delegated {
+        notify_reload();
+    }
+}
+
+/// Cập nhật trạng thái phím tắt nhận từ tiến trình phụ quyền Admin để hiển thị trong Cài đặt.
+pub fn set_remote_status(hide_state: u8, with_state: u8) {
+    if DELEGATED.load(Ordering::SeqCst) {
+        HIDE_STATE.store(hide_state, Ordering::Relaxed);
+        WITH_STATE.store(with_state, Ordering::Relaxed);
+    }
 }
 
 /// Cập nhật phím tắt chụp màn hình tức thì sau khi đổi cài đặt.
@@ -274,7 +318,13 @@ fn key_to_vk(key: &str) -> Option<u32> {
 
 fn to_win32(parsed: &ParsedHotkey) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let vk = key_to_vk(&parsed.key)?;
-    let mut mods = MOD_NOREPEAT;
+    // Bỏ `MOD_NOREPEAT` với `VK_SNAPSHOT` vì Windows có thể bỏ qua/lỗi chặn
+    // `IDHOT_SNAPDESKTOP` khi kèm cờ này; bộ đếm `LAST_TRIGGER_MS` đã chống lặp.
+    let mut mods = if vk == u32::from(VK_SNAPSHOT.0) {
+        HOT_KEY_MODIFIERS(0)
+    } else {
+        MOD_NOREPEAT
+    };
     if parsed.ctrl {
         mods |= MOD_CONTROL;
     }
@@ -381,19 +431,23 @@ unsafe fn sync_prtsc_hook(hook: &mut HHOOK, need_hook: bool) {
     }
 }
 
-unsafe fn register_current(hook: &mut HHOOK) {
+unsafe fn register_current<F: Fn(HotkeyEvent)>(hook: &mut HHOOK, handler: &F) {
     unregister_all();
     PRTSC_HIDE_MASK.store(0, Ordering::SeqCst);
     PRTSC_WITH_MASK.store(0, Ordering::SeqCst);
+    if DELEGATED.load(Ordering::SeqCst) {
+        sync_prtsc_hook(hook, false);
+        return;
+    }
     HIDE_STATE.store(0, Ordering::Relaxed);
     WITH_STATE.store(0, Ordering::Relaxed);
 
     if SUSPENDED.load(Ordering::SeqCst) {
         sync_prtsc_hook(hook, true);
-        let _ = RegisterHotKey(None, HOTKEY_ID_REC_PRTSC, MOD_NOREPEAT, u32::from(VK_SNAPSHOT.0));
-        let _ = RegisterHotKey(None, HOTKEY_ID_REC_CTRL_PRTSC, MOD_NOREPEAT | MOD_CONTROL, u32::from(VK_SNAPSHOT.0));
-        let _ = RegisterHotKey(None, HOTKEY_ID_REC_ALT_PRTSC, MOD_NOREPEAT | MOD_ALT, u32::from(VK_SNAPSHOT.0));
-        let _ = RegisterHotKey(None, HOTKEY_ID_REC_SHIFT_PRTSC, MOD_NOREPEAT | MOD_SHIFT, u32::from(VK_SNAPSHOT.0));
+        let _ = RegisterHotKey(None, HOTKEY_ID_REC_PRTSC, HOT_KEY_MODIFIERS(0), u32::from(VK_SNAPSHOT.0));
+        let _ = RegisterHotKey(None, HOTKEY_ID_REC_CTRL_PRTSC, MOD_CONTROL, u32::from(VK_SNAPSHOT.0));
+        let _ = RegisterHotKey(None, HOTKEY_ID_REC_ALT_PRTSC, MOD_ALT, u32::from(VK_SNAPSHOT.0));
+        let _ = RegisterHotKey(None, HOTKEY_ID_REC_SHIFT_PRTSC, MOD_SHIFT, u32::from(VK_SNAPSHOT.0));
         return;
     }
 
@@ -435,4 +489,31 @@ unsafe fn register_current(hook: &mut HHOOK) {
         }
     }
     sync_prtsc_hook(hook, need_prtsc_hook);
+    handler(HotkeyEvent::Status {
+        hide_state: HIDE_STATE.load(Ordering::Relaxed),
+        with_state: WITH_STATE.load(Ordering::Relaxed),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_win32_omits_norepeat_for_prtsc_only() {
+        let (mods_prtsc, vk_prtsc) = to_win32(&parse_hotkey_combo("prtsc").unwrap()).unwrap();
+        assert_eq!(vk_prtsc, u32::from(VK_SNAPSHOT.0));
+        assert!(!mods_prtsc.contains(MOD_NOREPEAT));
+
+        let (mods_ctrl_prtsc, vk_ctrl_prtsc) = to_win32(&parse_hotkey_combo("ctrl+prtsc").unwrap()).unwrap();
+        assert_eq!(vk_ctrl_prtsc, u32::from(VK_SNAPSHOT.0));
+        assert!(mods_ctrl_prtsc.contains(MOD_CONTROL));
+        assert!(!mods_ctrl_prtsc.contains(MOD_NOREPEAT));
+
+        let (mods_s, vk_s) = to_win32(&parse_hotkey_combo("ctrl+shift+s").unwrap()).unwrap();
+        assert_eq!(vk_s, u32::from(b'S'));
+        assert!(mods_s.contains(MOD_CONTROL));
+        assert!(mods_s.contains(MOD_SHIFT));
+        assert!(mods_s.contains(MOD_NOREPEAT));
+    }
 }

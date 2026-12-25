@@ -76,29 +76,28 @@ impl PageKind {
         }
     }
 
-    #[allow(dead_code)] // chưa dùng từ khi Kệ tệp thay thế vị trí cuối; cửa sổ cài đặt sẽ dùng
     pub fn title(self) -> &'static str {
         match self {
-            PageKind::Music => notchneik_core::t!("Música y vídeo", "Music & video", "Nhạc & video"),
-            PageKind::Pomodoro => notchneik_core::t!("Pomodoro", "Pomodoro", "Pomodoro"),
-            PageKind::Water => notchneik_core::t!("Agua", "Water", "Nước"),
-            PageKind::Shelf => notchneik_core::t!("Estante", "Shelf", "Kệ tệp"),
-            PageKind::Todo => notchneik_core::t!("Tareas", "Tasks", "Công việc"),
-            PageKind::Devices => notchneik_core::t!("Dispositivos", "Devices", "Thiết bị"),
-            PageKind::Clipboard => notchneik_core::t!("Portapapeles", "Clipboard", "Bộ nhớ tạm"),
+            PageKind::Music => notchneik_core::t!("Music & video", "Nhạc & video"),
+            PageKind::Pomodoro => notchneik_core::t!("Pomodoro", "Pomodoro"),
+            PageKind::Water => notchneik_core::t!("Water", "Nước"),
+            PageKind::Shelf => notchneik_core::t!("Shelf", "Kệ tệp"),
+            PageKind::Todo => notchneik_core::t!("Tasks", "Công việc"),
+            PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
+            PageKind::Clipboard => notchneik_core::t!("Clipboard", "Bộ nhớ tạm"),
         }
     }
 
     /// Nhãn ngắn cho viên tab đang chọn trên thanh tab của notch.
     pub fn short_title(self) -> &'static str {
         match self {
-            PageKind::Music => notchneik_core::t!("Música", "Music", "Nhạc"),
+            PageKind::Music => notchneik_core::t!("Music", "Nhạc"),
             PageKind::Pomodoro => "Pomodoro",
-            PageKind::Water => notchneik_core::t!("Agua", "Water", "Nước"),
-            PageKind::Shelf => notchneik_core::t!("Estante", "Shelf", "Kệ tệp"),
-            PageKind::Todo => notchneik_core::t!("Tareas", "Tasks", "Việc"),
-            PageKind::Devices => notchneik_core::t!("Equipos", "Devices", "Thiết bị"),
-            PageKind::Clipboard => notchneik_core::t!("Notas", "Clips", "Nhớ tạm"),
+            PageKind::Water => notchneik_core::t!("Water", "Nước"),
+            PageKind::Shelf => notchneik_core::t!("Shelf", "Kệ tệp"),
+            PageKind::Todo => notchneik_core::t!("Tasks", "Việc"),
+            PageKind::Devices => notchneik_core::t!("Devices", "Thiết bị"),
+            PageKind::Clipboard => notchneik_core::t!("Clips", "Nhớ tạm"),
         }
     }
 
@@ -200,6 +199,14 @@ fn page_on(k: PageKind, p: &notchneik_core::settings::PageToggles) -> bool {
     }
 }
 
+/// Trang mở mặc định theo cài đặt: trả về `Some(kind)` nếu chọn trang cố
+/// định đang bật, hoặc `None` nếu đang ở chế độ ghi nhớ trang cũ.
+pub fn default_open_page(s: &notchneik_core::settings::Settings) -> Option<PageKind> {
+    let key = s.default_page.page_key()?;
+    let kind = PageKind::from_key(key)?;
+    page_on(kind, &s.pages).then_some(kind)
+}
+
 /// `current` nếu đang bật; nếu không thì lấy trang đang bật tiếp theo theo
 /// vòng tròn (khi tắt trang mà notch đang đứng; D104).
 pub fn next_enabled_page(current: PageKind, p: &notchneik_core::settings::PageToggles) -> PageKind {
@@ -217,19 +224,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_titles_in_spanish() {
+    fn page_titles_in_vietnamese() {
+        let _vi = notchneik_core::i18n::scoped(notchneik_core::i18n::Lang::Vi);
         let t: Vec<&str> = PageKind::ALL.iter().map(|p| p.title()).collect();
         assert_eq!(
             t,
-            vec![
-                "Música y vídeo",
-                "Pomodoro",
-                "Agua",
-                "Estante",
-                "Tareas",
-                "Dispositivos",
-                "Portapapeles"
-            ]
+            vec!["Nhạc & video", "Pomodoro", "Nước", "Kệ tệp", "Công việc", "Thiết bị", "Bộ nhớ tạm"]
         );
     }
 
@@ -307,6 +307,19 @@ mod tests {
             PageKind::Music,
             "trang tiếp theo sau trang nước theo thứ tự"
         );
+    }
+
+    #[test]
+    fn default_open_page_respects_remember_fixed_and_disabled() {
+        use notchneik_core::settings::{DefaultPage, Settings};
+        let mut s = Settings::default();
+        assert_eq!(default_open_page(&s), None);
+
+        s.default_page = DefaultPage::Shelf;
+        assert_eq!(default_open_page(&s), Some(PageKind::Shelf));
+
+        s.pages.shelf = false;
+        assert_eq!(default_open_page(&s), None);
     }
 
     #[test]

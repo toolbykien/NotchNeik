@@ -1,4 +1,4 @@
-//! Layout, animation, glass compositing, rendering, and presentation loop.
+//! Bố cục, hoạt ảnh, ghép lớp kính, vẽ khung hình và vòng lặp hiển thị.
 
 use super::*;
 
@@ -1049,7 +1049,7 @@ impl App {
     fn has_pending_drag(&self) -> bool {
         self.pending_deferred
             .iter()
-            .any(|d| matches!(d, Deferred::DragOut(_) | Deferred::DragOutText(_) | Deferred::DragOutTempFile(_)))
+            .any(|d| matches!(d, Deferred::DragOut(_) | Deferred::DragOutText(_) | Deferred::DragOutImage { .. }))
     }
 
     /// Có nội dung vừa được sao chép: thêm vào lịch sử (văn bản hoặc ảnh), trừ
@@ -1171,8 +1171,10 @@ impl App {
                         if std::fs::create_dir_all(&dir).is_ok() {
                             let path = dir.join(format!("clip_{id}.png"));
                             if std::fs::write(&path, &img.png).is_ok() {
-                                self.pending_deferred
-                                    .push(Deferred::DragOutTempFile(path.to_string_lossy().to_string()));
+                                self.pending_deferred.push(Deferred::DragOutImage {
+                                    path: path.to_string_lossy().to_string(),
+                                    png: img.png.clone(),
+                                });
                             }
                         }
                     }
@@ -1391,6 +1393,7 @@ impl App {
             win.set_devices(self.st.devices.all());
             win.set_update_status(self.st.update.clone());
             win.set_ocr_download(self.st.ocr_download.clone());
+            win.set_capture_helper_state(self.st.capture_helper_state);
             let new = win.paint(&settings, clock::mono());
             // Thanh trượt kính đang được kéo: notch hiển thị thử mà chưa lưu; khi
             // thả ra, `apply_settings` sẽ áp dụng chính thức (D133).
@@ -1432,6 +1435,34 @@ impl App {
                     }
                     SettingsAction::SetHotkeyRecording(on) => {
                         services::hotkey::set_suspended(on);
+                        if let Some(h) = &self.capture_helper {
+                            h.set_suspended(on);
+                        }
+                    }
+                    SettingsAction::SetCaptureAdminHelper(enable) => {
+                        use services::capture_helper::CaptureHelperState;
+                        self.st.settings.capture.admin_helper_asked = true;
+                        if enable {
+                            if self.st.capture_helper_state == CaptureHelperState::Connected {
+                                self.st.settings.capture.admin_helper = true;
+                                self.st.cmd(Command::SaveSettings);
+                            } else {
+                                self.start_capture_helper_host();
+                                self.st.capture_helper_state = CaptureHelperState::Busy;
+                                self.refresh_settings_window();
+                                services::capture_helper::setup_async(true, self.sink.clone());
+                            }
+                        } else {
+                            if let Some(h) = self.capture_helper.take() {
+                                h.request_helper_quit();
+                                h.stop();
+                            }
+                            self.st.settings.capture.admin_helper = false;
+                            self.st.capture_helper_state = CaptureHelperState::Busy;
+                            self.st.cmd(Command::SaveSettings);
+                            self.refresh_settings_window();
+                            services::capture_helper::setup_async(false, self.sink.clone());
+                        }
                     }
                     SettingsAction::DownloadOcrPack(pack) => {
                         services::ocr::download_pack_async(pack, self.sink.clone());
@@ -1451,6 +1482,9 @@ impl App {
         let (res, close) = win.handle(msg, wp, lp);
         if close {
             services::hotkey::set_suspended(false);
+            if let Some(h) = &self.capture_helper {
+                h.set_suspended(false);
+            }
             self.settings_win = None;
             pinfo!("settings: closed");
             if self.glass_preview.take().is_some() {

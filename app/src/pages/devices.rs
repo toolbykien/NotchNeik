@@ -10,17 +10,12 @@ use notchneik_core::devices::Device;
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
 
-const EMPTY: Text = Text::new(
-    "No hay dispositivos con batería conectados",
-    "No devices with a battery connected",
-    "Chưa có thiết bị dùng pin nào được kết nối",
-);
+const EMPTY: Text = Text::new("No devices with a battery connected", "Chưa có thiết bị dùng pin nào được kết nối");
 const OFF: Text = Text::new(
-    "Active la lectura de la batería en Configuración > Dispositivos",
     "Turn on battery reading in Settings > Devices",
     "Bật đọc pin trong Cài đặt > Thiết bị",
 );
-const CHARGING: Text = Text::new("cargando", "charging", "đang sạc");
+const CHARGING: Text = Text::new("charging", "đang sạc");
 
 /// Hàng đầu tiên (tọa độ y tâm), chiều cao hàng và số hàng mỗi cột.
 const ROW_Y: f32 = 52.0;
@@ -35,13 +30,13 @@ const RIGHT: f32 = 22.0;
 pub fn ago_text(seen_s: f64, now_s: f64) -> String {
     let s = (now_s - seen_s).max(0.0);
     if s < 60.0 {
-        notchneik_core::t!("visto hace un momento", "seen just now", "vừa mới thấy").into()
+        notchneik_core::t!("seen just now", "vừa mới thấy").into()
     } else if s < 3600.0 {
         let m = (s / 60.0) as u64;
-        notchneik_core::tf!("visto hace {m} min", "seen {m} min ago", "thấy {m} phút trước")
+        notchneik_core::tf!("seen {m} min ago", "thấy {m} phút trước")
     } else {
         let h = (s / 3600.0) as u64;
-        notchneik_core::tf!("visto hace {h} h", "seen {h} h ago", "thấy {h} giờ trước")
+        notchneik_core::tf!("seen {h} h ago", "thấy {h} giờ trước")
     }
 }
 
@@ -133,8 +128,8 @@ mod tests {
 
     #[test]
     fn ago_text_buckets() {
-        assert_eq!(ago_text(100.0, 130.0), "visto hace un momento");
-        assert_eq!(ago_text(0.0, 720.0), "visto hace 12 min");
-        assert_eq!(ago_text(0.0, 7200.0), "visto hace 2 h");
+        assert_eq!(ago_text(100.0, 130.0), "seen just now");
+        assert_eq!(ago_text(0.0, 720.0), "seen 12 min ago");
+        assert_eq!(ago_text(0.0, 7200.0), "seen 2 h ago");
     }
 }

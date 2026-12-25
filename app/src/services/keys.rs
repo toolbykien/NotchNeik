@@ -274,7 +274,7 @@ fn layout_key(klid: Klid) -> Option<String> {
 }
 
 /// `Layout Display Name` (`@%SystemRoot%\system32\input.dll,-5030`), được
-/// Windows phân giải theo ngôn ngữ hệ thống: "Español" (D111). `Layout Text`
+/// Windows phân giải theo ngôn ngữ hệ thống: ví dụ "Tiếng Việt". `Layout Text`
 /// luôn ở tiếng Anh.
 fn layout_display_name(key: &str) -> Option<String> {
     let raw = reg_string(key, "Layout Display Name")?;
@@ -343,7 +343,7 @@ fn reg_string(path: &str, value: &str) -> Option<String> {
 }
 
 /// Tên bố cục được hiển thị: tên của Windows theo ngôn ngữ của nó
-/// ("Español"); nếu không có thì lấy tên ngôn ngữ theo ngôn ngữ Windows;
+/// (ví dụ "Tiếng Việt"); nếu không có thì lấy tên ngôn ngữ theo ngôn ngữ Windows;
 /// và nếu vẫn không có thì lấy `Layout Text` trong Registry (luôn là tiếng Anh).
 fn pick_layout_name(display: Option<String>, language: Option<String>, layout_text: Option<String>) -> Option<String> {
     [display, language, layout_text]
@@ -359,12 +359,15 @@ mod tests {
     #[test]
     fn the_windows_name_wins_over_the_english_one() {
         let s = |x: &str| Some(x.to_string());
-        assert_eq!(pick_layout_name(s("Español"), s("español"), s("Spanish")), s("Español"));
-        assert_eq!(pick_layout_name(None, s("español (España)"), s("Spanish")), s("español (España)"));
-        assert_eq!(pick_layout_name(None, None, s("Spanish")), s("Spanish"));
+        assert_eq!(pick_layout_name(s("Tiếng Việt"), s("tiếng Việt"), s("Vietnamese")), s("Tiếng Việt"));
         assert_eq!(
-            pick_layout_name(Some(String::new()), None, s("Spanish")),
-            s("Spanish"),
+            pick_layout_name(None, s("Tiếng Việt (Việt Nam)"), s("Vietnamese")),
+            s("Tiếng Việt (Việt Nam)")
+        );
+        assert_eq!(pick_layout_name(None, None, s("Vietnamese")), s("Vietnamese"));
+        assert_eq!(
+            pick_layout_name(Some(String::new()), None, s("Vietnamese")),
+            s("Vietnamese"),
             "giá trị rỗng không được tính"
         );
     }

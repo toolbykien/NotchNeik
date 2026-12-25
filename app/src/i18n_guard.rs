@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Các chuỗi không phải văn bản giao diện: từ khóa tìm trong dữ liệu Windows
 /// trả về, không phải chuỗi hiển thị.
-const ALLOWED: &[(&str, &str)] = &[("services/bluetooth.rs", "ratón")];
+const ALLOWED: &[(&str, &str)] = &[];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -134,7 +134,7 @@ fn bare_literals(src: &str) -> Vec<(usize, String)> {
 
 fn looks_non_english(s: &str) -> bool {
     s.chars().any(|c| {
-        "áéíóúñÁÉÍÓÚÑ¿¡ăâđêôơưĂÂĐÊÔƠƯàèìòùỳÀÈÌÒÙỲảẻỉỏủỷẢẺỈỎỦỶãẽĩõũỹÃẼĨÕŨỸạẹịọụỵẠẸỊỌỤỴấầẩẫậẤẦẨẪẬắằẳẵặẮẰẲẴẶếềểễệẾỀỂỄỆốồổỗộỐỒỔỖỘớờởỡợỚỜỞỠỢứừửữựỨỪỬỮỰ"
+        "áéíóúÁÉÍÓÚăâđêôơưĂÂĐÊÔƠƯàèìòùỳÀÈÌÒÙỲảẻỉỏủỷẢẺỈỎỦỶãẽĩõũỹÃẼĨÕŨỸạẹịọụỵẠẸỊỌỤỴấầẩẫậẤẦẨẪẬắằẳẵặẮẰẲẴẶếềểễệẾỀỂỄỆốồổỗộỐỒỔỖỘớờởỡợỚỜỞỠỢứừửữựỨỪỬỮỰ"
             .contains(c)
     })
 }
@@ -167,7 +167,7 @@ fn every_localized_text_has_all_languages() {
 
 #[test]
 fn the_guard_sees_through_comments_and_calls() {
-    let src = "// \"comentario\"\nlet a = t!(\"Sí\", \"Yes\", \"Có\");\nlet b = Text::new(\n    \"Atrás\",\n    \"Back\",\n    \"Quay lại\",\n);\nlet c = tf!(\"{n} más\", \"{n} more\", \"Thêm {n}\", n = f(1));\nlet d = \"sólo\";\nlet e = '(';\nlet f = \"ok\";";
+    let src = "// \"chú thích\"\nlet a = t!(\"Yes\", \"Có\");\nlet b = Text::new(\n    \"Back\",\n    \"Quay lại\",\n);\nlet c = tf!(\"{n} more\", \"Thêm {n}\", n = f(1));\nlet d = \"chỉ\";\nlet e = '(';\nlet f = \"ok\";";
     let found: Vec<(usize, String)> = bare_literals(src).into_iter().filter(|(_, s)| looks_non_english(s)).collect();
-    assert_eq!(found, vec![(9, "sólo".to_string())]);
+    assert_eq!(found, vec![(8, "chỉ".to_string())]);
 }

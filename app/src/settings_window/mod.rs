@@ -84,19 +84,19 @@ impl Section {
 
     pub fn title(self) -> &'static str {
         match self {
-            Section::General => t!("General", "General", "Chung"),
-            Section::Display => t!("Pantalla", "Display", "Màn hình"),
-            Section::Appearance => t!("Apariencia", "Appearance", "Giao diện"),
-            Section::Pages => t!("Páginas", "Pages", "Trang"),
-            Section::Notices => t!("Avisos y HUD", "Notifications and HUD", "Thông báo và HUD"),
-            Section::Devices => t!("Dispositivos", "Devices", "Thiết bị"),
-            Section::Mascot => t!("Mascota", "Mascot", "Linh vật"),
-            Section::Music => t!("Música y vídeo", "Music & video", "Nhạc & video"),
+            Section::General => t!("General", "Chung"),
+            Section::Display => t!("Display", "Màn hình"),
+            Section::Appearance => t!("Appearance", "Giao diện"),
+            Section::Pages => t!("Pages", "Trang"),
+            Section::Notices => t!("Notifications and HUD", "Thông báo và HUD"),
+            Section::Devices => t!("Devices", "Thiết bị"),
+            Section::Mascot => t!("Mascot", "Linh vật"),
+            Section::Music => t!("Music & video", "Nhạc & video"),
             Section::Pomodoro => "Pomodoro",
-            Section::Water => t!("Agua", "Water", "Uống nước"),
-            Section::Todo => t!("Tareas", "Tasks", "Công việc"),
-            Section::Capture => t!("Captura y OCR", "Capture & OCR", "Chụp màn hình"),
-            Section::About => t!("Acerca de", "About", "Giới thiệu"),
+            Section::Water => t!("Water", "Uống nước"),
+            Section::Todo => t!("Tasks", "Công việc"),
+            Section::Capture => t!("Capture & OCR", "Chụp màn hình"),
+            Section::About => t!("About", "Giới thiệu"),
         }
     }
 
@@ -177,6 +177,7 @@ pub enum SettingsAction {
     InstallUpdate(notchneik_core::updater::ReleaseInfo),
     StartCaptureNow,
     SetHotkeyRecording(bool),
+    SetCaptureAdminHelper(bool),
     DownloadOcrPack(crate::services::ocr::OcrLangPack),
     DeleteOcrPack(crate::services::ocr::OcrLangPack),
 }
@@ -215,6 +216,8 @@ pub struct SettingsWindow {
     action: Option<SettingsAction>,
     /// Tiến trình tải mô hình OCR hiện tại.
     ocr_download: Option<crate::services::ocr::OcrDownloadProgress>,
+    /// Trạng thái tiến trình phụ chụp màn hình quyền Admin.
+    capture_helper_state: crate::services::capture_helper::CaptureHelperState,
     /// Khe phím tắt đang ghi (`None` = không ghi, `Some(0)` = ẩn Notch, `Some(1)` = kèm Notch).
     recording_hotkey: Option<u8>,
     /// Tổ hợp phím vừa được ghi từ bàn phím hoặc hook PrtSc.
@@ -268,6 +271,7 @@ impl SettingsWindow {
             update: Default::default(),
             action: None,
             ocr_download: None,
+            capture_helper_state: crate::services::capture_helper::CaptureHelperState::Off,
             recording_hotkey: None,
             recorded_hotkey: None,
         };
@@ -597,6 +601,10 @@ impl SettingsWindow {
         self.ocr_download = progress;
     }
 
+    pub fn set_capture_helper_state(&mut self, state: crate::services::capture_helper::CaptureHelperState) {
+        self.capture_helper_state = state;
+    }
+
     pub fn record_hotkey(&mut self, combo: String) {
         if let Some(slot) = self.recording_hotkey.take() {
             self.recorded_hotkey = Some((slot, combo));
@@ -679,6 +687,7 @@ impl SettingsWindow {
                     &self.devices,
                     &self.update,
                     &self.ocr_download,
+                    self.capture_helper_state,
                     &mut self.recording_hotkey,
                 );
                 if let Some((slot, combo)) = self.recorded_hotkey.take() {
@@ -777,7 +786,7 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
     let s = r.w / 28.0;
     let rad = 7.0 * s;
     ui.c.fill_rrect_gradient(r, rad, Color::hex(0x131D33), Color::hex(0x070A12), false);
-    // Subtle sculpted notch bezel at the top edge
+    // Viền notch tinh tế ở cạnh trên
     let notch = Rect::new(r.x + 6.5 * s, r.y + 1.0 * s, 15.0 * s, 5.2 * s);
     ui.c.fill_rrect(notch, 2.4 * s, Color::hex(0x020408));
     ui.c.fill_circle_glow(
@@ -786,7 +795,7 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
         Color::hex(0x22D3EE).with_alpha(0.65),
     );
     ui.c.fill_circle(Point::new(notch.x + 4.0 * s, notch.center().y), 1.35 * s, Color::hex(0x22D3EE));
-    // Crisp aurora bars inside notch
+    // Các thanh aurora sắc nét bên trong notch
     ui.c.fill_rrect(
         Rect::new(notch.right() - 5.2 * s, notch.center().y - 1.6 * s, 1.3 * s, 3.2 * s),
         0.65 * s,
@@ -797,7 +806,7 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
         0.65 * s,
         Color::hex(0xC084FC),
     );
-    // Architectural N ribbon monogram
+    // Biểu tượng chữ N dạng ruy băng kiến trúc
     let p_w = 3.8 * s;
     let p_h = 12.6 * s;
     let p_y = r.y + 10.2 * s;
@@ -857,9 +866,9 @@ fn draw_window(ui: &mut Ui, c: &SettingsColors, size: (f32, f32), section: &mut 
 
     // Các mục được phân nhóm giữ nguyên chính xác thứ tự của `Section::ALL`.
     let groups: [(Option<&str>, std::ops::Range<usize>); 4] = [
-        (Some(t!("Sistema", "System", "Hệ thống")), 0..3),
+        (Some(t!("System", "Hệ thống")), 0..3),
         (Some("Notch"), 3..7),
-        (Some(t!("Utilidades", "Utilities", "Tiện ích")), 7..12),
+        (Some(t!("Utilities", "Tiện ích")), 7..12),
         (None, 12..13),
     ];
     let item_x = 8.0;
@@ -972,7 +981,7 @@ mod tests {
     fn devices_section_after_notices() {
         let i = Section::ALL.iter().position(|s| *s == Section::Notices).unwrap();
         assert_eq!(Section::ALL[i + 1], Section::Devices);
-        assert_eq!(Section::Devices.title(), "Dispositivos");
+        assert_eq!(Section::Devices.title(), "Devices");
     }
 
     #[test]
@@ -1001,11 +1010,11 @@ mod tests {
 
     #[test]
     fn sections_have_a_title_and_an_icon() {
-        assert_eq!(Section::Display.title(), "Pantalla");
-        assert_eq!(Section::Todo.title(), "Tareas");
-        assert_eq!(Section::About.title(), "Acerca de");
+        assert_eq!(Section::Display.title(), "Display");
+        assert_eq!(Section::Todo.title(), "Tasks");
+        assert_eq!(Section::About.title(), "About");
         assert!(
-            Section::ALL.iter().all(|s| s.title() != "Aplicaciones"),
+            Section::ALL.iter().all(|s| s.title() != "Apps"),
             "không có ngăn kéo ứng dụng (D146)"
         );
         for (i, a) in Section::ALL.iter().enumerate() {

@@ -1,4 +1,4 @@
-//! Domain module: `media`.
+//! Mô-đun miền nghiệp vụ: `media`.
 
 pub mod lrc;
 pub mod lrclib;

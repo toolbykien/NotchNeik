@@ -1,4 +1,4 @@
-//! OS and Windows platform integration layer.
+//! Lớp tích hợp hệ điều hành và nền tảng Windows.
 
 #[macro_use]
 pub mod plog;

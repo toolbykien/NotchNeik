@@ -16,7 +16,7 @@ use notchneik_core::pomodoro::Phase;
 
 // Chuỗi văn bản giao diện (tiếng Tây Ban Nha, D111); tên các pha lấy
 // từ phần cài đặt (`Pomodoro::name`, D126).
-const OF: Text = Text::new("de", "of", "trên");
+const OF: Text = Text::new("of", "trên");
 
 /// Vòng tròn: tâm, bán kính và độ dày.
 const RING_C: (f32, f32) = (90.0, 68.0);
