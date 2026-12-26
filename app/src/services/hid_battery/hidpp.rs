@@ -160,6 +160,11 @@ impl Link {
 }
 
 impl Logitech {
+    /// Xóa bộ nhớ đệm các khe (slot) để dò lại toàn bộ thiết bị Logitech.
+    pub fn reset(&mut self) {
+        self.known.clear();
+    }
+
     /// Một lượt đọc cho mỗi khe có giao thức pin, và cho biết có khe nào đã đọc không.
     pub fn round(&mut self, infos: &[HidInfo]) -> (Vec<DeviceReading>, bool) {
         let is = |i: &HidInfo, usage: u16| {
@@ -168,6 +173,7 @@ impl Logitech {
         };
         self.known.retain(|path, _| infos.iter().any(|i| &i.path == path));
         let mut out = Vec::new();
+        let mut has_receiver = false;
         for short in infos.iter().filter(|i| is(i, 0x0001)) {
             let long = infos.iter().find(|i| is(i, 0x0002) && same_interface(i, short));
             let Some(sh) = hid::open(short, false) else { continue };
@@ -187,6 +193,7 @@ impl Logitech {
                 })
                 .proto;
             let devs: Vec<u8> = if direct == SlotProto::Hidpp10 {
+                has_receiver = true;
                 (1..=6).collect()
             } else {
                 vec![DIRECT]
@@ -234,7 +241,7 @@ impl Logitech {
                 });
             }
         }
-        let polled = !out.is_empty();
+        let polled = !out.is_empty() || has_receiver;
         (out, polled)
     }
 }

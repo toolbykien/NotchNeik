@@ -178,6 +178,7 @@ pub enum SettingsAction {
     DeleteOcrPack(crate::services::ocr::OcrLangPack),
     PickRecordFolder,
     RefreshWeather,
+    RefreshDevices,
 }
 
 pub struct SettingsWindow {

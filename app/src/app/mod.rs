@@ -623,6 +623,8 @@ pub struct App {
     charger_changed_at: Option<f64>,
     /// Thời điểm máy tính thức dậy từ sleep gần nhất (D89).
     resumed_at: Option<f64>,
+    /// Thời điểm ứng dụng khởi động (tránh bật pop-up cho thiết bị sẵn có lúc mở app).
+    started_at: f64,
     /// `NOTCHNEIK_SIMULATE=1` khi khởi động: chấp nhận các sự kiện thử nghiệm (D90).
     simulate: bool,
     /// Lớp kính của kiểu Mờ và Lỏng: sao chép màn hình và loại trừ khỏi ảnh chụp (D113).
@@ -778,6 +780,7 @@ impl App {
             lang: None,
             charger_changed_at: None,
             resumed_at: None,
+            started_at: clock::mono(),
             simulate: std::env::var("NOTCHNEIK_SIMULATE").is_ok_and(|v| v == "1"),
             glass: crate::glass::Glass::new(glass_capture_test(
                 std::env::var("NOTCHNEIK_SIMULATE").ok().as_deref(),

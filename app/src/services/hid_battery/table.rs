@@ -77,6 +77,11 @@ fn kind_of(id: &DeviceId, infos: &[HidInfo]) -> DeviceKind {
 }
 
 impl Reader {
+    /// Xóa bộ nhớ đệm kế hoạch đọc để quét lại toàn bộ thiết bị HID.
+    pub fn reset(&mut self) {
+        self.plans.clear();
+    }
+
     /// Đọc mọi thiết bị có dữ liệu để đọc. Trả về một bản đọc cho mỗi
     /// thiết bị (không có pin và `asleep` nếu không phản hồi) và cho biết có thiết bị nào
     /// cần hỏi thăm không.

@@ -144,7 +144,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
     let (title, sub) = match kind {
         PeekKind::Charger { charging: true, percent } => (CHARGING.to_string(), pct(percent)),
         PeekKind::Charger { charging: false, percent } => (ON_BATTERY.to_string(), pct(percent)),
-        PeekKind::Headphones { name, .. } => (name.clone(), CONNECTED.to_string()),
+        PeekKind::Headphones { name, .. } | PeekKind::DeviceConnected { name, .. } => (name.clone(), CONNECTED.to_string()),
         PeekKind::Network { online: false, .. } => (NO_INTERNET.to_string(), CONNECTION_LOST.to_string()),
         PeekKind::Network { online: true, name } => (BACK_ONLINE.to_string(), name.clone().unwrap_or_else(|| ETHERNET.to_string())),
         PeekKind::LowBattery { name, percent, .. } => (
@@ -193,6 +193,19 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
             ui.c.fill_circle(icon_c, 16.0, palette::AURORA_SKY.with_alpha(0.16));
             ui.c.stroke_circle(icon_c, 16.0, palette::AURORA_SKY.with_alpha(0.30), 1.0);
             ui.c.icon(Icon::Headphones, Rect::from_center(icon_c, 18.0, 18.0), palette::TEXT);
+            if let Some(b) = battery {
+                title_w = 150.0;
+                let c = Point::new(body.x + 236.0, body.y + 30.0);
+                ui.c.ring(c, 8.0, 2.5, *b as f32 / 100.0, palette::GREEN.with_alpha(0.28), palette::GREEN);
+                let st = TextStyle::new(13.0).weight(Weight::Semibold).right().tabular();
+                ui.c.text(&notchneik_core::i18n::percent(b), at(248.0, 21.0, 44.0, 18.0), &st);
+            }
+        }
+        PeekKind::DeviceConnected { kind, battery, .. } => {
+            ui.c.fill_circle_glow(icon_c, 21.0, palette::GREEN.with_alpha(0.22));
+            ui.c.fill_circle(icon_c, 16.0, palette::GREEN.with_alpha(0.16));
+            ui.c.stroke_circle(icon_c, 16.0, palette::GREEN.with_alpha(0.30), 1.0);
+            ui.c.icon(device_icon(*kind), Rect::from_center(icon_c, 18.0, 18.0), palette::TEXT);
             if let Some(b) = battery {
                 title_w = 150.0;
                 let c = Point::new(body.x + 236.0, body.y + 30.0);

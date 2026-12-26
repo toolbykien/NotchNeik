@@ -455,6 +455,7 @@ pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::Charger { charging: true, .. } => "charger on",
         PeekKind::Charger { charging: false, .. } => "charger off",
         PeekKind::Headphones { .. } => "headphones",
+        PeekKind::DeviceConnected { .. } => "device connected",
         PeekKind::LowBattery { .. } => "low battery",
         PeekKind::Network { online: false, .. } => "network lost",
         PeekKind::Network { online: true, .. } => "network back",
@@ -475,6 +476,7 @@ pub(super) fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     match kind {
         PeekKind::Water => Some(PageKind::Water),
         PeekKind::Task(_) => Some(PageKind::Todo),
+        PeekKind::DeviceConnected { .. } => Some(PageKind::Devices),
         _ => None,
     }
 }
@@ -622,6 +624,7 @@ pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
     match k {
         PeekKind::Charger { .. } => s.notices.charger,
         PeekKind::Headphones { .. } => s.notices.headphones,
+        PeekKind::DeviceConnected { .. } => s.devices.enabled,
         PeekKind::LowBattery { .. } => s.devices.enabled && s.devices.low_alert,
         PeekKind::Network { .. } => s.notices.network,
         PeekKind::AppNotice { .. } => s.notices.app_notifications,

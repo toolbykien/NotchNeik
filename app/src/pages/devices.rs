@@ -2,10 +2,11 @@
 //! tượng, tên, pin và trạng thái đang sạc hoặc thời gian không phản hồi.
 //! Sắp xếp từ pin thấp đến cao.
 
+use crate::commands::Command;
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::AppState;
-use crate::ui::Ui;
+use crate::ui::{wid, CursorKind, PillStyle, Ui};
 use notchneik_core::devices::Device;
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
@@ -16,6 +17,7 @@ const OFF: Text = Text::new(
     "Bật đọc pin trong Cài đặt > Thiết bị",
 );
 const CHARGING: Text = Text::new("charging", "đang sạc");
+const RESCAN: Text = Text::new("Rescan", "Quét lại");
 
 /// Vùng nội dung cân đối trên notch 460×156 (tránh thanh đầu trang và mép dưới mở dock).
 const LEFT: f32 = 24.0;
@@ -45,20 +47,68 @@ pub fn ago_text(seen_s: f64, now_s: f64) -> String {
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let s = &st.settings.devices;
-    let note = |ui: &mut Ui, text: &str| {
-        let cy = area.y + TOP + BODY_H / 2.0;
+    let note = |ui: &mut Ui, text: &str, dy: f32| {
+        let cy = area.y + TOP + BODY_H / 2.0 + dy;
         let icon_r = Rect::from_center(Point::new(area.center().x, cy - 12.0), EMPTY_ICON, EMPTY_ICON);
         ui.c.icon(Icon::Battery, icon_r, palette::TEXT_FAINT);
         let r = Rect::new(area.x + LEFT, icon_r.bottom() + 4.0, area.w - LEFT - RIGHT, 18.0);
         ui.c.text(text, r, &TextStyle::new(12.0).color(palette::TEXT_DIM).center());
+        r.bottom()
     };
     if !s.enabled {
-        note(ui, &OFF);
+        note(ui, &OFF, 0.0);
         return;
     }
+
+    // Nút quét lại nhỏ ở góc trên bên phải (đồng bộ với vị trí nút trên trang Nhạc).
+    let refresh_r = Rect::from_center(Point::new(area.right() - 25.0, area.y + 18.0), 22.0, 22.0);
+    let scanning = st.devices_round_s.is_some_and(|t| st.now - t < 1.0);
+    let rresp = ui.interact(wid("devices.rescan"), refresh_r, CursorKind::Hand);
+    if rresp.hovered || scanning {
+        ui.c.fill_circle(
+            refresh_r.center(),
+            11.0,
+            if scanning {
+                palette::AURORA_CYAN.with_alpha(0.18)
+            } else {
+                Color::white(0.10)
+            },
+        );
+    }
+    ui.c.icon(
+        Icon::Reset,
+        Rect::from_center(refresh_r.center(), 13.0, 13.0),
+        if scanning {
+            palette::AURORA_CYAN
+        } else if rresp.hovered {
+            palette::TEXT
+        } else {
+            palette::TEXT_DIM
+        },
+    );
+    if rresp.clicked {
+        st.devices_round_s = Some(st.now);
+        st.cmds.push(Command::RefreshDevices);
+    }
+
     let list = st.devices.visible(&s.hidden);
     if list.is_empty() {
-        note(ui, &EMPTY);
+        let bottom = note(ui, &EMPTY, -14.0);
+        let label = RESCAN.to_string();
+        let pill_w = ui.pill_width(&label, true, true).max(86.0);
+        let pill_r = Rect::new(area.center().x - pill_w / 2.0, bottom + 10.0, pill_w, 22.0);
+        let style = if scanning {
+            PillStyle::UtilityAccent(palette::AURORA_CYAN)
+        } else {
+            PillStyle::Utility
+        };
+        if ui
+            .pill(wid("devices.rescan.empty"), pill_r, &label, Some(Icon::Reset), style)
+            .clicked
+        {
+            st.devices_round_s = Some(st.now);
+            st.cmds.push(Command::RefreshDevices);
+        }
         return;
     }
     let threshold = s.low_threshold;

@@ -1543,6 +1543,12 @@ impl App {
                             s.refresh_weather();
                         }
                     }
+                    SettingsAction::RefreshDevices => {
+                        self.st.devices_round_s = Some(clock::mono());
+                        if let Some(s) = &self.services {
+                            s.refresh_devices();
+                        }
+                    }
                 }
             }
             if preview != self.glass_preview {

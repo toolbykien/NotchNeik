@@ -183,6 +183,22 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
     s.devices.low_threshold = t as u8;
 
     p.header(ui, ctl, t!("Detected", "Đã phát hiện"));
+    let scan_rows = p.card(ui, ctl, &[RowKind::TwoLine]);
+    let scan_slot = row(
+        ui,
+        scan_rows[0],
+        Some((Icon::Reset, green)),
+        t!("Scan for connected devices", "Quét lại thiết bị đã kết nối"),
+        Some(t!(
+            "Search Bluetooth, HID and Xbox devices now",
+            "Tìm ngay thiết bị Bluetooth, HID và tay cầm Xbox"
+        )),
+        110.0,
+        ctl.c(),
+    );
+    if link_button(ui, ctl, wid("set.dev.refresh"), scan_slot, t!("Rescan", "Quét lại")) {
+        ctl.action = Some(crate::settings_window::SettingsAction::RefreshDevices);
+    }
     if list.is_empty() {
         p.note(ui, ctl, t!("None detected yet.", "Chưa phát hiện thiết bị nào."));
         return;

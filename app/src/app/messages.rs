@@ -1197,6 +1197,9 @@ impl App {
                 let calm = quiet(clock::mono(), self.resumed_at, RESUME_QUIET_S);
                 if headphones_news(connected, audio, calm) {
                     self.offer_system(PeekKind::Headphones { name, battery });
+                } else if connected && !audio && !calm {
+                    let kind = services::bluetooth::kind_from(false, &name);
+                    self.offer_system(PeekKind::DeviceConnected { name, kind, battery });
                 }
             }
             // Khi tính năng này tắt thì không ghi nhận thêm gì (một luồng dừng chậm
@@ -1205,12 +1208,24 @@ impl App {
             AppEvent::Device(r) => {
                 let now = clock::mono();
                 let id = r.id.clone();
+                let was_known = self.st.devices.get(&id).is_some();
+                let announce_source = r.source != notchneik_core::devices::Source::Bluetooth;
+                let (name, kind, battery, asleep) = (r.name.clone(), r.kind, r.battery.map(|b| b.percent), r.asleep);
                 if self.st.devices.upsert(r, now) {
                     self.check_low_battery(&id, now);
+                    self.refresh_settings_window();
+                    self.request_frame();
+                }
+                let calm = quiet(now, self.resumed_at, RESUME_QUIET_S);
+                if !was_known && !asleep && announce_source && !calm && now - self.started_at >= 4.0 {
+                    self.offer_system(PeekKind::DeviceConnected { name, kind, battery });
                 }
             }
             AppEvent::DeviceGone { id, source } => {
-                self.st.devices.gone(&id, source);
+                if self.st.devices.gone(&id, source) {
+                    self.refresh_settings_window();
+                    self.request_frame();
+                }
             }
             AppEvent::Network { online, wifi } => {
                 if online {

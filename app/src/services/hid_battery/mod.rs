@@ -24,6 +24,8 @@ use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
 
 /// Một receiver xuất hiện nhiều collection cùng lúc: chờ cho ổn định.
 const ARRIVAL_SETTLE: Duration = Duration::from_secs(1);
+/// Lượt quét bổ sung sau khi thiết bị vừa gắn vào (phòng thiết bị thức dậy chậm).
+const ARRIVAL_RETRY: Duration = Duration::from_secs(4);
 /// Khi dừng, thời gian chờ thread (có thể đang thực hiện một truy vấn).
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -38,6 +40,8 @@ pub struct HidBatteryService {
     done: Receiver<()>,
     thread: Option<JoinHandle<()>>,
     notify: Option<HCMNOTIFICATION>,
+    gamepad_added: Option<windows::Foundation::EventRegistrationToken>,
+    gamepad_removed: Option<windows::Foundation::EventRegistrationToken>,
     /// `Sender` được hàm callback thông báo của Windows sử dụng (được giải phóng sau khi
     /// hủy đăng ký).
     notify_ctx: *mut Sender<Msg>,
@@ -101,11 +105,29 @@ impl HidBatteryService {
             crate::pwarn!("hid-battery: no arrival notifications ({})", r.0);
             None
         };
+        let gp_tx = tx.clone();
+        let gamepad_added = windows::Gaming::Input::Gamepad::GamepadAdded(&windows::Foundation::EventHandler::<
+            windows::Gaming::Input::Gamepad,
+        >::new(move |_, _| {
+            let _ = gp_tx.send(Msg::Arrival);
+            Ok(())
+        }))
+        .ok();
+        let gp_tx = tx.clone();
+        let gamepad_removed = windows::Gaming::Input::Gamepad::GamepadRemoved(&windows::Foundation::EventHandler::<
+            windows::Gaming::Input::Gamepad,
+        >::new(move |_, _| {
+            let _ = gp_tx.send(Msg::Arrival);
+            Ok(())
+        }))
+        .ok();
         Ok(Self {
             tx,
             done,
             thread: Some(thread),
             notify,
+            gamepad_added,
+            gamepad_removed,
             notify_ctx,
         })
     }
@@ -118,6 +140,12 @@ impl HidBatteryService {
 
 impl Drop for HidBatteryService {
     fn drop(&mut self) {
+        if let Some(tok) = self.gamepad_added.take() {
+            let _ = windows::Gaming::Input::Gamepad::RemoveGamepadAdded(tok);
+        }
+        if let Some(tok) = self.gamepad_removed.take() {
+            let _ = windows::Gaming::Input::Gamepad::RemoveGamepadRemoved(tok);
+        }
         if let Some(h) = self.notify.take() {
             // SAFETY: đăng ký thuộc sở hữu của ta; chờ các thông báo đang chạy.
             let _ = unsafe { CM_Unregister_Notification(h) };
@@ -147,11 +175,18 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
     let mut last_round: Option<f64> = None;
     let mut any_polled = false;
     let mut arrival: Option<f64> = None;
+    let mut arrival_retry: Option<f64> = None;
+    let mut full_reset = false;
     let mut due = true; // lượt đầu tiên, khi khởi động
     loop {
         if due {
             due = false;
-            arrival = None;
+            let from_arrival = arrival.take().is_some();
+            if full_reset {
+                full_reset = false;
+                reader.reset();
+                logitech.reset();
+            }
             let infos = hid::enumerate();
             let (mut readings, polled) = reader.round(&infos);
             let (logi, logi_polled) = logitech.round(&infos);
@@ -159,26 +194,42 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
             let pads = super::gamepad::read_all();
             any_polled = polled || logi_polled || !pads.is_empty();
             readings.extend(pads);
-            last_round = Some(secs());
+            let done_at = secs();
+            last_round = Some(done_at);
+            if from_arrival {
+                arrival_retry = Some(done_at + ARRIVAL_RETRY.as_secs_f64());
+            }
             for ev in changes(&mut sent, readings) {
                 sink.send(ev);
             }
             crate::pinfo!("hid-battery: round, {} devices", sent.len());
         }
         let now = secs();
-        let wait = match arrival {
-            Some(t) => Some(Duration::from_secs_f64((t + ARRIVAL_SETTLE.as_secs_f64() - now).max(0.0))),
-            None => plan_wait(now, last_round, any_polled),
-        };
+        let next_arrival = arrival.map(|t| t + ARRIVAL_SETTLE.as_secs_f64());
+        let next_poll = plan_wait(now, last_round, any_polled).map(|d| now + d.as_secs_f64());
+        let wait_until = [next_arrival, arrival_retry, next_poll]
+            .into_iter()
+            .flatten()
+            .min_by(f64::total_cmp);
+        let wait = wait_until.map(|t| Duration::from_secs_f64((t - now).max(0.0)));
         let msg = match wait {
             Some(d) => rx.recv_timeout(d),
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match msg {
             Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
-            Ok(Msg::Refresh) => due = true,
+            Ok(Msg::Refresh) => {
+                due = true;
+                full_reset = true;
+                arrival_retry = None;
+            }
             Ok(Msg::Arrival) => arrival = Some(secs()),
-            Err(RecvTimeoutError::Timeout) => due = true,
+            Err(RecvTimeoutError::Timeout) => {
+                if arrival.is_none() && arrival_retry.is_some_and(|t| secs() + 1e-6 >= t) {
+                    arrival_retry = None;
+                }
+                due = true;
+            }
         }
     }
     if com.is_ok() {

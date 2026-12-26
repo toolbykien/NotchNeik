@@ -47,6 +47,12 @@ pub enum PeekKind {
     Charger { charging: bool, percent: Option<u8> },
     /// Tai nghe Bluetooth vừa kết nối.
     Headphones { name: String, battery: Option<u8> },
+    /// Một thiết bị không dây khác (chuột, bàn phím, tay cầm…) vừa kết nối.
+    DeviceConnected {
+        name: String,
+        kind: notchneik_core::devices::DeviceKind,
+        battery: Option<u8>,
+    },
     /// Mạng Internet bị mất hoặc có lại (`name`: tên Wi-Fi; None nếu dùng cáp).
     Network { online: bool, name: Option<String> },
     /// Một thiết bị xuống dưới ngưỡng pin (đặc tả thiết bị, mục 6.4).
