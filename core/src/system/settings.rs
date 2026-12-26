@@ -582,14 +582,18 @@ impl Default for TodoSettings {
     }
 }
 
+/// Phím tắt chụp màn hình mặc định (ẩn Notch và kèm Notch).
+pub const DEFAULT_HOTKEY_CAPTURE: &str = "ctrl+alt+a";
+pub const DEFAULT_HOTKEY_WITH_NOTCH: &str = "ctrl+alt+s";
+
 /// Cài đặt chụp màn hình, phím tắt toàn cục và OCR cục bộ.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CaptureSettings {
-    /// Phím tắt chụp màn hình (ẩn Notch), vd `"prtsc"`. Rỗng để tắt.
+    /// Phím tắt chụp màn hình (ẩn Notch), vd `"ctrl+alt+a"`. Rỗng để tắt.
     #[serde(deserialize_with = "or_string")]
     pub hotkey_capture: String,
-    /// Phím tắt chụp màn hình (kèm Notch), vd `"ctrl+shift+s"`. Rỗng để tắt.
+    /// Phím tắt chụp màn hình (kèm Notch), vd `"ctrl+alt+s"`. Rỗng để tắt.
     #[serde(deserialize_with = "or_string")]
     pub hotkey_with_notch: String,
     /// Tự động đưa ảnh chụp đã lưu lên Kệ tệp.
@@ -634,8 +638,8 @@ pub struct CaptureSettings {
 impl Default for CaptureSettings {
     fn default() -> Self {
         Self {
-            hotkey_capture: "prtsc".to_string(),
-            hotkey_with_notch: "ctrl+shift+s".to_string(),
+            hotkey_capture: DEFAULT_HOTKEY_CAPTURE.to_string(),
+            hotkey_with_notch: DEFAULT_HOTKEY_WITH_NOTCH.to_string(),
             add_to_shelf: true,
             ocr_lang: "auto".to_string(),
             admin_helper: true,
@@ -1122,6 +1126,8 @@ mod tests {
     #[test]
     fn capture_admin_helper_defaults_true_and_prompts_once() {
         let def = Settings::default();
+        assert_eq!(def.capture.hotkey_capture, "ctrl+alt+a");
+        assert_eq!(def.capture.hotkey_with_notch, "ctrl+alt+s");
         assert!(def.capture.admin_helper);
         assert!(!def.capture.admin_helper_asked);
         assert!(should_prompt_admin_helper(false, &def.capture));

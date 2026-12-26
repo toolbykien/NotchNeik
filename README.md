@@ -85,8 +85,8 @@ Khi thu gọn, Notch hiển thị gọn gàng đồng hồ, ngày dương/âm, m
 | **Nút tròn nhấp nháy đỏ (khi đang quay)** | Điều khiển dừng/lưu video MP4 trong khi vẫn dùng được các tab khác. |
 | **Nhấp chuột phải lên Notch** | Bật/tắt chế độ tối giản hoặc chuyển sang tab tiếp theo (tùy chọn). |
 | **`Alt` + kéo chuột trái trên Notch** | Di chuyển tự do vị trí Notch. |
-| **`PrintScreen`** *(mặc định)* | Chụp màn hình (ẩn Notch). |
-| **`Ctrl+Shift+S`** *(mặc định)* | Chụp màn hình (kèm Notch). |
+| **`Ctrl+Alt+A`** *(mặc định)* | Chụp màn hình (ẩn Notch). |
+| **`Ctrl+Alt+S`** *(mặc định)* | Chụp màn hình (kèm Notch). |
 | **`Ctrl+F`** *(trong Cài đặt)* | Tìm kiếm nhanh tùy chọn cài đặt. |
 
 ---

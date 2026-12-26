@@ -73,6 +73,23 @@ impl App {
         }
     }
 
+    /// Đặt bộ đếm tự đóng notch sau 3 giây khi mở từ khay hệ thống.
+    pub(super) fn arm_tray_auto_close(&mut self) {
+        self.tray_open_due = Some(clock::mono() + TRAY_OPEN_MS as f64 / 1000.0);
+        unsafe {
+            SetTimer(self.hwnd, TIMER_TRAY_OPEN, TRAY_OPEN_MS, None);
+        }
+    }
+
+    /// Hủy bộ đếm tự đóng khi người dùng rê chuột vào notch hoặc notch đóng sớm.
+    pub(super) fn cancel_tray_auto_close(&mut self) {
+        if self.tray_open_due.take().is_some() {
+            unsafe {
+                let _ = KillTimer(self.hwnd, TIMER_TRAY_OPEN);
+            }
+        }
+    }
+
     /// Đánh giá các hạn hover / rời chuột / click khoảng trống ngay trong khung
     /// hình vblank để `WM_APP_FRAME` liên tục (vd. lời bài hát 60 FPS) không bao
     /// giờ bỏ đói `WM_TIMER` trên hàng đợi thông điệp Windows.
@@ -98,6 +115,12 @@ impl App {
         if self.empty_click_due.is_some_and(|due| now + 1e-9 >= due) {
             self.cancel_empty_click();
             if self.expanded && !self.st.pinned && !self.planner_open && !self.text_focus {
+                self.collapse();
+            }
+        }
+        if self.tray_open_due.is_some_and(|due| now + 1e-9 >= due) {
+            self.cancel_tray_auto_close();
+            if self.expanded && !self.hovering && self.free_to_collapse() {
                 self.collapse();
             }
         }
@@ -153,6 +176,7 @@ impl App {
 
     pub(super) fn collapse(&mut self) {
         self.cancel_empty_click();
+        self.cancel_tray_auto_close();
         self.st.pinned = false;
         self.st.ui.header.reset();
         if self.expanded {
@@ -244,6 +268,7 @@ impl App {
             return None;
         }
         self.hovering = false;
+        self.cancel_tray_auto_close();
         self.sync_leave_check_timer();
         self.input.mouse = None;
         self.let_go();

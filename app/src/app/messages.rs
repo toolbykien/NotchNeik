@@ -75,6 +75,7 @@ impl App {
                 }
                 if !self.hovering {
                     self.hovering = true;
+                    self.cancel_tray_auto_close();
                     self.track_leave();
                     self.sync_leave_check_timer();
                     let now = clock::mono();
@@ -112,6 +113,7 @@ impl App {
                 let p = self.mouse_dip(lp);
                 if !self.hovering && self.hovering_inside(p) {
                     self.hovering = true;
+                    self.cancel_tray_auto_close();
                     self.track_leave();
                     self.sync_leave_check_timer();
                 }
@@ -456,6 +458,9 @@ impl App {
                             self.collapse();
                         } else {
                             self.expand_default();
+                            if self.expanded && !self.hovering {
+                                self.arm_tray_auto_close();
+                            }
                         }
                         self.request_frame();
                     }
@@ -803,6 +808,12 @@ impl App {
             TIMER_EMPTY_CLICK => {
                 self.cancel_empty_click();
                 if self.expanded && !self.st.pinned && !self.planner_open && !self.text_focus {
+                    self.collapse();
+                }
+            }
+            TIMER_TRAY_OPEN => {
+                self.cancel_tray_auto_close();
+                if self.expanded && !self.hovering && self.free_to_collapse() {
                     self.collapse();
                 }
             }

@@ -9,9 +9,9 @@ use crate::services::ocr::{self, OcrDownloadProgress, OcrLangPack};
 use crate::services::recorder;
 use crate::settings_window::SettingsAction;
 use crate::ui::{wid, wid_n, CursorKind, Ui};
-use notchneik_core::capture::hotkey::{format_combo_display, HotkeyStatus};
+use notchneik_core::capture::hotkey::{format_combo_display, normalize_combo, HotkeyStatus};
 use notchneik_core::geom::{palette, Color, Point, Rect};
-use notchneik_core::settings::Settings;
+use notchneik_core::settings::{Settings, DEFAULT_HOTKEY_CAPTURE, DEFAULT_HOTKEY_WITH_NOTCH};
 use notchneik_core::updater::format_bytes;
 use notchneik_core::{t, tf};
 
@@ -67,7 +67,7 @@ pub(super) fn capture_section(
     p.header(ui, ctl, t!("Global hotkeys", "Phím tắt toàn cục"));
     let hk_rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain]);
 
-    for (slot_idx, (title, sub, combo_ref, slot)) in [
+    for (slot_idx, (title, sub, combo_ref, default_combo, slot)) in [
         (
             0u8,
             (
@@ -77,6 +77,7 @@ pub(super) fn capture_section(
                     "Tạm ẩn Notch trước khi chụp toàn màn hình"
                 ),
                 &mut s.capture.hotkey_capture,
+                DEFAULT_HOTKEY_CAPTURE,
                 HotkeySlot::HideNotch,
             ),
         ),
@@ -86,6 +87,7 @@ pub(super) fn capture_section(
                 t!("Take screenshot (with Notch)", "Chụp màn hình (kèm Notch)"),
                 t!("Includes the notch in the screenshot", "Giữ nguyên Notch trong ảnh chụp"),
                 &mut s.capture.hotkey_with_notch,
+                DEFAULT_HOTKEY_WITH_NOTCH,
                 HotkeySlot::WithNotch,
             ),
         ),
@@ -135,19 +137,26 @@ pub(super) fn capture_section(
             ctl.action = Some(SettingsAction::SetHotkeyRecording(recording.is_some()));
         }
 
-        // Nút xóa phím tắt.
-        let clr_r = Rect::new(btn_r.right() + 6.0, right.center().y - 12.0, 24.0, 24.0);
-        let clr_resp = ui.interact(wid_n("set.cap.hkclr", u64::from(slot_idx)), clr_r, CursorKind::Hand);
-        if clr_resp.hovered {
-            ui.c.fill_circle(clr_r.center(), 11.0, c.hover);
-        }
-        ui.c.icon(
-            Icon::Close,
-            Rect::from_center(clr_r.center(), 11.0, 11.0),
-            if combo_ref.is_empty() { c.text2.with_alpha(0.35) } else { c.text2 },
-        );
-        if clr_resp.clicked && !combo_ref.is_empty() {
-            combo_ref.clear();
+        // Nút đặt lại về tổ hợp phím mặc định (chỉ hiện khi đã thay đổi).
+        let modified = normalize_combo(combo_ref).as_deref() != Some(default_combo);
+        if modified {
+            let rst_r = Rect::new(btn_r.right() + 6.0, right.center().y - 12.0, 24.0, 24.0);
+            let rst_resp = ui.interact(wid_n("set.cap.hkrst", u64::from(slot_idx)), rst_r, CursorKind::Hand);
+            if rst_resp.hovered {
+                ui.c.fill_circle(rst_r.center(), 11.0, c.hover);
+            }
+            ui.c.icon(
+                Icon::Reset,
+                Rect::from_center(rst_r.center(), 11.0, 11.0),
+                if rst_resp.hovered { c.selected } else { c.text2 },
+            );
+            if rst_resp.clicked {
+                *combo_ref = default_combo.to_string();
+                if *recording == Some(slot_idx) {
+                    *recording = None;
+                    ctl.action = Some(SettingsAction::SetHotkeyRecording(false));
+                }
+            }
         }
     }
 

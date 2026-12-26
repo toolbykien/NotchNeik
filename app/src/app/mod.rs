@@ -114,6 +114,9 @@ const TIMER_LYRICS: usize = 26;
 /// Kiểm tra định kỳ trường hợp mất `WM_MOUSELEAVE` sau `ReleaseCapture` / đổi mặt nạ hit.
 const TIMER_LEAVE_CHECK: usize = 27;
 const LEAVE_CHECK_MS: u32 = 200;
+/// Tự động đóng notch sau 3 giây khi mở bằng cú nhấp chuột vào biểu tượng khay hệ thống.
+const TIMER_TRAY_OPEN: usize = 28;
+const TRAY_OPEN_MS: u32 = 3_000;
 const SERVICES_DELAY_MS: u32 = 300;
 /// Ngưỡng kích thước `data.json` để log gợi ý tách riêng lịch sử (O42).
 const BIG_STORE: usize = 256 * 1024;
@@ -642,6 +645,8 @@ pub struct App {
     empty_press: bool,
     /// Đang chờ hết thời gian nhận diện click đúp trước khi đóng notch (`clock::mono`).
     empty_click_due: Option<f64>,
+    /// Đang chờ tự động đóng notch sau khi mở từ khay hệ thống (`clock::mono`).
+    tray_open_due: Option<f64>,
     /// Trạng thái hoạt ảnh ảnh bìa bay giữa notch đóng và trang Nhạc.
     art_morph: Option<ArtMorph>,
     /// Kéo thả tự do cửa sổ Notch khi giữ phím Alt (`(start_cursor_px, orig_offset_x, orig_offset_y)`).
@@ -787,6 +792,7 @@ impl App {
             capture_helper: None,
             empty_press: false,
             empty_click_due: None,
+            tray_open_due: None,
             art_morph: None,
             drag_island: None,
             native_frost_state: None,
