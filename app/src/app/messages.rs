@@ -177,6 +177,7 @@ impl App {
                             self.cancel_empty_click();
                             if !self.st.pinned {
                                 self.st.pinned = true;
+                                self.sync_leave_check_timer();
                                 pinfo!("notch: pinned (double-click)");
                             }
                         }
@@ -242,7 +243,11 @@ impl App {
                     } else if self.expanded {
                         self.let_go();
                     }
-                } else if self.hovering {
+                } else {
+                    if !self.hovering {
+                        self.hovering = true;
+                        self.sync_leave_check_timer();
+                    }
                     // `ReleaseCapture()` có thể hủy `TME_LEAVE` trên Windows.
                     self.track_leave();
                 }
@@ -678,11 +683,27 @@ impl App {
                 self.request_frame();
             }
             TIMER_LEAVE_CHECK => {
-                if !(self.expanded && self.hovering) {
+                let peek_hovered = !self.expanded && self.peek.is_some() && self.hovering;
+                if !should_poll_leave(
+                    self.expanded,
+                    self.hovering,
+                    self.free_to_collapse(),
+                    self.tray_open_due.is_some(),
+                    peek_hovered,
+                ) {
                     self.sync_leave_check_timer();
                 } else {
                     self.last_leave_check = clock::mono();
-                    if self.free_to_collapse() && !self.cursor_over_notch() {
+                    if self.expanded && self.st.page == PageKind::Devices {
+                        self.maybe_refresh_devices();
+                    }
+                    if self.expanded && self.free_to_collapse() && self.tray_open_due.is_none() && !self.cursor_over_notch() {
+                        if self.hovering {
+                            self.pointer_left();
+                        } else if self.hover.next_deadline().is_none() {
+                            self.let_go();
+                        }
+                    } else if peek_hovered && !self.cursor_over_notch() {
                         self.pointer_left();
                     }
                 }
@@ -1199,7 +1220,9 @@ impl App {
                     self.offer_system(PeekKind::Headphones { name, battery });
                 } else if connected && !audio && !calm {
                     let kind = services::bluetooth::kind_from(false, &name);
-                    self.offer_system(PeekKind::DeviceConnected { name, kind, battery });
+                    if battery.is_some() || kind != notchneik_core::devices::DeviceKind::Other {
+                        self.offer_system(PeekKind::DeviceConnected { name, kind, battery });
+                    }
                 }
             }
             // Khi tính năng này tắt thì không ghi nhận thêm gì (một luồng dừng chậm

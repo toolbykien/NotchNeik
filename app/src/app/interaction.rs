@@ -20,9 +20,17 @@ impl App {
         }
     }
 
-    /// Bật/tắt watchdog kiểm tra rời chuột phòng trường hợp Windows bỏ lỡ `WM_MOUSELEAVE`.
+    /// Bật/tắt watchdog kiểm tra rời chuột phòng trường hợp Windows bỏ lỡ `WM_MOUSELEAVE`
+    /// hoặc notch bị kẹt mở khi con trỏ đã ở bên ngoài.
     pub(super) fn sync_leave_check_timer(&mut self) {
-        let want = should_poll_leave(self.expanded, self.hovering);
+        let peek_hovered = !self.expanded && self.peek.is_some() && self.hovering;
+        let want = should_poll_leave(
+            self.expanded,
+            self.hovering,
+            self.free_to_collapse(),
+            self.tray_open_due.is_some(),
+            peek_hovered,
+        );
         if want && !self.leave_check_armed {
             unsafe {
                 SetTimer(self.hwnd, TIMER_LEAVE_CHECK, LEAVE_CHECK_MS, None);
@@ -79,6 +87,7 @@ impl App {
         unsafe {
             SetTimer(self.hwnd, TIMER_TRAY_OPEN, TRAY_OPEN_MS, None);
         }
+        self.sync_leave_check_timer();
     }
 
     /// Hủy bộ đếm tự đóng khi người dùng rê chuột vào notch hoặc notch đóng sớm.
@@ -87,6 +96,7 @@ impl App {
             unsafe {
                 let _ = KillTimer(self.hwnd, TIMER_TRAY_OPEN);
             }
+            self.sync_leave_check_timer();
         }
     }
 
@@ -95,10 +105,33 @@ impl App {
     /// giờ bỏ đói `WM_TIMER` trên hàng đợi thông điệp Windows.
     pub(super) fn tick_hover_in_frame(&mut self) {
         let now = self.st.now;
-        if self.expanded && self.hovering && self.free_to_collapse() && now - self.last_leave_check >= 0.2 {
+        if now - self.last_leave_check >= 0.2 {
             self.last_leave_check = now;
-            if !self.cursor_over_notch() {
+            if self.expanded && self.st.page == PageKind::Devices {
+                self.maybe_refresh_devices();
+            }
+            if self.expanded && self.free_to_collapse() && self.tray_open_due.is_none() && !self.cursor_over_notch() {
+                if self.hovering {
+                    self.pointer_left();
+                } else if self.hover.next_deadline().is_none() {
+                    self.let_go();
+                }
+            } else if !self.expanded && self.peek.is_some() && self.hovering && !self.cursor_over_notch() {
                 self.pointer_left();
+            }
+        }
+        if !self.expanded && self.peek.is_some() && !self.hovering && now + 1e-9 >= self.peek_until {
+            let on_peek = self.cursor_on_target();
+            match peek_expiry(true, false, on_peek, self.peek_held) {
+                PeekExpiry::Ignore => {}
+                PeekExpiry::Hold | PeekExpiry::Grace => {
+                    self.peek_held = on_peek;
+                    self.peek_until = now + PEEK_LEAVE_S;
+                    unsafe {
+                        SetTimer(self.hwnd, TIMER_PEEK, (PEEK_LEAVE_S * 1000.0) as u32, None);
+                    }
+                }
+                PeekExpiry::End => self.end_peek(),
             }
         }
         if self.hover.next_deadline().is_some_and(|due| now + 1e-9 >= due) {
@@ -167,8 +200,16 @@ impl App {
         self.gfx.wake();
         self.request_frame();
         // Các chỉ số pin đã cũ hơn một phút: quét lại một lượt (spec thiết bị, 5.3).
+        self.maybe_refresh_devices();
+    }
+
+    /// Kích hoạt làm mới pin thiết bị nếu lượt đọc gần nhất đã cũ hơn `STALE_AFTER_S` (60 giây).
+    pub(super) fn maybe_refresh_devices(&mut self) {
+        if !self.st.settings.devices.enabled {
+            return;
+        }
         let now = clock::mono();
-        if self.st.settings.devices.enabled && notchneik_core::devices::schedule::stale(self.st.devices_round_s, now) {
+        if notchneik_core::devices::schedule::stale(self.st.devices_round_s, now) {
             self.st.devices_round_s = Some(now);
             self.st.cmd(Command::RefreshDevices);
         }

@@ -776,9 +776,12 @@ fn turning_pomodoro_off_stops_it() {
 }
 
 #[test]
-fn leave_watchdog_runs_only_when_open_and_hovered() {
-    assert!(!should_poll_leave(false, false));
-    assert!(!should_poll_leave(false, true));
-    assert!(!should_poll_leave(true, false));
-    assert!(should_poll_leave(true, true));
+fn leave_watchdog_runs_when_open_free_or_peek_hovered() {
+    assert!(!should_poll_leave(false, false, true, false, false));
+    assert!(!should_poll_leave(false, true, true, false, false));
+    assert!(should_poll_leave(false, true, true, false, true));
+    assert!(should_poll_leave(true, true, true, false, false));
+    assert!(should_poll_leave(true, false, true, false, false));
+    assert!(!should_poll_leave(true, true, false, false, false));
+    assert!(!should_poll_leave(true, false, true, true, false));
 }

@@ -60,7 +60,7 @@ const STOP_TIMEOUT: Duration = Duration::from_millis(1000);
 const MAX_RESTARTS: u32 = 5;
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 /// Đối chiếu định kỳ danh sách thiết bị đang kết nối để không bỏ lỡ sự kiện WinRT.
-const SYNC_EVERY: Duration = Duration::from_secs(15);
+const SYNC_EVERY: Duration = Duration::from_secs(10);
 /// Thử đọc lại pin sau khi thiết bị vừa kết nối nếu Windows chưa kịp cập nhật mức pin.
 const BATTERY_RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(6), Duration::from_secs(10)];
 
@@ -158,13 +158,6 @@ impl Kind {
         }
     }
 
-    fn paired_selector(self) -> Result<HSTRING> {
-        match self {
-            Kind::Classic => BluetoothDevice::GetDeviceSelectorFromPairingState(true),
-            Kind::Le => BluetoothLEDevice::GetDeviceSelectorFromPairingState(true),
-        }
-    }
-
     fn connected_selector(self) -> Result<HSTRING> {
         match self {
             Kind::Classic => BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected),
@@ -206,27 +199,24 @@ struct Seen {
     container: Option<GUID>,
     /// Lớp chính CoD (classic) hoặc nhóm appearance (LE).
     class_hint: Option<u32>,
-    connected: bool,
     at: Instant,
 }
 
 impl Seen {
-    fn read(kind: Kind, info: &DeviceInformation, default_connected: bool) -> Option<Seen> {
+    fn read(kind: Kind, info: &DeviceInformation) -> Option<Seen> {
         let id = info.Id().ok()?.to_string_lossy();
         let name = info.Name().map(|n| n.to_string_lossy().trim().to_string()).unwrap_or_default();
         let props = info.Properties().ok();
         let prop_u = |key: &str| props.as_ref().and_then(|p| prop_u32(p, key));
-        let connected = props
-            .as_ref()
-            .and_then(|p| prop_bool(p, PKEY_CONNECTED))
-            .unwrap_or(default_connected);
+        if props.as_ref().and_then(|p| prop_bool(p, PKEY_CONNECTED)) == Some(false) {
+            return None;
+        }
         Some(Seen {
             kind,
             id,
             name,
             container: props.as_ref().and_then(|p| prop_guid(p, PKEY_CONTAINER)).filter(usable_container),
             class_hint: prop_u(kind.class_key()).filter(|v| *v != 0),
-            connected,
             at: Instant::now(),
         })
     }
@@ -280,14 +270,7 @@ struct Watch {
 
 impl Watch {
     fn start(kind: Kind, level: usize, gen: u32, tx: &Sender<Msg>) -> Result<Watch> {
-        // Ưu tiên theo dõi toàn bộ thiết bị đã ghép đôi khi có `PKEY_CONNECTED` để
-        // sự kiện `Updated(IsConnected=true)` luôn tìm thấy thiết bị đã biết.
-        let use_connected_only = level >= 2;
-        let aqs = if use_connected_only {
-            kind.connected_selector()?
-        } else {
-            kind.paired_selector()?
-        };
+        let aqs = kind.connected_selector()?;
         let props = kind.property_sets()[level.min(2)];
         let watcher = if props.is_empty() {
             DeviceInformation::CreateWatcherAqsFilter(&aqs)?
@@ -299,19 +282,19 @@ impl Watch {
             watcher,
             tokens: Tokens::default(),
         };
-        if let Err(e) = w.subscribe(kind, gen, use_connected_only, tx).and_then(|()| w.watcher.Start()) {
+        if let Err(e) = w.subscribe(kind, gen, tx).and_then(|()| w.watcher.Start()) {
             w.stop();
             return Err(e);
         }
         Ok(w)
     }
 
-    fn subscribe(&mut self, kind: Kind, gen: u32, default_connected: bool, tx: &Sender<Msg>) -> Result<()> {
+    fn subscribe(&mut self, kind: Kind, gen: u32, tx: &Sender<Msg>) -> Result<()> {
         let t = tx.clone();
         self.tokens.added = Some(
             self.watcher
                 .Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(move |_, info| {
-                    if let Some(seen) = info.as_ref().and_then(|i| Seen::read(kind, i, default_connected)) {
+                    if let Some(seen) = info.as_ref().and_then(|i| Seen::read(kind, i)) {
                         let _ = t.send(Msg::Added { gen, seen });
                     }
                     Ok(())
@@ -672,13 +655,13 @@ impl Worker {
         dev.container = dev.container.or(seen.container);
         match dev.endpoints.iter_mut().find(|e| e.id == seen.id) {
             Some(e) => {
-                e.connected = seen.connected;
+                e.connected = true;
                 e.class_hint = seen.class_hint.or(e.class_hint);
             }
             None => dev.endpoints.push(Endpoint {
                 id: seen.id.clone(),
                 kind: seen.kind,
-                connected: seen.connected,
+                connected: true,
                 class_hint: seen.class_hint,
             }),
         }
@@ -808,10 +791,11 @@ impl Worker {
     }
 
     /// Đối chiếu trực tiếp các thiết bị Bluetooth đang kết nối qua WinRT AQS
-    /// để bắt kịp các kết nối/ngắt kết nối bị lỡ từ `DeviceWatcher`.
+    /// để bắt kịp các kết nối/ngắt kết nối bị lỡ từ `DeviceWatcher` và xác minh
+    /// trạng thái kết nối thực tế (tránh báo thiết bị đã ngắt).
     fn sync_connected_snapshot(&mut self, silent: bool) {
         let now = Instant::now();
-        let deadline = now + Duration::from_secs(2);
+        let deadline = now + Duration::from_secs(4);
         for kind in Kind::ALL {
             let Ok(aqs) = kind.connected_selector() else { continue };
             let level = self.slots[kind.index()].level.min(2);
@@ -833,9 +817,11 @@ impl Worker {
             let mut found_ids = HashSet::with_capacity(n as usize);
             for i in 0..n {
                 let Ok(info) = collection.GetAt(i) else { continue };
-                if let Some(seen) = Seen::read(kind, &info, true) {
-                    found_ids.insert(seen.id.clone());
-                    self.on_added(seen, silent);
+                if let Some(seen) = Seen::read(kind, &info) {
+                    if is_actually_connected(kind, &seen.id, soon(OPEN_TIMEOUT, deadline)) {
+                        found_ids.insert(seen.id.clone());
+                        self.on_added(seen, silent);
+                    }
                 }
             }
             let disconnected: Vec<String> = self
@@ -860,6 +846,22 @@ impl Worker {
             endpoints: dev.endpoints.clone(),
             audio: dev.audio,
         };
+        if connected && !snapshot_is_connected(&snap.endpoints, Instant::now() + OPEN_TIMEOUT) {
+            if let Some(dev) = self.devices.get_mut(key) {
+                for e in &mut dev.endpoints {
+                    e.connected = false;
+                }
+                dev.shown = Some(false);
+                dev.due = None;
+            }
+            if let Some(r) = self.battery_sent.remove(key) {
+                self.sink.send(AppEvent::DeviceGone {
+                    id: r.id,
+                    source: r.source,
+                });
+            }
+            return;
+        }
         let (mut audio, battery) = describe(&snap, connected);
 
         let Some(dev) = self.devices.get_mut(key) else { return };
@@ -882,13 +884,35 @@ impl Worker {
             if connected { "connected" } else { "disconnected" },
             battery.map_or_else(|| "unknown".to_string(), |b| format!("{b}%"))
         );
-        if self.devices_on && (connected || self.battery_sent.contains_key(key)) {
+        if !connected {
+            if let Some(r) = self.battery_sent.remove(key) {
+                self.sink.send(AppEvent::DeviceGone {
+                    id: r.id,
+                    source: r.source,
+                });
+            }
+        } else if self.devices_on {
             self.battery_retries = 0;
-            self.battery_due = Some(if connected && battery.is_none() {
-                Instant::now() + Duration::from_secs(2)
+            if let Some(pct) = battery {
+                let r = notchneik_core::devices::DeviceReading {
+                    id: device_id(key, dev.container),
+                    source: notchneik_core::devices::Source::Bluetooth,
+                    name: name.clone(),
+                    kind: kind_from(audio, &name),
+                    battery: Some(notchneik_core::devices::Battery {
+                        percent: pct,
+                        charging: None,
+                    }),
+                    asleep: false,
+                };
+                if self.battery_sent.get(key) != Some(&r) {
+                    self.battery_sent.insert(key.to_string(), r.clone());
+                    self.sink.send(AppEvent::Device(r));
+                }
+                self.battery_due = Some(Instant::now() + Duration::from_secs_f64(notchneik_core::devices::schedule::POLL_EVERY_S));
             } else {
-                Instant::now()
-            });
+                self.battery_due = Some(Instant::now() + Duration::from_secs(2));
+            }
         }
         self.sink.send(AppEvent::Bluetooth {
             name,
@@ -913,6 +937,15 @@ impl Worker {
                 endpoints: dev.endpoints.clone(),
                 audio: dev.audio,
             };
+            if !snapshot_is_connected(&snap.endpoints, Instant::now() + OPEN_TIMEOUT) {
+                if let Some(dev) = self.devices.get_mut(key) {
+                    for e in &mut dev.endpoints {
+                        e.connected = false;
+                    }
+                    dev.shown = Some(false);
+                }
+                continue;
+            }
             let (audio, battery) = describe(&snap, true);
             let Some(dev) = self.devices.get_mut(key) else { continue };
             if audio.is_some() {
@@ -1007,17 +1040,24 @@ fn describe(dev: &Snapshot, connected: bool) -> (Option<bool>, Option<u8>) {
             audio = classic_is_audio(&ep.id, soon(OPEN_TIMEOUT, deadline));
         }
     }
+    let mut le_probed = false;
     if connected {
-        if let Some(c) = &dev.container {
-            battery = pnp_battery(c, soon(PNP_TIMEOUT, deadline));
+        if let Some(ep) = dev.endpoint(Kind::Le).filter(|e| e.connected) {
+            let probe = le_probe(&ep.id, true, audio.is_none(), soon(GATT_TIMEOUT, deadline));
+            le_probed = true;
+            audio = audio.or(probe.audio);
+            battery = probe.battery;
+        }
+        if battery.is_none() {
+            if let Some(c) = &dev.container {
+                battery = pnp_battery(c, soon(PNP_TIMEOUT, deadline));
+            }
         }
     }
-    let want_battery = connected && battery.is_none();
-    if want_battery || audio.is_none() {
+    if audio.is_none() && !le_probed {
         if let Some(ep) = dev.endpoint(Kind::Le) {
-            let probe = le_probe(&ep.id, want_battery && ep.connected, audio.is_none(), soon(GATT_TIMEOUT, deadline));
+            let probe = le_probe(&ep.id, false, true, soon(GATT_TIMEOUT, deadline));
             audio = audio.or(probe.audio);
-            battery = battery.or(probe.battery);
         }
     }
     (audio, battery)
@@ -1079,12 +1119,45 @@ struct LeProbe {
     battery: Option<u8>,
 }
 
+/// Kiểm tra trạng thái kết nối thực tế của endpoint qua WinRT để loại bỏ thiết bị ảo/đã ngắt.
+fn is_actually_connected(kind: Kind, id: &str, deadline: Instant) -> bool {
+    match kind {
+        Kind::Classic => {
+            let Some(dev) = wait(deadline, || BluetoothDevice::FromIdAsync(&HSTRING::from(id))) else {
+                return false;
+            };
+            let ok = dev.ConnectionStatus().ok() == Some(BluetoothConnectionStatus::Connected);
+            let _ = dev.Close();
+            ok
+        }
+        Kind::Le => {
+            let Some(dev) = wait(deadline, || BluetoothLEDevice::FromIdAsync(&HSTRING::from(id))) else {
+                return false;
+            };
+            let ok = dev.ConnectionStatus().ok() == Some(BluetoothConnectionStatus::Connected);
+            let _ = dev.Close();
+            ok
+        }
+    }
+}
+
+fn snapshot_is_connected(endpoints: &[Endpoint], deadline: Instant) -> bool {
+    endpoints
+        .iter()
+        .filter(|e| e.connected)
+        .any(|e| is_actually_connected(e.kind, &e.id, soon(OPEN_TIMEOUT, deadline)))
+}
+
 /// Thiết bị LE: nhóm appearance và/hoặc mức pin qua GATT.
 fn le_probe(id: &str, want_battery: bool, want_audio: bool, deadline: Instant) -> LeProbe {
     let mut out = LeProbe::default();
     let Some(dev) = wait(deadline, || BluetoothLEDevice::FromIdAsync(&HSTRING::from(id))) else {
         return out;
     };
+    if dev.ConnectionStatus().ok() != Some(BluetoothConnectionStatus::Connected) {
+        let _ = dev.Close();
+        return out;
+    }
     if want_audio {
         out.audio = dev
             .Appearance()

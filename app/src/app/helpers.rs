@@ -191,8 +191,8 @@ pub(super) fn empty_space_click(
 
 /// Chỉ bật watchdog kiểm tra rời chuột khi notch đang mở và được đánh dấu hovering,
 /// để lúc đóng tốn 0% CPU và không ảnh hưởng auto-open Pomodoro hay mở từ khay hệ thống.
-pub(super) fn should_poll_leave(expanded: bool, hovering: bool) -> bool {
-    expanded && hovering
+pub(super) fn should_poll_leave(expanded: bool, _hovering: bool, free_to_collapse: bool, tray_open: bool, peek_hovered: bool) -> bool {
+    (expanded && free_to_collapse && !tray_open) || peek_hovered
 }
 
 /// Vùng cửa sổ notch bắt chuột (dp, tọa độ cửa sổ).

@@ -451,6 +451,7 @@ impl App {
         unsafe {
             SetTimer(self.hwnd, TIMER_PEEK, (secs * 1000.0) as u32, None);
         }
+        self.sync_leave_check_timer();
         self.request_frame();
     }
 
@@ -522,6 +523,7 @@ impl App {
             unsafe {
                 let _ = KillTimer(self.hwnd, TIMER_PEEK);
             }
+            self.sync_leave_check_timer();
             self.request_frame();
         }
     }
@@ -679,6 +681,9 @@ impl App {
             if self.text_focus {
                 self.blur_text();
             }
+        }
+        if p == PageKind::Devices {
+            self.maybe_refresh_devices();
         }
     }
 
@@ -857,6 +862,7 @@ impl App {
                 Command::TogglePin => {
                     self.st.pinned = !self.st.pinned;
                     pinfo!("notch: {}", if self.st.pinned { "pinned" } else { "unpinned" });
+                    self.sync_leave_check_timer();
                     if !self.st.pinned {
                         if !self.cursor_over_notch() {
                             if self.hovering {
