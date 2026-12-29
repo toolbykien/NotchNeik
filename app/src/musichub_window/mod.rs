@@ -110,36 +110,41 @@ impl MusicHubWindow {
     }
 
     pub fn bring_to_front(&self) {
-        if let Some(ctrl) = &self.controller {
-            unsafe {
-                let _ = ctrl.SetIsVisible(true);
-            }
-        }
         unsafe {
-            if !IsWindowVisible(self.hwnd).as_bool() {
-                let _ = ShowWindow(self.hwnd, SW_SHOW);
-            }
             if IsIconic(self.hwnd).as_bool() {
                 let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            } else if !IsWindowVisible(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOW);
             }
             let _ = SetForegroundWindow(self.hwnd);
         }
         self.apply_corner_region();
         if let Some(ctrl) = &self.controller {
             unsafe {
+                let _ = ctrl.SetIsVisible(true);
+                let mut rc = RECT::default();
+                if GetClientRect(self.hwnd, &mut rc).is_ok() && rc.right > rc.left && rc.bottom > rc.top {
+                    // Đổi nhẹ 1px rồi trả về kích thước thật để ép Chromium WebView2 dựng lại
+                    // bề mặt DirectComposition sau khi ẩn/thu nhỏ, tránh lỗi màn hình đen góc nhỏ.
+                    let mut nudge = rc;
+                    nudge.right = (rc.right - 1).max(rc.left + 1);
+                    let _ = ctrl.SetBounds(nudge);
+                    let _ = ctrl.SetBounds(rc);
+                }
+                let _ = ctrl.NotifyParentWindowPositionChanged();
                 let _ = ctrl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
     }
 
     pub fn hide(&self) {
-        unsafe {
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
-        }
         if let Some(ctrl) = &self.controller {
             unsafe {
                 let _ = ctrl.SetIsVisible(false);
             }
+        }
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
 
@@ -303,7 +308,7 @@ impl MusicHubWindow {
     fn resize_bounds_with(&self, ctrl: &ICoreWebView2Controller) {
         let mut rc = RECT::default();
         unsafe {
-            if GetClientRect(self.hwnd, &mut rc).is_ok() {
+            if GetClientRect(self.hwnd, &mut rc).is_ok() && rc.right > rc.left && rc.bottom > rc.top {
                 let _ = ctrl.SetBounds(rc);
             }
         }
@@ -351,9 +356,11 @@ impl MusicHubWindow {
         }
         match msg {
             WM_SIZE => {
-                self.resize_bounds();
-                self.apply_corner_region();
-                self.post_win_state();
+                if wp.0 != SIZE_MINIMIZED as usize {
+                    self.resize_bounds();
+                    self.apply_corner_region();
+                    self.post_win_state();
+                }
                 (Some(LRESULT(0)), HubWinStatus::Active)
             }
             WM_MOVE => {

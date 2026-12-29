@@ -23,17 +23,17 @@ use notchneik_core::musichub::{
 use notchneik_core::spotify::{
     extract_spotify_ref, parse_deezer_catalog_as_spotify_bridge, parse_deezer_collection_tracks, parse_deezer_collections,
     parse_spotify_album_tracks, parse_spotify_api_tracks, parse_spotify_artist_top_tracks, parse_spotify_embed_html, parse_spotify_me,
-    parse_spotify_user_playlists, parse_spotify_v1_collections, parse_spotify_v1_search, pick_best_bridge_match, SpAccountInfo,
-    SpotifyEmbedResult, SpotifyEntityKind, SpotifyRef,
+    parse_spotify_user_playlists, parse_spotify_v1_collections, parse_spotify_v1_search, pick_best_bridge_match, score_bridge_candidate,
+    SpAccountInfo, SpotifyEmbedResult, SpotifyEntityKind, SpotifyRef, BRIDGE_HIGH_CONFIDENCE_SCORE,
 };
 use notchneik_core::store::{load_json, save_json_atomic};
 use notchneik_core::timeline::Timeline;
 use notchneik_core::urlenc;
 use notchneik_core::ytmusic::{
-    build_account_menu_body, build_browse_body, build_next_body, build_sapisidhash, build_search_body, extract_playlist_browse_id,
-    extract_visitor_data, parse_account_info, parse_browse_result, parse_library_playlists, parse_next_tracks, parse_player_audio_stream,
-    parse_search_collections, parse_search_songs, PlayerProfile, YtAccountInfo, YtSearchFilter, WEB_REMIX_UA, YTM_ACCOUNT_MENU_URL,
-    YTM_BROWSE_URL, YTM_NEXT_URL, YTM_ORIGIN, YTM_SEARCH_URL, YTM_SW_DATA_URL, YT_PLAYER_URL,
+    build_account_menu_body, build_browse_body, build_general_search_body, build_next_body, build_sapisidhash, build_search_body,
+    extract_playlist_browse_id, extract_visitor_data, parse_account_info, parse_browse_result, parse_library_playlists, parse_next_tracks,
+    parse_player_audio_stream, parse_search_collections, parse_search_songs, PlayerProfile, YtAccountInfo, YtSearchFilter, WEB_REMIX_UA,
+    YTM_ACCOUNT_MENU_URL, YTM_BROWSE_URL, YTM_NEXT_URL, YTM_ORIGIN, YTM_SEARCH_URL, YTM_SW_DATA_URL, YT_PLAYER_URL,
 };
 use notchneik_core::{i18n, t, tf};
 use serde::{Deserialize, Serialize};
@@ -1673,6 +1673,11 @@ impl HubWorker {
                     }
                 }
                 self.mark_dirty();
+                self.show_toast(if self.lib.autoplay {
+                    t!("Auto-mix enabled", "Đã bật Nghe ngẫu nhiên")
+                } else {
+                    t!("Auto-mix disabled", "Đã tắt Nghe ngẫu nhiên")
+                });
                 self.publish_notch_session();
                 self.push_full_state();
             }
@@ -2171,6 +2176,29 @@ impl HubWorker {
             let next = self.queue.remove(0);
             self.begin_play_track(next, false);
             return;
+        }
+
+        if self.lib.autoplay {
+            if !self.recommendations.is_empty() {
+                let idx = (self.next_rand() as usize) % self.recommendations.len();
+                let next = self.recommendations.remove(idx).track;
+                self.begin_play_track(next, false);
+                return;
+            }
+            if !self.home_discovery.is_empty() {
+                let r = self.next_rand() as usize;
+                let prev_id = prev_cur.as_ref().map(|c| c.id.as_str());
+                let pool: Vec<&HubTrack> = self.home_discovery.iter().filter(|t| Some(t.id.as_str()) != prev_id).collect();
+                let pick = if !pool.is_empty() {
+                    Some(pool[r % pool.len()].clone())
+                } else {
+                    self.home_discovery.first().cloned()
+                };
+                if let Some(next) = pick {
+                    self.begin_play_track(next, false);
+                    return;
+                }
+            }
         }
 
         self.current = prev_cur;
@@ -4844,8 +4872,18 @@ fn resolve_spotify_bridge_stream(track: &HubTrack) -> Result<ResolvedAudio, Stri
         return Err("Spotify track has empty title".into());
     }
 
-    // 1. Ưu tiên khớp cầu nối sang YouTube Music (đầy đủ nhạc quốc tế & Việt Nam, stream nhanh).
-    if let Ok(client) = Client::new(WEB_REMIX_UA) {
+    let mut ranked: Vec<(i32, HubTrack)> = Vec::new();
+    let push_scored = |ranked: &mut Vec<(i32, HubTrack)>, cands: Vec<HubTrack>| {
+        for cand in cands {
+            if let Some(sc) = score_bridge_candidate(track, &cand) {
+                ranked.push((sc, cand));
+            }
+        }
+    };
+
+    // 1. Ưu tiên khớp cầu nối sang YouTube Music (Songs). Nếu đạt độ tin cậy cao -> phát ngay.
+    let ytm_client = Client::new(WEB_REMIX_UA).ok();
+    if let Some(ref client) = ytm_client {
         let body = build_search_body(&query, YtSearchFilter::Songs, i18n::lang());
         if let Ok(resp) = client.post_json_with_headers(
             YTM_SEARCH_URL,
@@ -4855,35 +4893,74 @@ fn resolve_spotify_bridge_stream(track: &HubTrack) -> Result<ResolvedAudio, Stri
         ) {
             if resp.status == 200 {
                 let yt_cands = parse_search_songs(&resp.body);
-                if let Some(best) = pick_best_bridge_match(track, &yt_cands) {
-                    if let Ok(audio) = resolve_ytmusic_stream(&best.video_id) {
-                        if let Ok(mut g) = cache.lock() {
-                            g.insert(track.id.clone(), (TrackSource::YtMusic, best.video_id));
+                push_scored(&mut ranked, yt_cands);
+                ranked.sort_by_key(|(sc, _)| std::cmp::Reverse(*sc));
+                if let Some((best_sc, best)) = ranked.first() {
+                    if *best_sc >= BRIDGE_HIGH_CONFIDENCE_SCORE {
+                        if let Ok(audio) = resolve_ytmusic_stream(&best.video_id) {
+                            crate::pinfo!(
+                                "musichub: bridge fast-match '{}' -> YT '{}' (score={})",
+                                track.title,
+                                best.title,
+                                best_sc
+                            );
+                            if let Ok(mut g) = cache.lock() {
+                                g.insert(track.id.clone(), (TrackSource::YtMusic, best.video_id.clone()));
+                            }
+                            return Ok(audio);
                         }
-                        return Ok(audio);
                     }
                 }
             }
         }
     }
 
-    // 2. Dự phòng sang Zing MP3 (đặc biệt mạnh với nhạc Việt).
+    // 2. Nếu YT Music Songs chưa khớp chắc chắn (nhiều bài V-Pop / album mới chỉ có trên Zing MP3,
+    // YouTube Videos hoặc SoundCloud), tìm thêm trên cả 3 nguồn và chọn bản khớp chính xác nhất.
     let zing_cands = search_zing_mp3(&query);
-    if let Some(best) = pick_best_bridge_match(track, &zing_cands) {
-        if let Ok(audio) = resolve_zing_stream(&best.video_id) {
-            if let Ok(mut g) = cache.lock() {
-                g.insert(track.id.clone(), (TrackSource::ZingMp3, best.video_id));
+    push_scored(&mut ranked, zing_cands);
+
+    if let Some(ref client) = ytm_client {
+        let gen_body = build_general_search_body(&query, i18n::lang());
+        if let Ok(resp) = client.post_json_with_headers(
+            YTM_SEARCH_URL,
+            &gen_body,
+            &[("Origin", YTM_ORIGIN), ("Referer", "https://music.youtube.com/")],
+            Duration::from_secs(8),
+        ) {
+            if resp.status == 200 {
+                push_scored(&mut ranked, parse_search_songs(&resp.body));
             }
-            return Ok(audio);
         }
     }
 
-    // 3. Dự phòng cuối cùng sang SoundCloud.
     let sc_cands = search_soundcloud(&query);
-    if let Some(best) = pick_best_bridge_match(track, &sc_cands) {
-        if let Ok(audio) = resolve_soundcloud_stream(&best.video_id) {
+    push_scored(&mut ranked, sc_cands);
+
+    // Sắp xếp mọi ứng viên hợp lệ theo điểm giảm dần và bỏ trùng (source, video_id).
+    ranked.sort_by_key(|(sc, _)| std::cmp::Reverse(*sc));
+    let mut tried = std::collections::HashSet::new();
+    for (sc, best) in ranked {
+        let key = (best.source, best.video_id.clone());
+        if !tried.insert(key) {
+            continue;
+        }
+        let res = match best.source {
+            TrackSource::YtMusic => resolve_ytmusic_stream(&best.video_id),
+            TrackSource::ZingMp3 => resolve_zing_stream(&best.video_id),
+            TrackSource::SoundCloud => resolve_soundcloud_stream(&best.video_id),
+            _ => continue,
+        };
+        if let Ok(audio) = res {
+            crate::pinfo!(
+                "musichub: bridge matched '{}' -> {:?} '{}' (score={})",
+                track.title,
+                best.source,
+                best.title,
+                sc
+            );
             if let Ok(mut g) = cache.lock() {
-                g.insert(track.id.clone(), (TrackSource::SoundCloud, best.video_id));
+                g.insert(track.id.clone(), (best.source, best.video_id));
             }
             return Ok(audio);
         }

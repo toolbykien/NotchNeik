@@ -756,24 +756,151 @@ pub fn parse_deezer_catalog_as_spotify_bridge(body: &str) -> Vec<HubTrack> {
     out
 }
 
-/// Chọn ứng viên khớp tốt nhất trên YouTube Music / Zing MP3 / SoundCloud cho một bản nhạc Spotify.
-/// Ưu tiên trùng tên bài, trùng nghệ sĩ, khớp thời lượng (±3s) và tránh nhầm bản remix/cover/live.
-pub fn pick_best_bridge_match(target: &HubTrack, candidates: &[HubTrack]) -> Option<HubTrack> {
-    if candidates.is_empty() {
+/// Ngưỡng điểm tối thiểu để chấp nhận một ứng viên làm cầu nối âm thanh (tránh phát nhầm bài khác).
+pub const BRIDGE_MIN_SCORE: i32 = 65;
+/// Ngưỡng tin cậy cao: nếu YouTube Music Songs đạt mức này trở lên thì phát ngay không cần quét thêm nguồn khác.
+pub const BRIDGE_HIGH_CONFIDENCE_SCORE: i32 = 115;
+
+/// Chấm điểm mức độ khớp của một ứng viên (YouTube Music / Zing MP3 / SoundCloud) so với bài gốc Spotify/Apple/NCT.
+/// Trả về `None` nếu tiêu đề không thực sự khớp hoặc tổng điểm dưới ngưỡng tối thiểu (không bao giờ chấp nhận bài sai).
+pub fn score_bridge_candidate(target: &HubTrack, cand: &HubTrack) -> Option<i32> {
+    if !cand.is_valid() {
         return None;
     }
 
-    let tgt_title = normalize_match_str(&target.title);
-    let tgt_artist = normalize_match_str(&target.artist);
-    let tgt_title_tokens = split_tokens(&tgt_title);
-    let tgt_artist_tokens = split_tokens(&tgt_artist);
+    let tgt_full = normalize_match_str(&target.title);
+    let tgt_core = normalize_match_str(&strip_title_decorations(&target.title));
+    let tgt_use = if tgt_core.is_empty() { &tgt_full } else { &tgt_core };
+    if tgt_use.is_empty() {
+        return None;
+    }
 
+    let c_full = normalize_match_str(&cand.title);
+    let c_core = normalize_match_str(&strip_title_decorations(&cand.title));
+    let c_use = if c_core.is_empty() { &c_full } else { &c_core };
+    if c_use.is_empty() {
+        return None;
+    }
+
+    let tgt_tokens = split_tokens(tgt_use);
+    let c_full_tokens = split_tokens(&c_full);
+    let c_core_tokens = split_tokens(c_use);
+    if tgt_tokens.is_empty() || c_full_tokens.is_empty() {
+        return None;
+    }
+
+    // 1. Kiểm tra chặt tên bài hát (bắt buộc khớp tiêu đề, tránh nhầm bài khác của cùng ca sĩ)
+    let tgt_cov = token_overlap_ratio(&tgt_tokens, &c_full_tokens);
+    let cand_cov = token_overlap_ratio(&c_core_tokens, &tgt_tokens);
+    let f1 = if tgt_cov + cand_cov > 0.0 {
+        2.0 * tgt_cov * cand_cov / (tgt_cov + cand_cov)
+    } else {
+        0.0
+    };
+
+    let exact_core = c_use == tgt_use || c_full == tgt_full;
+    let title_ok = if exact_core {
+        true
+    } else if tgt_tokens.len() <= 2 {
+        // Tên ngắn (1-2 từ như "Hào Hoa", "Lưu Niên", "Người Dưng"):
+        // bắt buộc có đủ 100% từ của tên gốc (tránh "Hoa Trong Đá" khớp "Hoa Hải Đường").
+        tgt_cov >= 0.99 && cand_cov >= 0.45
+    } else {
+        // Tên dài (3+ từ): cần khớp ít nhất 2/3 từ gốc và F1 hợp lý.
+        tgt_cov >= 0.66 && f1 >= 0.55
+    };
+    if !title_ok {
+        return None;
+    }
+
+    let mut score: i32 = 0;
+    if exact_core {
+        score += 68;
+    } else if c_use.starts_with(tgt_use) || tgt_use.starts_with(c_use) {
+        score += 54;
+    } else {
+        score += (f1 * 52.0).round() as i32;
+    }
+
+    // 1b. Phân biệt dấu tiếng Việt nếu cả hai chuỗi đều có dấu (tránh "Người Dưng" vs "Người Đứng")
+    let tgt_dia = normalize_keep_diacritics(&strip_title_decorations(&target.title));
+    let c_dia = normalize_keep_diacritics(&strip_title_decorations(&cand.title));
+    let tgt_has_non_ascii = !tgt_dia.is_ascii();
+    let c_has_non_ascii = !c_dia.is_ascii();
+    if tgt_has_non_ascii && c_has_non_ascii {
+        let t_dia_toks = split_tokens(&tgt_dia);
+        let c_dia_toks = split_tokens(&c_dia);
+        let dia_cov = token_overlap_ratio(&t_dia_toks, &c_dia_toks);
+        if dia_cov >= 0.99 {
+            score += 18;
+        } else if dia_cov >= 0.66 {
+            score += 6;
+        } else {
+            // Cùng chữ không dấu nhưng sai dấu tiếng Việt (vd "Người Dưng" vs "Người Đứng") -> loại ngay
+            return None;
+        }
+    }
+
+    // 2. Khớp tên nghệ sĩ (kiểm tra cả artist và title vì YouTube/SoundCloud hay ghi "Tên bài - Ca sĩ")
+    let tgt_artist = normalize_match_str(&target.artist);
+    let tgt_artist_tokens = split_tokens(&tgt_artist);
+    let mut artist_matched = false;
+    if !tgt_artist.is_empty() {
+        let c_artist = normalize_match_str(&cand.artist);
+        let combined = format!("{c_artist} {c_full}");
+        let combined_tokens = split_tokens(&combined);
+        let primary_artist = primary_artist_name(&target.artist);
+        let primary_norm = normalize_match_str(primary_artist);
+
+        if !c_artist.is_empty() && (c_artist == tgt_artist || (!primary_norm.is_empty() && c_artist == primary_norm)) {
+            score += 38;
+            artist_matched = true;
+        } else if !c_artist.is_empty()
+            && (c_artist.contains(&tgt_artist)
+                || tgt_artist.contains(&c_artist)
+                || (!primary_norm.is_empty() && c_artist.contains(&primary_norm)))
+        {
+            score += 30;
+            artist_matched = true;
+        } else {
+            let overlap = token_overlap_ratio(&tgt_artist_tokens, &combined_tokens);
+            if overlap > 0.0 {
+                score += (overlap * 28.0).round() as i32;
+                artist_matched = overlap >= 0.4;
+            } else {
+                // Không trùng bất kỳ từ nào của nghệ sĩ -> phạt để tránh phát bài trùng tên của ca sĩ khác
+                score -= 32;
+            }
+        }
+    }
+
+    // 3. Khớp thời lượng (yếu tố quan trọng để loại bỏ MV có intro dài, teaser 30s hoặc bản ghép)
+    if target.duration_s > 0 && cand.duration_s > 0 {
+        let diff = target.duration_s.abs_diff(cand.duration_s);
+        if diff <= 3 {
+            score += 36;
+        } else if diff <= 7 {
+            score += 24;
+        } else if diff <= 15 {
+            score += 10;
+        } else if diff > 60 {
+            score -= 50;
+        } else if diff > 30 {
+            score -= 26;
+        }
+    } else if !artist_matched && !tgt_artist.is_empty() {
+        // Không có thời lượng đối chiếu mà nghệ sĩ cũng không khớp -> không đủ tin cậy
+        score -= 18;
+    }
+
+    // 4. Tránh bản remix/cover/live/karaoke/teaser trừ khi bài gốc vốn có từ đó
     let unwanted_tags = [
         "remix",
         "cover",
         "live",
         "karaoke",
         "instrumental",
+        "beat",
         "slowed",
         "sped up",
         "nightcore",
@@ -781,77 +908,82 @@ pub fn pick_best_bridge_match(target: &HubTrack, candidates: &[HubTrack]) -> Opt
         "mashup",
         "acoustic",
         "lofi",
+        "piano",
+        "guitar",
+        "teaser",
+        "trailer",
+        "reaction",
+        "parody",
     ];
-
-    let mut best: Option<(i32, &HubTrack)> = None;
-
-    for cand in candidates {
-        if !cand.is_valid() {
-            continue;
-        }
-        let c_title = normalize_match_str(&cand.title);
-        let c_artist = normalize_match_str(&cand.artist);
-        let c_title_tokens = split_tokens(&c_title);
-
-        let mut score: i32 = 0;
-
-        // 1. Khớp tên bài hát
-        if !tgt_title.is_empty() {
-            if c_title == tgt_title {
-                score += 60;
-            } else if c_title.contains(&tgt_title) || tgt_title.contains(&c_title) {
-                score += 40;
-            } else {
-                let overlap = token_overlap_ratio(&tgt_title_tokens, &c_title_tokens);
-                score += (overlap * 45.0).round() as i32;
-            }
-        }
-
-        // 2. Khớp tên nghệ sĩ
-        if !tgt_artist.is_empty() {
-            let combined = format!("{c_artist} {c_title}");
-            let combined_tokens = split_tokens(&combined);
-            if c_artist == tgt_artist {
-                score += 35;
-            } else if !c_artist.is_empty() && (c_artist.contains(&tgt_artist) || tgt_artist.contains(&c_artist)) {
-                score += 26;
-            } else {
-                let overlap = token_overlap_ratio(&tgt_artist_tokens, &combined_tokens);
-                score += (overlap * 28.0).round() as i32;
-            }
-        }
-
-        // 3. Khớp thời lượng (yếu tố cực mạnh để tránh bản MV có intro dài hoặc đoạn 30s)
-        if target.duration_s > 0 && cand.duration_s > 0 {
-            let diff = target.duration_s.abs_diff(cand.duration_s);
-            if diff <= 3 {
-                score += 42;
-            } else if diff <= 7 {
-                score += 26;
-            } else if diff <= 15 {
-                score += 10;
-            } else if diff > 45 {
-                score -= 35;
-            } else if diff > 25 {
-                score -= 15;
-            }
-        }
-
-        // 4. Tránh bản remix/cover/live/karaoke trừ khi bài gốc Spotify vốn có từ đó
-        for tag in unwanted_tags {
-            let target_wants = tgt_title.contains(tag);
-            let cand_has = c_title.contains(tag);
-            if cand_has && !target_wants {
-                score -= 32;
-            }
-        }
-
-        if best.is_none_or(|(best_score, _)| score > best_score) {
-            best = Some((score, cand));
+    for tag in unwanted_tags {
+        let target_wants = tgt_full.contains(tag);
+        let cand_has = c_full.contains(tag);
+        if cand_has && !target_wants {
+            score -= 38;
         }
     }
 
+    (score >= BRIDGE_MIN_SCORE).then_some(score)
+}
+
+/// Chọn ứng viên khớp tốt nhất trên YouTube Music / Zing MP3 / SoundCloud cho một bản nhạc Spotify.
+/// Chỉ trả về `Some` khi thực sự khớp tiêu đề và đạt ngưỡng điểm tin cậy.
+pub fn pick_best_bridge_match(target: &HubTrack, candidates: &[HubTrack]) -> Option<HubTrack> {
+    let mut best: Option<(i32, &HubTrack)> = None;
+    for cand in candidates {
+        if let Some(score) = score_bridge_candidate(target, cand) {
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, cand));
+            }
+        }
+    }
     best.map(|(_, c)| c.clone())
+}
+
+/// Bỏ phần ngoặc phụ `(feat. ...)`, `(我爱你)`, `[Official MV]`, `| ...` để so khớp tên bài hát lõi chính xác hơn.
+fn strip_title_decorations(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut depth_round: usize = 0;
+    let mut depth_sq: usize = 0;
+    let mut depth_cjk: usize = 0;
+    for ch in raw.chars() {
+        match ch {
+            '(' => depth_round += 1,
+            ')' => depth_round = depth_round.saturating_sub(1),
+            '[' => depth_sq += 1,
+            ']' => depth_sq = depth_sq.saturating_sub(1),
+            '【' => depth_cjk += 1,
+            '】' => depth_cjk = depth_cjk.saturating_sub(1),
+            _ if depth_round == 0 && depth_sq == 0 && depth_cjk == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    let trimmed = out.split('|').next().unwrap_or(&out).trim();
+    if trimmed.is_empty() {
+        raw.trim().to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn primary_artist_name(raw: &str) -> &str {
+    raw.split([',', '&', '·', ';']).next().map(str::trim).unwrap_or("")
+}
+
+fn normalize_keep_diacritics(raw: &str) -> String {
+    let lower = raw.to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    let mut last_space = true;
+    for ch in lower.chars() {
+        if ch.is_alphanumeric() {
+            out.push(ch);
+            last_space = false;
+        } else if !last_space {
+            out.push(' ');
+            last_space = true;
+        }
+    }
+    out.trim().to_string()
 }
 
 fn normalize_match_str(raw: &str) -> String {
@@ -986,6 +1118,83 @@ mod tests {
         };
         let picked = pick_best_bridge_match(&target, &[remix, orig]).expect("picked");
         assert_eq!(picked.video_id, "orig1");
+    }
+
+    #[test]
+    fn bridge_matcher_rejects_different_song_by_same_artist() {
+        let target = HubTrack {
+            id: "sp:hh".into(),
+            source: TrackSource::Spotify,
+            video_id: "hh".into(),
+            title: "Hào Hoa".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 190,
+            ..Default::default()
+        };
+        let wrong_same_artist = HubTrack {
+            id: "yt:hn".into(),
+            source: TrackSource::YtMusic,
+            video_id: "hn".into(),
+            title: "Hồng Nhan".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 191,
+            ..Default::default()
+        };
+        let wrong_partial_word = HubTrack {
+            id: "yt:hhd".into(),
+            source: TrackSource::YtMusic,
+            video_id: "hhd".into(),
+            title: "Hoa Hải Đường".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 190,
+            ..Default::default()
+        };
+        assert!(pick_best_bridge_match(&target, &[wrong_same_artist, wrong_partial_word]).is_none());
+    }
+
+    #[test]
+    fn bridge_matcher_handles_parenthetical_and_diacritics() {
+        let target = HubTrack {
+            id: "sp:aye".into(),
+            source: TrackSource::Spotify,
+            video_id: "aye".into(),
+            title: "Anh Yêu Em (我爱你)".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 194,
+            ..Default::default()
+        };
+        let good = HubTrack {
+            id: "zing:z1".into(),
+            source: TrackSource::ZingMp3,
+            video_id: "z1".into(),
+            title: "Anh Yêu Em".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 194,
+            ..Default::default()
+        };
+        let picked = pick_best_bridge_match(&target, &[good]).expect("should match core title");
+        assert_eq!(picked.video_id, "z1");
+
+        // Sai dấu tiếng Việt ("Người Dưng" vs "Người Đứng") phải bị loại
+        let target_vn = HubTrack {
+            id: "sp:nd".into(),
+            source: TrackSource::Spotify,
+            video_id: "nd".into(),
+            title: "Người Dưng".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 220,
+            ..Default::default()
+        };
+        let wrong_accents = HubTrack {
+            id: "yt:nd2".into(),
+            source: TrackSource::YtMusic,
+            video_id: "nd2".into(),
+            title: "Người Đứng".into(),
+            artist: "Jack - J97".into(),
+            duration_s: 220,
+            ..Default::default()
+        };
+        assert!(pick_best_bridge_match(&target_vn, &[wrong_accents]).is_none());
     }
 
     #[test]

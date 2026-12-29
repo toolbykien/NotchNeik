@@ -82,6 +82,15 @@ pub fn build_search_body(query: &str, filter: YtSearchFilter, lang: Lang) -> Str
     .to_string()
 }
 
+/// Truy vấn tìm kiếm tổng hợp (bao gồm cả Bài hát + Video trên YouTube Music) dùng khi bài hát không có trong mục Songs.
+pub fn build_general_search_body(query: &str, lang: Lang) -> String {
+    json!({
+        "context": web_remix_context(lang),
+        "query": query.trim()
+    })
+    .to_string()
+}
+
 pub fn build_browse_body(browse_id: &str, lang: Lang) -> String {
     json!({
         "context": web_remix_context(lang),

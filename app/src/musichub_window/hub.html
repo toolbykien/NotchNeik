@@ -1617,6 +1617,45 @@
       letter-spacing: -0.015em;
     }
 
+    .qp-auto-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-2);
+      font-size: 11.4px;
+      font-weight: 660;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.18s, transform 0.12s var(--ease);
+    }
+
+    .qp-auto-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .qp-auto-btn:active {
+      transform: scale(0.96);
+    }
+
+    .qp-auto-btn.on {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.56);
+      color: var(--accent);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.24);
+    }
+
+    html[data-theme="light"] .qp-auto-btn.on {
+      background: rgba(2, 132, 199, 0.12);
+      border-color: rgba(2, 132, 199, 0.45);
+      color: #0284c7;
+      box-shadow: 0 2px 10px rgba(2, 132, 199, 0.16);
+    }
+
     .qp-body {
       flex: 1;
       overflow-y: auto;
@@ -3307,7 +3346,16 @@
         <div class="queue-pane-inner">
           <div class="qp-head">
             <h2 class="qp-h2" data-i18n="queue_title">Danh sách phát</h2>
-            <div style="display:flex;align-items:center;gap:4px">
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="qp-auto-btn" id="btnQueueAutoplay" aria-pressed="false"
+                title="Tự động phát ngẫu nhiên từ NotchNeik gợi ý khi hết danh sách phát">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+                  <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+                </svg>
+                <span data-i18n="autoplay_btn">Nghe ngẫu nhiên</span>
+              </button>
               <button class="ic-btn" id="btnCloseQueue" title="Thu gọn danh sách phát">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
                   stroke-linecap="round" stroke-linejoin="round">
@@ -3668,6 +3716,8 @@
           nav_local: 'Nhạc trên máy',
           your_pl: 'PLAYLIST CỦA BẠN',
           queue_title: 'Danh sách phát',
+          autoplay_btn: 'Nghe ngẫu nhiên',
+          autoplay_tip: 'Tự động phát ngẫu nhiên từ NotchNeik gợi ý khi hết danh sách phát',
           greet_m: 'Chào buổi sáng',
           greet_a: 'Chào buổi chiều',
           greet_e: 'Chào buổi tối',
@@ -3756,6 +3806,8 @@
           nav_local: 'Local Files',
           your_pl: 'YOUR PLAYLISTS',
           queue_title: 'Queue',
+          autoplay_btn: 'Auto-mix',
+          autoplay_tip: 'Automatically play a random NotchNeik suggestion when the queue ends',
           greet_m: 'Good morning',
           greet_a: 'Good afternoon',
           greet_e: 'Good evening',
@@ -3861,7 +3913,7 @@
         muted: false,
         shuffle: false,
         repeat: 'off',
-        autoplay: true,
+        autoplay: false,
         queue: [],
         recommendations: [],
         recent: [],
@@ -4189,6 +4241,12 @@
         $('btnPillShuffle').classList.toggle('on', S.shuffle);
         $('btnPillRepeat').classList.toggle('on', S.repeat !== 'off');
         $('pillRepOne').style.display = S.repeat === 'one' ? 'block' : 'none';
+        const autoBtn = $('btnQueueAutoplay');
+        if (autoBtn) {
+          autoBtn.classList.toggle('on', Boolean(S.autoplay));
+          autoBtn.setAttribute('aria-pressed', S.autoplay ? 'true' : 'false');
+          autoBtn.title = tr('autoplay_tip');
+        }
         syncLyricsBtn();
 
         renderNowPlayingMeta();
@@ -5093,6 +5151,7 @@
           syncOverlays();
         };
         $('btnCloseQueue').onclick = () => { UI.queueOpen = false; syncOverlays(); };
+        if ($('btnQueueAutoplay')) $('btnQueueAutoplay').onclick = () => post({ type: 'toggle_autoplay' });
         $('btnTheme').onclick = () => post({ type: 'set_dark_mode', dark: !S.dark_mode });
         if ($('btnTetTheme')) $('btnTetTheme').onclick = () => post({ type: 'set_tet_theme', enabled: !S.tet_theme });
         $('scrim').onclick = closeOverlays;
