@@ -3225,8 +3225,8 @@
           </svg>
         </button>
         <button class="pill-btn" id="btnTopSearch" title="Tìm kiếm (Ctrl+K)">
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round">
+          <svg id="icoTopSearch" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
@@ -4100,8 +4100,17 @@
         if (btnBack) {
           btnBack.style.display = (!TOP_TABS.has(UI.view) && UI.hist.length > 0) ? 'inline-flex' : 'none';
         }
-        $('lblTopSearch').textContent = tr('search_btn');
-        $('btnTopSearch').classList.toggle('active', UI.view === 'search');
+        const inSearch = UI.view === 'search';
+        $('lblTopSearch').textContent = inSearch ? tr('nav_home') : tr('search_btn');
+        const icoTopSearch = $('icoTopSearch');
+        if (icoTopSearch) {
+          icoTopSearch.innerHTML = inSearch
+            ? '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5"/>'
+            : '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>';
+        }
+        const btnTopSearch = $('btnTopSearch');
+        btnTopSearch.title = inSearch ? tr('nav_home') : `${tr('search_btn')} (Ctrl+K)`;
+        btnTopSearch.classList.toggle('active', inSearch);
         document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = tr(el.dataset.i18n); });
 
         const qCount = S.queue.length;
