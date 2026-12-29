@@ -127,7 +127,7 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             s.follow_rusty_skin = true;
         }
         draw_desktop_preview(ui, r, None, s.shape, c.on);
-        name_at(ui, r, "Rusty Files", following);
+        name_at(ui, r, "Mahpneik", following);
     }
     for (i, (style, name)) in STYLES.iter().enumerate() {
         let r = tile(i + usize::from(addon));
@@ -144,8 +144,8 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
             ui,
             ctl,
             t!(
-                "The notch follows Rusty Files' theme, accent colour and backdrop (glass, acrylic or solid). Your own style and glass here are kept for when you pick another one.",
-                "Notch đồng bộ chủ đề, màu nhấn và nền của Rusty Files (kính, acrylic hoặc đặc). Kiểu dáng và kính riêng của bạn vẫn được giữ lại khi đổi sang kiểu khác."
+                "The notch follows theme, accent colour and backdrop (glass, acrylic or solid). Your own style and glass here are kept for when you pick another one.",
+                "Notch đồng bộ chủ đề, màu nhấn và nền. Kiểu dáng và kính riêng của bạn vẫn được giữ lại khi đổi sang kiểu khác."
             ),
         );
     }

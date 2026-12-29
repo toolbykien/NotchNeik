@@ -1,27 +1,11 @@
-//! Skin của Rusty Files (D157): khi dùng như plugin và bật công tắc,
-//! NotchNeik đi theo Rusty Files hoàn toàn. Chủ đề của nó quyết định sáng
-//! hay tối; nền (`backdrop`) quyết định kiểu: glass là Liquid, dùng các thanh
-//! trượt kính (`hg_*`); acrylic là Frost; Mica và solid là Light hoặc Classic.
-//! Màu nhấn của nó tô màu xanh cho các điểm nhấn. Cài đặt riêng về kiểu và
-//! kính vẫn được lưu nhưng không dùng tới.
-//!
-//! Màu nhấn được chọn giống cách Rusty Files chọn (`theme.rs`): lấy `accent`
-//! từ chủ đề cửa hàng đang dùng nếu có; nếu không thì lấy màu người dùng chọn
-//! trong Cài đặt (`accent_color`), và nếu không nữa thì lấy bảng màu nhấn của
-//! Windows (`Explorer\Accent\AccentPalette`). Ở chế độ tối dùng tông nhạt
-//! (`light2`) và ở chế độ sáng dùng tông đậm (`dark1`), giống bảng màu của nó.
-
 use crate::geom::{palette, Color};
 use crate::glass_prefs::{GlassMode, GlassPrefs, BLUR, LENS, SATURATION, SEE_THROUGH};
 use crate::settings::Style;
 use crate::settings_theme::SettingsColors;
 
-/// Màu nhấn của Rusty Files khi không có màu Windows: màu của Fluent.
 pub const DEFAULT_DARK: u32 = 0x60CDFF;
 pub const DEFAULT_LIGHT: u32 = 0x005FB8;
 
-/// Một màu theo định dạng Rusty Files viết: `#1A2B3C`, `1a2b3c`, dạng ngắn
-/// `#abc` hoặc trong `theme.toml` là `#RRGGBBAA` (alpha không tính ở đây).
 pub fn parse_hex(text: &str) -> Option<u32> {
     let t = text.trim().trim_start_matches('#');
     if t.is_empty() || !t.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -52,8 +36,6 @@ pub fn palette_shades(raw: &[u8]) -> Option<[u32; 7]> {
     Some(shades)
 }
 
-/// Các sắc độ mà Rusty Files tạo ra từ một màu riêng: ba mức hướng về trắng,
-/// màu gốc và ba mức hướng về đen.
 pub fn shades_from(base: u32) -> [u32; 7] {
     let base = base & 0xFF_FFFF;
     [
@@ -73,9 +55,6 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
     one(16) | one(8) | one(0)
 }
 
-/// Giá trị `accent` ở phía tương ứng (`[dark]` hoặc `[light]`) trong tệp
-/// `theme.toml` của Rusty Files. Chỉ xét bảng đó; giá trị không phải màu
-/// sẽ bị bỏ qua.
 pub fn theme_accent(theme_toml: &str, dark: bool) -> Option<u32> {
     let want = if dark { "dark" } else { "light" };
     let mut inside = false;
@@ -103,8 +82,6 @@ pub fn theme_accent(theme_toml: &str, dark: bool) -> Option<u32> {
     None
 }
 
-/// Màu nhấn của Rusty Files ở phía đó: của chủ đề cửa hàng, của riêng người
-/// dùng hoặc của Windows, theo thứ tự đó; mặc định là Fluent nếu không có gì.
 pub fn accent(dark: bool, from_theme: Option<u32>, own: Option<u32>, windows: Option<[u32; 7]>) -> u32 {
     if let Some(c) = from_theme {
         return c;
@@ -117,11 +94,6 @@ pub fn accent(dark: bool, from_theme: Option<u32>, own: Option<u32>, windows: Op
     }
 }
 
-/// Màu nhấn dành cho notch. Các điểm nhấn của notch có nội dung trắng bên
-/// trên (`palette::ON_ACCENT`: nút nhạc, các viên thuốc), nên ở chế độ tối
-/// dùng tông gốc chứ không dùng tông nhạt của Cài đặt (nền nhạt với chữ
-/// trắng sẽ không đọc được); ở chế độ sáng dùng tông đậm như Rusty Files.
-/// Khi không có màu nào thì dùng màu xanh quen thuộc của NotchNeik.
 pub fn notch_accent(dark: bool, from_theme: Option<u32>, own: Option<u32>, windows: Option<[u32; 7]>) -> u32 {
     if let Some(c) = from_theme {
         return c;
@@ -137,8 +109,6 @@ pub fn notch_accent(dark: bool, from_theme: Option<u32>, own: Option<u32>, windo
 /// `palette::BLUE` dưới dạng số.
 pub const NOTCHNEIK_BLUE: u32 = 0x0A84FF;
 
-/// Các thanh trượt kính của Rusty Files (`hg_frost`, `hg_tint`,
-/// `hg_refraction`, `hg_saturation`), từ 0 đến 100; `None` nếu không có.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HyperGlass {
     pub frost: Option<u8>,
@@ -147,13 +117,8 @@ pub struct HyperGlass {
     pub saturation: Option<u8>,
 }
 
-/// Các giá trị mặc định của nó (`HG_DEFAULT` của Rusty Files): với chúng,
-/// kính của NotchNeik ra đúng cấu hình mặc định của mình.
 pub const HG_DEFAULT: [u8; 4] = [52, 50, 67, 62];
 
-/// Kiểu notch tương ứng với nền của Rusty Files (`backdrop`): `glass` là
-/// Liquid; `acrylic` là Frost; phần còn lại (`mica`, `micaalt`, `solid`, hoặc
-/// không rõ) là đặc: Light ở chế độ sáng và Classic ở chế độ tối.
 pub fn style_for(backdrop: &str, dark: bool) -> Style {
     match backdrop {
         "glass" => Style::Liquid,
@@ -163,10 +128,6 @@ pub fn style_for(backdrop: &str, dark: bool) -> Style {
     }
 }
 
-/// Các thiết lập kính của `style` theo Rusty Files: chế độ sáng/tối và các
-/// thanh trượt tỉ lệ theo giá trị mặc định (mặc định của Rusty Files cho ra
-/// mặc định của NotchNeik). Độ phủ màu (tint) ngược với độ nhìn xuyên thấu.
-/// Những gì Rusty Files không có (viền sáng, tán sắc, bóng đổ, độ mượt) giữ mặc định.
 pub fn glass_for(style: Style, dark: bool, hg: HyperGlass) -> GlassPrefs {
     let k = |v: Option<u8>, d: u8| v.map_or(1.0, |v| f32::from(v.min(100)) / f32::from(d));
     let mut p = GlassPrefs::defaults(style);
@@ -178,8 +139,6 @@ pub fn glass_for(style: Style, dark: bool, hg: HyperGlass) -> GlassPrefs {
     p
 }
 
-/// Những gì đọc từ Rusty Files để vẽ: chế độ sáng/tối, kiểu và kính theo
-/// nền, cùng màu nhấn của Cài đặt ([`accent`]) và của notch ([`notch_accent`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin {
     pub dark: bool,
@@ -189,8 +148,6 @@ pub struct Skin {
     pub notch_accent: u32,
 }
 
-/// Màu nhấn theo cách Rusty Files lưu: từ chủ đề cửa hàng, màu tự chọn và
-/// bảng màu Windows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Accents {
     pub from_theme: Option<u32>,
@@ -211,15 +168,10 @@ impl Skin {
     }
 }
 
-/// Kiểm tra `theme_folder` của Rusty Files có phải chỉ là tên thư mục hay
-/// không: Rusty Files chỉ đọc chủ đề trong thư mục `themes`, không bao giờ
-/// đọc đường dẫn.
 pub fn theme_folder_ok(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
-/// Nội dung văn bản của `theme.toml`: UTF-8 (có hoặc không có BOM) hoặc
-/// UTF-16 có BOM, đúng như Rusty Files chấp nhận.
 pub fn toml_text(bytes: &[u8]) -> Option<String> {
     let units = |be: bool| -> Vec<u16> {
         bytes[2..]
@@ -237,7 +189,6 @@ pub fn toml_text(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// Chế độ kính theo phía của Rusty Files: luôn theo phía của nó, không bao giờ Tự động.
 pub fn glass_mode(dark: bool) -> GlassMode {
     if dark {
         GlassMode::Dark
@@ -258,7 +209,6 @@ pub fn with_accent(c: Color, accent: Color) -> Color {
     }
 }
 
-/// Màu của Cài đặt với màu nhấn của Rusty Files: mục đang chọn và công tắc bật.
 pub fn settings_colors(base: &SettingsColors, accent: u32) -> SettingsColors {
     SettingsColors {
         selected: Color::hex(accent),
@@ -389,7 +339,6 @@ mod tests {
     #[test]
     fn rusty_files_glass_sliders_drive_notchneiks_glass() {
         let serie = GlassPrefs::defaults(Style::Liquid);
-        // Không có thanh trượt, hoặc dùng mặc định của Rusty Files: cho ra mặc định của NotchNeik, theo chế độ sáng/tối.
         let hg_serie = HyperGlass {
             frost: Some(52),
             tint: Some(50),

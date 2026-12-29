@@ -540,8 +540,6 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_APP_REMOTE => {
-                // Một tiến trình thứ hai (nút Mở từ Rusty Files, chạy lại file
-                // exe hoặc `--quit`; D141).
                 let Some(remote) = notchneik_core::addon::Remote::from_code(wp.0) else {
                     return Some(LRESULT(0));
                 };
@@ -549,8 +547,6 @@ impl App {
                 pinfo!("remote: {remote:?} -> {reply:?}");
                 match reply {
                     notchneik_core::addon::Reply::OpenSettings => {
-                        // Mở từ Rusty Files: nếu bên đó đổi ngôn ngữ thì cập nhật
-                        // ngay (D149).
                         self.reapply_language();
                         self.open_settings();
                         Some(LRESULT(0))
@@ -1004,7 +1000,7 @@ impl App {
                 if first
                     && notchneik_core::addon::should_ask_autostart(crate::addon::layout().is_addon(), self.st.settings.autostart_asked, on)
                 {
-                    pinfo!("autostart: asking (add-on of Rusty Files)");
+                    pinfo!("autostart: asking (add-on of)");
                     self.offer_system(PeekKind::AskAutostart);
                 }
                 self.refresh_settings_window();

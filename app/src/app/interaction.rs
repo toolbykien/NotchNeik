@@ -191,7 +191,6 @@ impl App {
             self.track_leave();
         }
         self.sync_leave_check_timer();
-        // Rusty Files có thể đã đổi giao diện hoặc màu nhấn trong lúc notch đóng (D157).
         self.refresh_skin();
         // Mở do con trỏ quay lại, nhấp chuột hoặc từ khay hệ thống: máy trạng
         // thái phải biết, nếu không lần rời chuột tới sẽ không đóng được notch.

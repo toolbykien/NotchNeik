@@ -22,17 +22,49 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
+use windows::core::{implement, PCWSTR};
 use windows::Win32::Media::Audio::{
-    eConsole, eMultimedia, eRender, IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
+    eConsole, eMultimedia, eRender, EDataFlow, ERole, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE, WAVEFORMATEX,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 /// 80 ms bộ đệm WASAPI (đơn vị 100 ns).
 const BUFFER_HNS: i64 = 800_000;
-/// `AUDCLNT_E_DEVICE_INVALIDATED` (0x88890004): người dùng vừa đổi tai nghe/loa mặc định.
-const AUDCLNT_E_DEVICE_INVALIDATED: i32 = 0x8889_0004u32 as i32;
+
+#[implement(IMMNotificationClient)]
+struct DeviceSwitchClient {
+    tx: Sender<Cmd>,
+}
+
+impl IMMNotificationClient_Impl for DeviceSwitchClient_Impl {
+    fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> windows::core::Result<()> {
+        // Không gọi Core Audio trong callback: chỉ báo luồng phát kiểm tra & chuyển thiết bị mới.
+        if flow == eRender && (role == eMultimedia || role == eConsole) {
+            let _ = self.tx.send(Cmd::DefaultDeviceChanged);
+        }
+        Ok(())
+    }
+
+    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 pub enum PlayerEvent {
@@ -56,6 +88,7 @@ enum Cmd {
     Pause,
     Seek(f64),
     SetGain(f32),
+    DefaultDeviceChanged,
     Shutdown,
 }
 
@@ -87,11 +120,12 @@ impl WasapiPlayer {
             gain_bits: AtomicU64::new(1.0f64.to_bits()),
         });
         let clock_bg = Arc::clone(&clock);
+        let notify_tx = tx.clone();
         std::thread::Builder::new()
             .name("notchneik-wasapi".into())
             .spawn(move || {
                 let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-                audio_thread(rx, clock_bg, on_event);
+                audio_thread(rx, notify_tx, clock_bg, on_event);
                 if hr.is_ok() {
                     unsafe { CoUninitialize() };
                 }
@@ -184,19 +218,51 @@ struct WasapiSink {
     render: IAudioRenderClient,
     buffer_frames: u32,
     sample_rate: u32,
+    device_id: String,
     started: bool,
 }
 
+fn device_id_of(device: &IMMDevice) -> String {
+    match unsafe { device.GetId() } {
+        Ok(p) if !p.is_null() => {
+            let id = unsafe { p.to_string() }.unwrap_or_default();
+            unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+            id
+        }
+        _ => String::new(),
+    }
+}
+
+fn default_render_device(enumerator: &IMMDeviceEnumerator) -> Result<IMMDevice, String> {
+    unsafe {
+        enumerator
+            .GetDefaultAudioEndpoint(eRender, eMultimedia)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole))
+            .map_err(|e| format!("No audio output device: {e}"))
+    }
+}
+
+fn current_default_device_id(enumerator: Option<&IMMDeviceEnumerator>) -> Option<String> {
+    let en = enumerator?;
+    let dev = default_render_device(en).ok()?;
+    let id = device_id_of(&dev);
+    (!id.is_empty()).then_some(id)
+}
+
 impl WasapiSink {
-    fn open(sample_rate: u32) -> Result<Self, String> {
+    fn open(enumerator: Option<&IMMDeviceEnumerator>, sample_rate: u32) -> Result<Self, String> {
         let rate = sample_rate.clamp(8_000, 192_000);
         unsafe {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| format!("MMDeviceEnumerator: {e}"))?;
-            let device = enumerator
-                .GetDefaultAudioEndpoint(eRender, eMultimedia)
-                .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole))
-                .map_err(|e| format!("No audio output device: {e}"))?;
+            let owned_enum;
+            let en = match enumerator {
+                Some(e) => e,
+                None => {
+                    owned_enum = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| format!("MMDeviceEnumerator: {e}"))?;
+                    &owned_enum
+                }
+            };
+            let device = default_render_device(en)?;
+            let device_id = device_id_of(&device);
             let client: IAudioClient = device
                 .Activate(CLSCTX_ALL, None)
                 .map_err(|e| format!("Activate IAudioClient: {e}"))?;
@@ -222,9 +288,27 @@ impl WasapiSink {
                 render,
                 buffer_frames,
                 sample_rate: rate,
+                device_id,
                 started: false,
             })
         }
+    }
+
+    /// Mở sink có thử lại ngắn khi tai nghe Bluetooth vừa chuyển đổi (chờ A2DP sẵn sàng).
+    fn open_with_retry(enumerator: Option<&IMMDeviceEnumerator>, sample_rate: u32) -> Result<Self, String> {
+        let mut last_err = String::new();
+        for attempt in 0..4 {
+            match Self::open(enumerator, sample_rate) {
+                Ok(s) => return Ok(s),
+                Err(e) => {
+                    last_err = e;
+                    if attempt < 3 {
+                        std::thread::sleep(Duration::from_millis(150));
+                    }
+                }
+            }
+        }
+        Err(last_err)
     }
 
     fn start(&mut self) {
@@ -432,16 +516,28 @@ fn decode_more_frames(track: &mut ActiveTrack, min_frames: usize) -> Result<(), 
     Ok(())
 }
 
-fn audio_thread<F>(rx: Receiver<Cmd>, clock: Arc<SharedClock>, on_event: F)
+fn audio_thread<F>(rx: Receiver<Cmd>, notify_tx: Sender<Cmd>, clock: Arc<SharedClock>, on_event: F)
 where
     F: Fn(PlayerEvent),
 {
+    let enumerator: Option<IMMDeviceEnumerator> = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() };
+    let notify_client: Option<IMMNotificationClient> = enumerator.as_ref().and_then(|en| {
+        let client: IMMNotificationClient = DeviceSwitchClient { tx: notify_tx }.into();
+        match unsafe { en.RegisterEndpointNotificationCallback(&client) } {
+            Ok(()) => Some(client),
+            Err(e) => {
+                crate::pwarn!("wasapi_player: RegisterEndpointNotificationCallback failed ({e})");
+                None
+            }
+        }
+    });
+
     let mut active: Option<ActiveTrack> = None;
     let mut sink: Option<WasapiSink> = None;
     let mut playing = false;
     let mut gain = 1.0f32;
 
-    loop {
+    'main_loop: loop {
         let wait = if playing && active.is_some() {
             Duration::from_millis(12)
         } else {
@@ -449,14 +545,32 @@ where
         };
 
         match rx.recv_timeout(wait) {
-            Ok(Cmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(Cmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break 'main_loop,
             Ok(cmd) => {
-                handle_cmd(cmd, &mut active, &mut sink, &mut playing, &mut gain, &clock, &on_event);
+                handle_cmd(
+                    cmd,
+                    enumerator.as_ref(),
+                    &mut active,
+                    &mut sink,
+                    &mut playing,
+                    &mut gain,
+                    &clock,
+                    &on_event,
+                );
                 while let Ok(more) = rx.try_recv() {
                     if matches!(more, Cmd::Shutdown) {
-                        return;
+                        break 'main_loop;
                     }
-                    handle_cmd(more, &mut active, &mut sink, &mut playing, &mut gain, &clock, &on_event);
+                    handle_cmd(
+                        more,
+                        enumerator.as_ref(),
+                        &mut active,
+                        &mut sink,
+                        &mut playing,
+                        &mut gain,
+                        &clock,
+                        &on_event,
+                    );
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -472,7 +586,7 @@ where
         };
 
         if sink.as_ref().is_none_or(|s| s.sample_rate != track.sample_rate) {
-            match WasapiSink::open(track.sample_rate) {
+            match WasapiSink::open_with_retry(enumerator.as_ref(), track.sample_rate) {
                 Ok(s) => sink = Some(s),
                 Err(e) => {
                     playing = false;
@@ -486,8 +600,9 @@ where
 
         let padding = match unsafe { ws.client.GetCurrentPadding() } {
             Ok(p) => p,
-            Err(e) if e.code().0 == AUDCLNT_E_DEVICE_INVALIDATED => {
-                // Thiết bị âm thanh mặc định vừa đổi: mở lại thiết bị mới không làm ngắt bài hát!
+            Err(e) if e.code() == AUDCLNT_E_DEVICE_INVALIDATED => {
+                // Thiết bị âm thanh vừa bị rút/ngắt kết nối: mở lại thiết bị mặc định mới không làm ngắt bài hát.
+                crate::pinfo!("wasapi_player: active output invalidated, rebinding to default device");
                 sink = None;
                 continue;
             }
@@ -508,18 +623,30 @@ where
 
             let to_write = avail.min(track.pcm_queue.len());
             if to_write > 0 {
-                if let Ok(ptr) = unsafe { ws.render.GetBuffer(to_write as u32) } {
-                    let out = unsafe { std::slice::from_raw_parts_mut(ptr as *mut f32, to_write * 2) };
-                    let g = gain;
-                    for i in 0..to_write {
-                        if let Some((l, r)) = track.pcm_queue.pop_front() {
-                            out[i * 2] = l * g;
-                            out[i * 2 + 1] = r * g;
+                match unsafe { ws.render.GetBuffer(to_write as u32) } {
+                    Ok(ptr) => {
+                        let out = unsafe { std::slice::from_raw_parts_mut(ptr as *mut f32, to_write * 2) };
+                        let g = gain;
+                        for i in 0..to_write {
+                            if let Some((l, r)) = track.pcm_queue.pop_front() {
+                                out[i * 2] = l * g;
+                                out[i * 2 + 1] = r * g;
+                            }
                         }
+                        if let Err(e) = unsafe { ws.render.ReleaseBuffer(to_write as u32, 0) } {
+                            if e.code() == AUDCLNT_E_DEVICE_INVALIDATED {
+                                sink = None;
+                                continue;
+                            }
+                        }
+                        track.queue_head_time_s += to_write as f64 / track.sample_rate.max(1) as f64;
+                        ws.start();
                     }
-                    let _ = unsafe { ws.render.ReleaseBuffer(to_write as u32, 0) };
-                    track.queue_head_time_s += to_write as f64 / track.sample_rate.max(1) as f64;
-                    ws.start();
+                    Err(e) if e.code() == AUDCLNT_E_DEVICE_INVALIDATED => {
+                        sink = None;
+                        continue;
+                    }
+                    Err(_) => {}
                 }
             }
         }
@@ -537,10 +664,31 @@ where
             on_event(PlayerEvent::Ended);
         }
     }
+
+    drop(sink);
+    if let (Some(en), Some(client)) = (enumerator.as_ref(), notify_client.as_ref()) {
+        let _ = unsafe { en.UnregisterEndpointNotificationCallback(client) };
+    }
 }
 
+fn drop_sink_if_default_changed(enumerator: Option<&IMMDeviceEnumerator>, sink: &mut Option<WasapiSink>) {
+    let Some(ws) = sink.as_ref() else {
+        return;
+    };
+    let should_drop = match current_default_device_id(enumerator) {
+        Some(new_id) => ws.device_id != new_id,
+        None => true,
+    };
+    if should_drop {
+        crate::pinfo!("wasapi_player: default output device changed, switching seamlessly");
+        *sink = None;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle_cmd<F>(
     cmd: Cmd,
+    enumerator: Option<&IMMDeviceEnumerator>,
     active: &mut Option<ActiveTrack>,
     sink: &mut Option<WasapiSink>,
     playing: &mut bool,
@@ -552,10 +700,14 @@ fn handle_cmd<F>(
 {
     match cmd {
         Cmd::Shutdown => {}
+        Cmd::DefaultDeviceChanged => {
+            drop_sink_if_default_changed(enumerator, sink);
+        }
         Cmd::SetGain(g) => {
             *gain = g.clamp(0.0, 1.0);
         }
         Cmd::Open { path, start_playing } => {
+            drop_sink_if_default_changed(enumerator, sink);
             if let Some(ws) = sink.as_mut() {
                 ws.reset();
             }
@@ -587,6 +739,7 @@ fn handle_cmd<F>(
             known_duration_s,
             start_playing,
         } => {
+            drop_sink_if_default_changed(enumerator, sink);
             if let Some(ws) = sink.as_mut() {
                 ws.reset();
             }
@@ -614,6 +767,7 @@ fn handle_cmd<F>(
         }
         Cmd::Play => {
             if active.is_some() {
+                drop_sink_if_default_changed(enumerator, sink);
                 *playing = true;
                 clock.playing.store(true, Ordering::Relaxed);
                 if let Some(ws) = sink.as_mut() {

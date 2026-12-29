@@ -656,8 +656,6 @@ pub struct App {
     glass_preview: Option<GlassPrefs>,
     /// Lớp kính gần nhất đã vẽ có nền sáng: dùng mực tối, kể cả lúc đang đóng băng (D133).
     glass_dark_ink: bool,
-    /// Skin của Rusty Files đang theo (D157); None khi không dùng: chạy độc lập,
-    /// tắt công tắc hoặc đang mô phỏng.
     skin: Option<notchneik_core::rusty_skin::Skin>,
     /// Theo dõi toàn màn hình và cửa sổ nền trước (D93, D94); None nếu
     /// `hide_fullscreen` đang tắt hoặc khởi chạy thất bại.

@@ -199,11 +199,6 @@ impl App {
         }
         self.st.hide_music_art = morph_draw.is_some();
         let morphing = !self.island.settled() || self.outgoing.is_some() || morph_draw.is_some();
-        // Kính (D113): chỉ sao chép màn hình khi dùng kiểu Mờ hoặc Lỏng, notch
-        // đang hiện và GPU thật đang vẽ (không phải software hay WARP); lớp kính
-        // được vẽ trước khi bắt đầu khung hình. Nếu không thì dùng nền khói.
-        // Vẽ theo tùy chỉnh kính đã lưu hoặc giá trị đang kéo trong Cài đặt
-        // (D133). Với skin của Rusty Files thì dùng kiểu và kính của nó (D157).
         let style = self.style();
         let tuning = notchneik_core::glass::tuning_for(style);
         let prefs = self.glass_prefs();
@@ -926,7 +921,6 @@ impl App {
     /// Tùy chỉnh của loại kính đang chọn, hoặc giá trị đang kéo trong Cài đặt
     /// (xem trước trực tiếp, D133). Nếu không dùng kính thì trả mặc định Lỏng (không dùng tới).
     pub(super) fn glass_prefs(&self) -> GlassPrefs {
-        // Với skin của Rusty Files thì dùng kính của nền đó (D157).
         if let Some(skin) = self.skin {
             return skin.glass;
         }
@@ -936,15 +930,10 @@ impl App {
             .unwrap_or_else(|| GlassPrefs::defaults(style))
     }
 
-    /// Kiểu giao diện được vẽ: dùng của Rusty Files nếu đang theo skin của nó
-    /// (D157); nếu không thì dùng kiểu đã chọn.
     pub(super) fn style(&self) -> notchneik_core::settings::Style {
         self.skin.map_or(self.st.settings.style, |s| s.style)
     }
 
-    /// Đọc lại skin của Rusty Files (D157): khi khởi động, khi mở notch, khi
-    /// Windows báo có thay đổi và khi bấm công tắc. Không dùng luồng hay bộ đếm:
-    /// thay đổi từ Rusty Files lúc notch đóng sẽ thấy ngay khi mở ra.
     pub(super) fn refresh_skin(&mut self) {
         let on = self.st.settings.follow_rusty_skin && crate::addon::layout().is_addon() && !self.simulate;
         let skin = on.then(crate::addon::rusty_skin);
@@ -953,7 +942,7 @@ impl App {
         }
         match skin {
             Some(s) => pinfo!(
-                "skin: Rusty Files, {} {:?} with accent #{:06X}",
+                "skin: Mahpneik, {} {:?} with accent #{:06X}",
                 if s.dark { "dark" } else { "light" },
                 s.style,
                 s.notch_accent
@@ -1854,11 +1843,6 @@ impl App {
         res
     }
 
-    /// Áp dụng cài đặt mới ngay lập tức (spec cài đặt, 5.4; D105): chuẩn hóa
-    /// giới hạn, so sánh với bản cũ, cập nhật phần cần thiết và lưu lại.
-    /// Xác định lại ngôn ngữ theo cài đặt hiện tại; nếu đổi (ở chế độ "Hệ
-    /// thống", do Rusty Files hoặc Windows đổi ngôn ngữ), dựng lại dữ liệu đã
-    /// tính và yêu cầu vẽ khung hình mới (D147, D149).
     pub(super) fn reapply_language(&mut self) {
         let before = notchneik_core::i18n::lang();
         let now = crate::language::apply(self.st.settings.language_chosen, self.st.settings.language);

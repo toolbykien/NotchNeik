@@ -61,11 +61,9 @@ pub fn entry() -> i32 {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    // Trước khi Rusty Files xóa thư mục (D151).
     if notchneik_core::addon::Remote::from_args(&args) == notchneik_core::addon::Remote::Uninstall {
         return addon::uninstall();
     }
-    // Trình khởi chạy của Rusty Files chỉ khởi chạy phiên bản đã cài đặt (D141).
     if let Some(code) = addon::delegate_if_launcher(&args) {
         return code;
     }

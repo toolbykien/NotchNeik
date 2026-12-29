@@ -138,6 +138,7 @@ fn build_task_xml(exe: &Path) -> String {
            <Triggers>\n\
              <LogonTrigger>\n\
                <Enabled>true</Enabled>\n\
+               <Delay>PT30S</Delay>\n\
              </LogonTrigger>\n\
            </Triggers>\n\
            <Principals>\n\
@@ -729,6 +730,7 @@ mod tests {
     fn task_xml_uses_highest_available_and_capture_helper_arg() {
         let xml = build_task_xml(Path::new(r"C:\Apps\A & B\NotchNeik.exe"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        assert!(xml.contains("<Delay>PT30S</Delay>"));
         assert!(xml.contains("<Command>C:\\Apps\\A &amp; B\\NotchNeik.exe</Command>"));
         assert!(xml.contains(&format!("<Arguments>{ARG_RUN}</Arguments>")));
         assert!(xml.contains("<WorkingDirectory>C:\\Apps\\A &amp; B</WorkingDirectory>"));

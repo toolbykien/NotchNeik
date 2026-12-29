@@ -1,7 +1,3 @@
-//! NotchNeik dưới dạng tiện ích bổ sung của Rusty Files, phần cần thiết trên Windows (D141):
-//! trình khởi chạy ổn định, gửi lệnh tới phiên bản đang chạy và bản sao
-//! của trình khởi chạy. Phần quyết định logic nằm ở `notchneik_core::addon`.
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -24,10 +20,6 @@ pub fn remember_launch(args: &[String]) {
     let _ = LAUNCH.set(args.to_vec());
 }
 
-/// Một thiết lập của Rusty Files (`language`, `theme`; D149): đọc từ
-/// `settings.toml` vốn luôn được cập nhật, và nếu không đọc được (bản
-/// portable, bản Store), lấy từ các đối số mà Rusty Files đã dùng để mở
-/// NotchNeik. `None` nếu theo hệ thống hoặc không có Rusty Files. Chỉ đọc.
 pub fn rusty_files_setting(key: &str) -> Option<String> {
     let from_file = rusty_files_dir().and_then(|d| std::fs::read_to_string(d.join("settings.toml")).ok());
     let value = match &from_file {
@@ -47,8 +39,6 @@ pub fn rusty_files_setting(key: &str) -> Option<String> {
     notchneik_core::addon::fixed(value.as_deref()).map(str::to_string)
 }
 
-/// Thư mục thiết lập của Rusty Files: từ `RUSTYFILES_CONFIG_DIR` (các
-/// bản thử nghiệm) hoặc `%APPDATA%\rustyfiles`.
 fn rusty_files_dir() -> Option<PathBuf> {
     std::env::var_os("RUSTYFILES_CONFIG_DIR")
         .filter(|d| !d.is_empty())
@@ -56,10 +46,6 @@ fn rusty_files_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("APPDATA").map(|a| Path::new(&a).join("rustyfiles")))
 }
 
-/// Giao diện (skin) của Rusty Files (D157): chế độ (sáng hoặc tối, kể cả khi
-/// theo Windows) và màu nhấn, lấy từ theme của cửa hàng đang dùng, màu riêng
-/// hoặc bảng màu Windows. Chỉ đọc: vài KB trên đĩa và hai giá trị registry,
-/// khi mở notch hoặc khi Windows báo có thay đổi.
 pub fn rusty_skin() -> notchneik_core::rusty_skin::Skin {
     use notchneik_core::addon::rusty_files_value;
     use notchneik_core::rusty_skin::{parse_hex, theme_accent, theme_folder_ok, toml_text, Accents, HyperGlass, Skin};
@@ -220,7 +206,7 @@ pub fn uninstall() -> i32 {
     let root = match layout() {
         Layout::Addon { root, .. } | Layout::Launcher { root, .. } => root.clone(),
         Layout::Standalone => {
-            crate::pinfo!("--uninstall outside Rusty Files' add-ons folder; nothing to do");
+            crate::pinfo!("--uninstall outside' add-ons folder; nothing to do");
             return 0;
         }
     };

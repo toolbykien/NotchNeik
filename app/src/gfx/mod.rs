@@ -247,7 +247,6 @@ pub struct Gfx {
     pub(super) family: Vec<u16>,
     /// Cách nội dung được tô màu (theme).
     pub(super) look: &'static Look,
-    /// Màu nhấn của Rusty Files thay cho màu xanh của NotchNeik (D157), nếu dùng giao diện của nó.
     pub(super) accent: Option<Color>,
     /// Theo kích thước, độ đậm, xuống dòng và ngôn ngữ (locale của DirectWrite, D147).
     pub(super) formats: HashMap<(u32, Weight, bool, notchneik_core::i18n::Lang), IDWriteTextFormat>,

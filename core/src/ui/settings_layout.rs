@@ -4,9 +4,6 @@
 
 use crate::geom::Rect;
 
-/// Cột bên trái, chiều cao hàng (có dòng phụ), bán kính bo thẻ và lề
-/// bảng (dp), giống Cài đặt của Rusty Files (D145): mỗi cài đặt một thẻ,
-/// cao 52 dp hoặc 66 dp nếu có giải thích.
 pub const SIDEBAR_W: f32 = 240.0;
 pub const ROW_H: f32 = 52.0;
 pub const ROW_H2: f32 = 66.0;

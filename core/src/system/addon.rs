@@ -1,21 +1,10 @@
-//! NotchNeik dưới dạng tiện ích bổ sung của Rusty Files (spec
-//! `superpowers/specs/2026-12-21-rustyfiles-portapapeles-design.md`, D141).
-//!
-//! Rusty Files cài mỗi phiên bản của một tiện ích bổ sung vào
-//! `<gốc>\<phiên bản>\<id>.exe` và ghi phiên bản đang dùng vào
-//! `<gốc>\installed.json`. Tại đây quyết định, không chạm tới ổ đĩa, cách
-//! tệp exe này được bố trí, mục khởi động cùng Windows trỏ đi đâu và phiên
-//! bản chạy thứ hai sẽ làm gì.
-
 use std::path::{Path, PathBuf};
 
 /// `id` của NotchNeik trong `addons.json`.
 pub const ADDON_ID: &str = "notchneik";
-/// Tệp exe mà Rusty Files tìm trong tệp zip: `<id>.exe`.
 pub const EXE_NAME: &str = "notchneik.exe";
 /// Trình khởi chạy ổn định mà khóa Run trỏ tới ở chế độ tiện ích bổ sung.
 pub const LAUNCHER_NAME: &str = "notchneik-start.exe";
-/// Tệp của Rusty Files ghi tên phiên bản đã cài.
 pub const INSTALLED_FILE: &str = "installed.json";
 
 /// Nội dung trong `installed.json`.
@@ -25,8 +14,6 @@ pub struct Installed {
     pub exe: String,
 }
 
-/// Đọc `installed.json` với cùng các kiểm tra như Rusty Files: một phiên
-/// bản gồm chữ cái, chữ số, `.`, `-` hoặc `_`, và một tệp exe không chứa thư mục.
 pub fn parse_installed(text: &str) -> Option<Installed> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
     let version = v.get("version")?.as_str()?.to_string();
@@ -34,7 +21,6 @@ pub fn parse_installed(text: &str) -> Option<Installed> {
     (valid_version(&version) && !exe.is_empty() && !exe.contains(['/', '\\', ':'])).then_some(Installed { version, exe })
 }
 
-/// Kiểm tra giống `valid_version` của Rusty Files.
 fn valid_version(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 64
@@ -52,11 +38,16 @@ fn named(p: &Path, name: &str) -> bool {
 pub enum Layout {
     /// Một bản NotchNeik độc lập (bộ cài đặt, bản build phát triển).
     Standalone,
-    /// Phiên bản `version` do Rusty Files cài đặt trong `root`.
-    Addon { root: PathBuf, version: String },
+    Addon {
+        root: PathBuf,
+        version: String,
+    },
     /// Trình khởi chạy của `root`; `target` là tệp exe của phiên bản đã cài,
     /// nếu `installed.json` có ghi.
-    Launcher { root: PathBuf, target: Option<PathBuf> },
+    Launcher {
+        root: PathBuf,
+        target: Option<PathBuf>,
+    },
 }
 
 impl Layout {
@@ -136,8 +127,6 @@ pub fn should_rewrite_run(current: &str, wanted: &Path, addon: bool, exists: imp
     }
 }
 
-/// Chuyển phiên bản `X.Y.Z[-gì đó]` thành số có thể so sánh: ba phần số đầu
-/// tiên (giống `newer` của Rusty Files), mỗi phần 10 bit.
 pub fn pack_version(v: &str) -> u32 {
     let mut parts = v
         .trim()
@@ -153,7 +142,6 @@ pub fn pack_version(v: &str) -> u32 {
 /// Yêu cầu mà phiên bản chạy thứ hai gửi tới phiên bản đang chạy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remote {
-    /// Không có tham số (nút Mở của Rusty Files).
     Open = 1,
     /// `--settings`.
     Settings = 2,
@@ -165,8 +153,6 @@ pub enum Remote {
 }
 
 impl Remote {
-    /// Lệnh được yêu cầu bởi các tham số.
-    /// Kiểm tra toàn bộ tham số: Rusty Files đặt `--theme` và `--lang` ở phía trước (D149).
     pub fn from_args(args: &[String]) -> Remote {
         if args.iter().any(|a| a == "--uninstall") {
             Remote::Uninstall
@@ -219,8 +205,6 @@ pub fn run_value_inside(value: &str, root: &Path) -> bool {
     p.starts_with(&r)
 }
 
-/// Giá trị của `key` trong `settings.toml` của Rusty Files, bỏ dấu ngoặc kép:
-/// chỉ đọc phần đầu tệp, trước bảng đầu tiên, nơi lưu `language` và `theme` (D147, D149).
 pub fn rusty_files_value<'a>(toml: &'a str, key: &str) -> Option<&'a str> {
     for line in toml.lines() {
         let line = line.trim();
@@ -254,13 +238,10 @@ pub fn launch_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     None
 }
 
-/// Giá trị cố định mà Rusty Files đặt cho một tùy chọn: `None` nếu theo hệ thống.
 pub fn fixed(value: Option<&str>) -> Option<&str> {
     value.filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("system"))
 }
 
-/// Giao diện của Rusty Files có phải tối không: `dark` và `black` là có,
-/// `light` là không; giá trị khác (hoặc `system`) thì theo Windows (D149).
 pub fn theme_is_dark(theme: &str) -> Option<bool> {
     match theme.to_ascii_lowercase().as_str() {
         "dark" | "black" => Some(true),
@@ -269,10 +250,6 @@ pub fn theme_is_dark(theme: &str) -> Option<bool> {
     }
 }
 
-/// Giá trị cần ghi vào khóa Run khi khởi động (D148). Khi chạy độc lập, lần
-/// khởi động đầu tiên ghi theo cài đặt (mặc định bật, D40). Khi là tiện ích
-/// bổ sung của Rusty Files thì không bao giờ tự ghi: tác giả không cho phép
-/// tiện ích tự khởi động cùng Windows mà không hỏi; sẽ hỏi ngay trên notch.
 pub fn autostart_at_start(first_run: bool, addon: bool, wanted: bool) -> Option<bool> {
     (!addon && first_run).then_some(wanted)
 }
@@ -319,8 +296,6 @@ mod tests {
 
     #[test]
     fn the_portable_and_test_copies_of_rustyfiles_count_too() {
-        // Với `RUSTYFILES_CONFIG_DIR` hoặc bản portable, Rusty Files cài
-        // vào `<dữ liệu>\addons\notchneik` (đã kiểm tra với bộ cài đặt, D151).
         let root = r"C:\p\cfg\addons\notchneik";
         let files: &'static [(&'static str, &'static str)] = &[(
             r"C:\p\cfg\addons\notchneik\installed.json",
@@ -422,8 +397,6 @@ mod tests {
 
     #[test]
     fn an_older_version_still_running_is_the_addon_too() {
-        // Rusty Files đã cập nhật khi NotchNeik đang chạy: installed.json đã
-        // ghi phiên bản mới, nhưng bản này vẫn là một tiện ích bổ sung.
         let exe = PathBuf::from(ROOT).join("0.2.0").join("notchneik.exe");
         let read = reader(&[(
             r"C:\u\AppData\Local\rustyfiles-addons\notchneik\installed.json",

@@ -115,10 +115,6 @@ impl Section {
     }
 }
 
-/// Màu sắc của cửa sổ, kèm màu nhấn của Rusty Files nếu đang dùng skin của nó
-/// (D157). `Ctl` yêu cầu `'static`: mỗi màu chỉ lưu một lần
-/// (khoảng trăm byte) và dùng lại; chỉ tăng thêm nếu người dùng đổi liên tục
-/// màu nhấn.
 fn colors_with(dark: bool, accent: Option<u32>) -> &'static SettingsColors {
     let base = colors(dark);
     let Some(a) = accent else { return base };
@@ -133,10 +129,6 @@ fn colors_with(dark: bool, accent: Option<u32>) -> &'static SettingsColors {
     c
 }
 
-/// Cửa sổ có dùng chế độ tối hay không: theo chủ đề Rusty Files nếu có đặt
-/// (tối và đen, tối; D149), nếu không thì theo chế độ ứng dụng của Windows
-/// (`AppsUseLightTheme` = 0). Với `NOTCHNEIK_SIMULATE=1`,
-/// `NOTCHNEIK_THEME=light|dark` sẽ ép giá trị này (dùng để kiểm thử).
 pub fn windows_dark(simulate: bool) -> bool {
     if simulate {
         match std::env::var("NOTCHNEIK_THEME").as_deref() {
@@ -190,7 +182,6 @@ pub struct SettingsWindow {
     hits: Vec<Hit>,
     section: Section,
     dark: bool,
-    /// Skin của Rusty Files, nếu notch đang theo nó (D157).
     skin: Option<notchneik_core::rusty_skin::Skin>,
     simulate: bool,
     tracking: bool,
@@ -313,8 +304,6 @@ impl SettingsWindow {
         }
     }
 
-    /// Skin của Rusty Files mà notch đang theo (D157): Cài đặt lấy
-    /// màu nhấn của nó.
     pub fn set_skin(&mut self, skin: Option<notchneik_core::rusty_skin::Skin>) {
         if skin != self.skin {
             self.skin = skin;

@@ -1,8 +1,3 @@
-//! Bảng màu của cửa sổ Cài đặt ở chế độ sáng và tối: giống Cài đặt của
-//! Rusty Files (`theme.rs`, classic, D145), tức bộ màu Fluent trên Windows 11.
-//! Màu nhấn mặc định khi không có màu Windows (`#60CDFF` ở chế độ tối,
-//! `#005FB8` ở chế độ sáng).
-
 use crate::geom::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

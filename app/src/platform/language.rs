@@ -1,8 +1,3 @@
-//! Ngôn ngữ mà giao diện sử dụng (D147): ngôn ngữ đã chọn trong Cài đặt hoặc,
-//! với "Hệ thống", dùng ngôn ngữ của Rusty Files nếu có chỉ định và nếu không
-//! thì dùng ngôn ngữ của Windows. Được quyết định lúc khởi động và mỗi khi
-//! lựa chọn thay đổi; không có gì theo dõi liên tục trong lúc chạy.
-
 use notchneik_core::i18n::{self, Lang};
 use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
@@ -21,8 +16,6 @@ fn windows_lang() -> Lang {
     Lang::from_tag(&String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
-/// Ngôn ngữ cố định của Rusty Files, nếu đã cài và có đặt: lấy từ
-/// `settings.toml` của nó hoặc từ `--lang` lúc mở NotchNeik (D149).
 fn rusty_files_lang() -> Option<Lang> {
     crate::addon::rusty_files_setting("language").map(|code| Lang::from_tag(&code))
 }
@@ -52,7 +45,7 @@ pub fn apply(chosen: bool, lang: Lang) -> Lang {
         if chosen {
             "chosen in settings"
         } else if rf.is_some() {
-            "from Rusty Files"
+            "from Mahpneik"
         } else {
             "from Windows"
         }

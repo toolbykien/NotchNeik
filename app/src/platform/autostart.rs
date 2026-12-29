@@ -35,8 +35,6 @@ pub fn report(sink: EventSink, set: Option<bool>) {
     }
 }
 
-/// Khi gỡ cài đặt (D151): xóa giá trị `NotchNeik` nếu nó trỏ vào bên trong
-/// `root`, thư mục mà Rusty Files sắp xóa. `true` nếu đã xóa.
 pub fn forget_inside(root: &std::path::Path) -> bool {
     match read_value() {
         Some(v) if notchneik_core::addon::run_value_inside(&v, root) => set_enabled(false).is_ok(),
@@ -103,8 +101,6 @@ fn set_startup_approved(on: bool) {
     }
 }
 
-/// Giá trị phải trỏ tới đâu: với tiện ích bổ sung của Rusty Files thì trỏ tới
-/// trình khởi chạy ổn định (được cập nhật tại đây; D141); nếu không thì trỏ tới exe này.
 fn wanted_target() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     let layout = crate::addon::layout();

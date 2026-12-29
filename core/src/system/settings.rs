@@ -670,8 +670,6 @@ pub struct Settings {
     pub settings_version: u32,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub autostart: bool,
-    /// Người dùng đã trả lời có khởi động NotchNeik cùng Windows hay chưa (D148):
-    /// ở chế độ tiện ích bổ sung của Rusty Files sẽ hỏi một lần ngay trên notch.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub autostart_asked: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
@@ -687,9 +685,6 @@ pub struct Settings {
     /// mọi kiểu giao diện (v3, D117). Hiệu ứng kính chỉ chạy khi bật tùy chọn này (D118).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub hide_in_capture: bool,
-    /// Ở chế độ tiện ích bổ sung, notch theo skin của Rusty Files (D157): giao
-    /// diện, màu nhấn và nền của nó sẽ quyết định kiểu và kính. Mặc định tắt;
-    /// các cài đặt kiểu và kính riêng vẫn được lưu lại.
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub follow_rusty_skin: bool,
     #[serde(deserialize_with = "lenient")]
@@ -1646,7 +1641,7 @@ b	c"
         assert!(s.minimal);
         assert_eq!(s.water.goal_ml, 1500);
         assert_eq!(s.monitor, MonitorChoice::Primary);
-        assert!(!s.follow_rusty_skin, "tệp cũ không tự theo skin của Rusty Files");
+        assert!(!s.follow_rusty_skin, "tệp cũ không tự theo skin");
         let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":true}"#).unwrap();
         assert!(s.follow_rusty_skin);
         let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":"sí"}"#).unwrap();

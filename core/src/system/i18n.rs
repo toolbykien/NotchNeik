@@ -26,9 +26,6 @@ impl Lang {
         }
     }
 
-    /// Ngôn ngữ từ một thẻ BCP 47 hoặc mã của Rusty Files (`"vi-VN"`,
-    /// `"en-US"`, `"de-DE"`): tiếng Việt cho mọi biến thể tiếng Việt;
-    /// còn lại là tiếng Anh.
     pub fn from_tag(tag: &str) -> Lang {
         let primary = tag.trim().split(['-', '_']).next().unwrap_or("");
         if primary.eq_ignore_ascii_case("vi") {
@@ -111,9 +108,6 @@ pub fn resolve(chosen: Option<Lang>, rusty_files: Option<Lang>, windows: Lang) -
     chosen.or(rusty_files).unwrap_or(windows)
 }
 
-/// Ngôn ngữ cố định trong `settings.toml` của Rusty Files, nếu có: dòng
-/// `language = "vi-VN"` ở đầu tệp (trước mọi `[bảng]`). `"system"`, dòng bị
-/// thiếu hoặc tệp không hợp lệ sẽ trả về `None`.
 pub fn rusty_files_lang(settings_toml: &str) -> Option<Lang> {
     crate::addon::fixed(crate::addon::rusty_files_value(settings_toml, "language")).map(Lang::from_tag)
 }
