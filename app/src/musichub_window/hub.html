@@ -3733,10 +3733,46 @@
           queue_title: 'Danh sách phát',
           autoplay_btn: 'Nghe ngẫu nhiên',
           autoplay_tip: 'Tự động phát ngẫu nhiên từ NotchNeik gợi ý khi hết danh sách phát',
-          greet_m: 'Chào buổi sáng',
-          greet_a: 'Chào buổi chiều',
-          greet_e: 'Chào buổi tối',
-          greet_n: 'Đêm khuya êm dịu',
+          greet_m: [
+            'Ngày mới rạng rỡ • Tràn đầy năng lượng',
+            'Chào nắng sớm • Chúc một ngày thật tuyệt',
+            'Khởi đầu hứng khởi • Vạn sự hanh thông',
+            'Sáng trong lành • Thêm chút nhạc cho ngày vui',
+          ],
+          greet_a: [
+            'Chiều nhẹ nhàng • Giữ trọn cảm hứng nhé',
+            'Nắng chiều êm ả • Chúc mọi việc suôn sẻ',
+            'Thư giãn giữa ngày • Nạp lại năng lượng',
+            'Buổi chiều an nhiên • Chạm nhẹ giai điệu',
+          ],
+          greet_e: [
+            'Buổi tối ấm áp • Gác lại mọi âu lo',
+            'Tối thư thái • Tận hưởng khoảnh khắc riêng',
+            'Chúc buổi tối bình yên bên giai điệu hay',
+            'Thả lỏng tâm trí • Chiều chuộng đôi tai',
+          ],
+          greet_n: [
+            'Đêm khuya bình yên • Mộng đẹp nhé',
+            'Khuya tĩnh lặng • Chúc ngủ thật ngon',
+            'Giai điệu dịu êm cho giấc ngủ tròn đầy',
+            'Đêm an lành • Thư giãn và nghỉ ngơi nhé',
+          ],
+          tet_greet_m: [
+            'Chúc mừng năm mới • Xuân rộn ràng',
+            'Xuân sang rực rỡ • Vạn sự như ý',
+          ],
+          tet_greet_a: [
+            'Chúc mừng năm mới • An khang thịnh vượng',
+            'Du xuân phơi phới • Lộc đến đầy nhà',
+          ],
+          tet_greet_e: [
+            'Chúc mừng năm mới • Sum vầy ấm áp',
+            'Tết trọn niềm vui • Phúc lộc tràn đầy',
+          ],
+          tet_greet_n: [
+            'Chúc mừng năm mới • Đêm xuân an lành',
+            'Xuân về êm dịu • Bình an cát tường',
+          ],
           playing_pre: 'Đang phát ',
           paused_pre: 'Đang tạm dừng ',
           loading_sub: 'Đang tải âm thanh…',
@@ -3823,10 +3859,42 @@
           queue_title: 'Queue',
           autoplay_btn: 'Auto-mix',
           autoplay_tip: 'Automatically play a random NotchNeik suggestion when the queue ends',
-          greet_m: 'Good morning',
-          greet_a: 'Good afternoon',
-          greet_e: 'Good evening',
-          greet_n: 'Late night vibes',
+          greet_m: [
+            'Bright morning • Wishing you a great day',
+            'Rise & shine • Fresh beats for a fresh start',
+            'Good morning • Stay inspired today',
+          ],
+          greet_a: [
+            'Smooth afternoon • Keep the rhythm going',
+            'Sunny afternoon • Wishing you a productive day',
+            'Take a breather • Recharge with good music',
+          ],
+          greet_e: [
+            'Cozy evening • Unwind and enjoy the vibe',
+            'Peaceful evening • Let the music carry you',
+            'Good evening • Time to relax and recharge',
+          ],
+          greet_n: [
+            'Peaceful late night • Sweet dreams ahead',
+            'Quiet midnight • Rest easy with soft melodies',
+            'Calm night vibes • Wishing you restful sleep',
+          ],
+          tet_greet_m: [
+            'Happy Lunar New Year • Joyful Spring',
+            'New Year blessings • Wishing you prosperity',
+          ],
+          tet_greet_a: [
+            'Happy Lunar New Year • Peace & Fortune',
+            'Festive Spring vibes • Good luck all year',
+          ],
+          tet_greet_e: [
+            'Happy Lunar New Year • Warmth & Reunion',
+            'Sparkling Tet night • Happiness & Harmony',
+          ],
+          tet_greet_n: [
+            'Happy Lunar New Year • Peaceful Spring Night',
+            'Spring midnight • Wishing you serenity',
+          ],
           playing_pre: 'Now playing ',
           paused_pre: 'Paused ',
           loading_sub: 'Loading audio…',
@@ -4361,12 +4429,19 @@
     </div>`;
       }
 
+      const GREET_SEED = Math.floor(Math.random() * 1000);
+      function pickGreeting(key) {
+        const val = tr(key);
+        return Array.isArray(val) ? val[GREET_SEED % val.length] : val;
+      }
+
       function greetingText() {
         const h = new Date().getHours();
-        if (h >= 5 && h < 12) return tr('greet_m');
-        if (h >= 12 && h < 18) return tr('greet_a');
-        if (h >= 18 && h < 23) return tr('greet_e');
-        return tr('greet_n');
+        const pre = S.tet_theme ? 'tet_' : '';
+        if (h >= 5 && h < 12) return pickGreeting(`${pre}greet_m`);
+        if (h >= 12 && h < 18) return pickGreeting(`${pre}greet_a`);
+        if (h >= 18 && h < 23) return pickGreeting(`${pre}greet_e`);
+        return pickGreeting(`${pre}greet_n`);
       }
 
       function homeRowCap() {
@@ -4395,7 +4470,7 @@
           const spCharts = Array.isArray(S.spotify_charts) ? S.spotify_charts : [];
           const cur = S.current;
           const sig = [
-            'home', S.lang, S.active_mood, S.mood_loading, UI.heroSlide, UI.zingLimit, rowCap,
+            'home', S.lang, S.tet_theme, S.active_mood, S.mood_loading, UI.heroSlide, UI.zingLimit, rowCap,
             cur ? `${cur.id}:${S.playing}` : 'none',
             moodCards.map((t) => t.id).join(','),
             recentCards.map((t) => t.id).join(','),
