@@ -118,12 +118,12 @@ pub fn draw_dark_liquid_glass(c: &mut Canvas<'_>, r: Rect, rad: f32, alpha: f32)
     c.fill_rrect_gradient(
         r,
         rad,
-        Color::hex(0x1B263D).with_alpha(0.92 * alpha),
-        Color::hex(0x0A0F1C).with_alpha(0.96 * alpha),
+        Color::hex(0x162034).with_alpha(0.94 * alpha),
+        Color::hex(0x080C16).with_alpha(0.97 * alpha),
         false,
     );
-    // Các lớp phản quang bên trong bị cắt theo biên bo góc.
-    c.clip(r);
+    // Các lớp phản quang bên trong bị cắt theo mặt nạ bo góc khử răng cưa.
+    c.push_rrect_mask(r, rad);
     let inner_x = (r.w - 2.0).max(0.0);
     // Phản quang mặt cong (meniscus sheen) ở nửa trên.
     let top_h = (r.h * 0.48).max(4.0);
@@ -149,7 +149,7 @@ pub fn draw_dark_liquid_glass(c: &mut Canvas<'_>, r: Rect, rad: f32, alpha: f32)
         r.h.max(18.0) * 0.85,
         Color::hex(0x38BDF8).with_alpha(0.16 * alpha),
     );
-    c.unclip();
+    c.pop_shape_mask();
     // Viền kính lăng kính mảnh chuyển từ trắng sang tím chàm.
     c.stroke_rrect_gradient(
         r.inset(0.5, 0.5),

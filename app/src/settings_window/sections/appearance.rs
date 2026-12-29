@@ -44,7 +44,7 @@ fn shape_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
 }
 
 fn draw_shape_preview(ui: &mut Ui, r: Rect, shape: NotchShape) {
-    ui.c.clip(r);
+    ui.c.push_rrect_mask(r, 7.0);
     ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x132033), Color::hex(0x281D3D), true);
     ui.c.fill_circle_glow(
         Point::new(r.x + r.w * 0.72, r.y + r.h * 0.62),
@@ -93,7 +93,7 @@ fn draw_shape_preview(ui: &mut Ui, r: Rect, shape: NotchShape) {
             }
         }
     }
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
     ui.c.stroke_rrect(r.inset(0.5, 0.5), 6.5, Color::white(0.14), 1.0);
 }
 
@@ -132,7 +132,7 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
 
 /// Màn hình thu nhỏ gọn gàng minh họa nền gradient và notch theo từng kiểu dáng.
 fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Style, shape: NotchShape) {
-    ui.c.clip(r);
+    ui.c.push_rrect_mask(r, 7.0);
     match style {
         Style::Light => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0xDBEAFE), Color::hex(0xEDE9FE), true);
@@ -234,7 +234,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Style, shape: NotchShape) {
         let bx = notch.right() - 10.5 + k as f32 * 2.5;
         ui.c.fill_rrect(Rect::new(bx, ny - bh / 2.0, 1.4, *bh), 0.7, dot_col.with_alpha(0.85));
     }
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
     ui.c.stroke_rrect(r.inset(0.5, 0.5), 6.5, Color::white(0.14), 1.0);
 }
 

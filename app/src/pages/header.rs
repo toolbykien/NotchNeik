@@ -363,17 +363,17 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
                     c.fill_rrect_gradient(
                         r,
                         rad,
-                        Color::hex(0x131A2C).with_alpha(0.94 * k),
-                        Color::hex(0x0B0F19).with_alpha(0.95 * k),
+                        Color::hex(0x090C14).with_alpha(0.96 * k),
+                        Color::hex(0x04060A).with_alpha(0.98 * k),
                         false,
                     );
-                    c.stroke_rrect(r.inset(0.5, 0.5), (rad - 0.5).max(0.0), Color::white(0.14 * k), 1.0);
+                    c.stroke_rrect(r.inset(0.5, 0.5), (rad - 0.5).max(0.0), Color::white(0.11 * k), 1.0);
                     let inset_x = rad.min(r.w * 0.45);
                     if r.right() - inset_x > r.x + inset_x + 4.0 {
                         c.line(
                             Point::new(r.x + inset_x, r.y + 1.0),
                             Point::new(r.right() - inset_x, r.y + 1.0),
-                            Color::white(0.13 * k),
+                            Color::white(0.09 * k),
                             1.0,
                         );
                     }
@@ -499,8 +499,8 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
         if st.update.has_update() {
             let dot_c = Point::new(gear.center().x + 6.0, gear.center().y - 5.5);
             ui.c.unthemed(|c| {
-                let halo = if light { Color::hex(0xFFFFFF) } else { Color::hex(0x0B0F19) };
-                c.fill_circle(dot_c, 4.0, halo.with_alpha(0.95 * k));
+                let halo = if light { Color::hex(0xFFFFFF) } else { Color::hex(0x05070C) };
+                c.fill_circle(dot_c, 4.0, halo.with_alpha(0.96 * k));
                 c.fill_circle(dot_c, 2.8, palette::GREEN.mul_alpha(k));
             });
         }
@@ -574,8 +574,8 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
                     )
                 } else {
                     (
-                        Color::hex(0x0E1320).with_alpha(0.95 * k),
-                        Color::white(0.16 * k),
+                        Color::hex(0x070A10).with_alpha(0.97 * k),
+                        Color::white(0.13 * k),
                         Color::hex(0xF8FAFC).with_alpha(k),
                     )
                 };

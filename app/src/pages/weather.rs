@@ -157,13 +157,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         Color::hex(0x0D1320),
         palette::AURORA_SKY,
     ));
-    ui.c.clip(body);
+    ui.c.push_rrect_mask(body, 32.0);
     ui.c.fill_circle_glow(
         Point::new(body.x + body.w * 0.24, body.y + 48.0),
         body.w * 0.48,
         amb_col.with_alpha(0.18),
     );
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
 
     // Thanh tiêu đề tối giản: tên thành phố + ngày hiện tại | nút Làm mới & Đóng dạng tròn.
     let top_y = body.y + 13.0;
@@ -274,7 +274,7 @@ fn draw_soft_cloud(ui: &mut Ui, cx: f32, cy: f32, scale: f32, col: Color) {
 
 /// Vẽ khung cảnh nền minh họa sống động theo đúng trạng thái thời tiết hiện tại.
 fn draw_hero_scene(ui: &mut Ui, r: Rect, code: u16, is_day: bool, bg_a: Color, bg_b: Color, glow_col: Color) {
-    ui.c.clip(r);
+    ui.c.push_rrect_mask(r, CARD_R);
     ui.c.fill_rrect_gradient(r, CARD_R, bg_a, bg_b, false);
 
     let orb = Point::new(r.right() - 56.0, r.y + 48.0);
@@ -395,7 +395,7 @@ fn draw_hero_scene(ui: &mut Ui, r: Rect, code: u16, is_day: bool, bg_a: Color, b
 
     // Lớp phủ nhẹ góc dưới trái để chữ nhiệt độ và thông số luôn sắc nét dễ đọc.
     ui.c.fill_circle_glow(Point::new(r.x + 48.0, r.bottom() - 24.0), 96.0, Color::black(0.24));
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
 }
 
 fn draw_hero(ui: &mut Ui, w: &WeatherInfo, r: Rect) {

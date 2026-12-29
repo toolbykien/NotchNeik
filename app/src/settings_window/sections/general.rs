@@ -291,7 +291,7 @@ pub(super) fn about(
 
     // Biểu ngữ giới thiệu phong cách Hero của Music Hub
     let hero = p.free_card(ui, ctl, 86.0);
-    ui.c.clip(hero);
+    ui.c.push_rrect_mask(hero, 14.0);
     ui.c.fill_circle_glow(
         Point::new(hero.x + 56.0, hero.center().y),
         120.0,
@@ -302,7 +302,7 @@ pub(super) fn about(
         110.0,
         Color::hex(0x818CF8).with_alpha(if dark { 0.10 } else { 0.06 }),
     );
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
     ui.c.stroke_rrect(hero.inset(0.5, 0.5), 13.5, c.selected.with_alpha(0.32), 1.0);
     crate::settings_window::draw_brand_emblem(ui, Rect::new(hero.x + 18.0, hero.center().y - 22.0, 44.0, 44.0));
     let tx = hero.x + 76.0;
@@ -383,7 +383,7 @@ pub(super) fn about(
             let seg_w = (bar.w * 0.28).max(32.0);
             let travel = bar.w + seg_w;
             let pos = ((ui.now * 0.85).fract() as f32) * travel - seg_w;
-            ui.c.clip(bar);
+            ui.c.push_rrect_mask(bar, 3.0);
             ui.c.fill_rrect_gradient(
                 Rect::new(bar.x + pos, bar.y, seg_w, bar.h),
                 3.0,
@@ -391,7 +391,7 @@ pub(super) fn about(
                 c.selected,
                 true,
             );
-            ui.c.unclip();
+            ui.c.pop_shape_mask();
             ui.request_anim();
         }
     } else {

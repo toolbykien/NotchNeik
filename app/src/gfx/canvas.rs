@@ -453,6 +453,36 @@ impl<'a> Canvas<'a> {
         self.g.mask_stack.push(pushed);
     }
 
+    /// Cắt mặt nạ cho các lệnh vẽ sau theo hình chữ nhật bo góc `r` bán kính `radius`
+    /// (có khử răng cưa) cho tới [`Canvas::pop_shape_mask`], tránh ánh sáng/gradient
+    /// bị tràn ra góc vuông ngoài biên bo tròn.
+    pub fn push_rrect_mask(&mut self, r: Rect, radius: f32) {
+        let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+        let rr = D2D1_ROUNDED_RECT {
+            rect: rectf(r),
+            radiusX: rad,
+            radiusY: rad,
+        };
+        let pushed = match unsafe { self.g.d2d.CreateRoundedRectangleGeometry(&rr) }.and_then(|g| g.cast::<ID2D1Geometry>()) {
+            Ok(geom) => unsafe {
+                let params = D2D1_LAYER_PARAMETERS {
+                    contentBounds: rectf(r),
+                    geometricMask: ManuallyDrop::new(Some(geom)),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: Matrix3x2::identity(),
+                    opacity: 1.0,
+                    opacityBrush: ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                };
+                self.g.rt.PushLayer(&params, None::<&ID2D1Layer>);
+                drop(ManuallyDrop::into_inner(params.geometricMask));
+                true
+            },
+            Err(_) => false,
+        };
+        self.g.mask_stack.push(pushed);
+    }
+
     pub fn pop_shape_mask(&mut self) {
         if let Some(true) = self.g.mask_stack.pop() {
             unsafe { self.g.rt.PopLayer() };

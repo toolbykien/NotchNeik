@@ -1086,12 +1086,12 @@ fn draw_window(
     ui.c.fill_circle_glow(
         Point::new(RAIL_W + panel_w * 0.24, -18.0),
         (panel_w * 0.52).max(220.0),
-        Color::hex(0x38BDF8).with_alpha(if dark { 0.075 } else { 0.06 }),
+        Color::hex(0x38BDF8).with_alpha(if dark { 0.042 } else { 0.06 }),
     );
     ui.c.fill_circle_glow(
         Point::new(RAIL_W + panel_w * 0.80, -24.0),
         (panel_w * 0.48).max(200.0),
-        Color::hex(0x818CF8).with_alpha(if dark { 0.055 } else { 0.04 }),
+        Color::hex(0x818CF8).with_alpha(if dark { 0.030 } else { 0.04 }),
     );
     ui.c.unclip();
 

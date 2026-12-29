@@ -176,7 +176,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let mut cmds = Vec::new();
 
     // Ánh sáng nền Aurora tinh tế bên trong trình lập kế hoạch.
-    ui.c.clip(body);
+    ui.c.push_rrect_mask(body, 32.0);
     ui.c.fill_circle_glow(
         Point::new(body.x + 110.0, body.y + 40.0),
         220.0,
@@ -187,7 +187,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         240.0,
         palette::AURORA_VIOLET.with_alpha(0.06),
     );
-    ui.c.unclip();
+    ui.c.pop_shape_mask();
 
     // Thẻ kính tinh tế phía sau lịch bên trái.
     let cal_card = Rect::new(
