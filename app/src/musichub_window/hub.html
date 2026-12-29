@@ -3690,10 +3690,25 @@
   <script>
     (() => {
       const TOKEN = new URLSearchParams(location.search).get('t') || '';
-      $('wpDark').style.backgroundImage = `url("/bg/dark.jpg?t=${encodeURIComponent(TOKEN)}")`;
-      $('wpLight').style.backgroundImage = `url("/bg/light.jpg?t=${encodeURIComponent(TOKEN)}")`;
-      $('wpTetDark').style.backgroundImage = `url("/bg/tet_dark.jpg?t=${encodeURIComponent(TOKEN)}")`;
-      $('wpTetLight').style.backgroundImage = `url("/bg/tet_light.jpg?t=${encodeURIComponent(TOKEN)}")`;
+      function loadWallpaper(id, path, attempt = 0) {
+        const el = $(id);
+        if (!el) return;
+        const url = `${path}?t=${encodeURIComponent(TOKEN)}${attempt ? `&r=${attempt}` : ''}`;
+        const img = new Image();
+        img.onload = () => {
+          el.style.backgroundImage = `url("${url}")`;
+        };
+        img.onerror = () => {
+          if (attempt < 3) {
+            setTimeout(() => loadWallpaper(id, path, attempt + 1), 400 * (attempt + 1));
+          }
+        };
+        img.src = url;
+      }
+      loadWallpaper('wpDark', '/bg/dark.jpg');
+      loadWallpaper('wpLight', '/bg/light.jpg');
+      loadWallpaper('wpTetDark', '/bg/tet_dark.jpg');
+      loadWallpaper('wpTetLight', '/bg/tet_light.jpg');
 
       const NN_MARK_MINI = `<svg width="14" height="14" viewBox="0 0 512 512" style="flex-shrink:0"><rect x="136" y="68" width="240" height="56" rx="28" fill="none" stroke="#38BDF8" stroke-width="24"/><rect x="116" y="168" width="68" height="272" rx="34" fill="#22D3EE"/><rect x="328" y="168" width="68" height="272" rx="34" fill="#A855F7"/><path d="M150 202 L362 406" stroke="#6366F1" stroke-width="68" stroke-linecap="round"/></svg>`;
 

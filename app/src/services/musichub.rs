@@ -521,6 +521,10 @@ fn handle_loopback_conn(
     ext_art: &Arc<Mutex<(&'static str, Vec<u8>)>>,
     expected_token: &str,
 ) -> std::io::Result<()> {
+    // Trên Windows, socket được `accept()` từ TcpListener ở chế độ non-blocking sẽ kế thừa
+    // cờ non-blocking; phải tắt đi để `read_line` và `write_all` (nhất là ảnh nền 40–610 KB)
+    // không bị lỗi `WSAEWOULDBLOCK` làm đứt kết nối giữa chừng.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
