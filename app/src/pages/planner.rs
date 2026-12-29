@@ -67,9 +67,9 @@ const NEW_LIST: Text = Text::new("New list", "Danh sách mới");
 /// Bộ chọn, menu và trình chỉnh sửa danh sách (D72).
 const CHIP_SIZE: f32 = 12.5;
 const CHIP_RADIUS: f32 = 8.0;
-const MENU_RADIUS: f32 = 10.0;
-/// Nền đục của các menu (Obsidian Slate).
-const MENU_BG: Color = Color::rgba(0.07, 0.09, 0.14, 0.98);
+const MENU_RADIUS: f32 = 13.0;
+/// Nền đục của các menu theo `--bg-panel` của Music Hub (`#0B0F19`).
+const MENU_BG: Color = Color::rgba(0.043, 0.059, 0.098, 0.98);
 
 /// Cỡ chữ và kích thước chấm của mỗi ngày.
 const TITLE_SIZE: f32 = 15.0;
@@ -1038,15 +1038,21 @@ fn top_bar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today:
             cmds.push(Command::Todo(TodoCmd::SetDate(id, Some(today))));
         }
     }
-    // Bộ chọn chế độ xem phân đoạn dạng viên nang Aurora.
+    // Bộ chọn chế độ xem phân đoạn dạng viên nang đồng bộ `.chip.active` của Music Hub.
     let seg_r = Rect::new(
         body.x + l.view_month.x - 3.0,
         body.y + l.view_month.y - 3.0,
         l.view_week.right() - l.view_month.x + 6.0,
         l.view_month.h + 6.0,
     );
-    ui.c.fill_rrect(seg_r, seg_r.h / 2.0, Color::white(0.06));
-    ui.c.stroke_rrect(seg_r.inset(0.5, 0.5), (seg_r.h - 1.0) / 2.0, Color::white(0.10), 1.0);
+    ui.c.fill_rrect(seg_r, seg_r.h / 2.0, Color::white(0.065));
+    ui.c.stroke_rrect(seg_r.inset(0.5, 0.5), (seg_r.h - 1.0) / 2.0, Color::white(0.12), 1.0);
+    let light = ui.c.look().light;
+    let (chip_on_bg, chip_on_fg) = if light {
+        (Color::hex(0x0F172A), Color::hex(0xFFFFFF))
+    } else {
+        (Color::hex(0xF8FAFC), Color::hex(0x080B12))
+    };
     for (view, rect, text, key) in [
         (PlannerView::Month, l.view_month, MONTH, "planner.view.month"),
         (PlannerView::Week, l.view_week, NEXT_7_DAYS, "planner.view.week"),
@@ -1055,29 +1061,21 @@ fn top_bar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today:
         let resp = ui.interact(wid(key), r, CursorKind::Hand);
         let active = p.view == view;
         if active {
-            ui.c.fill_rrect_gradient(
-                r,
-                r.h / 2.0,
-                palette::AURORA_CYAN.with_alpha(0.24),
-                palette::AURORA_VIOLET.with_alpha(0.24),
-                true,
-            );
-            ui.c.stroke_rrect_gradient(
-                r.inset(0.5, 0.5),
-                (r.h - 1.0) / 2.0,
-                palette::AURORA_CYAN.with_alpha(0.55),
-                palette::AURORA_VIOLET.with_alpha(0.55),
-                1.0,
-            );
+            ui.c.unthemed(|c| c.fill_rrect(r, r.h / 2.0, chip_on_bg));
         } else if resp.hovered {
-            ui.c.fill_rrect(r, r.h / 2.0, Color::white(0.08));
+            ui.c.fill_rrect(r, r.h / 2.0, Color::white(0.10));
         }
-        let st_txt = if active {
-            TextStyle::new(11.5).weight(Weight::Bold).color(palette::TEXT).center()
-        } else {
-            TextStyle::new(11.5).weight(Weight::Medium).color(palette::TEXT_DIM).center()
-        };
-        ui.c.text(&text, r, &st_txt);
+        ui.c.unthemed(|c| {
+            let fg = if active {
+                chip_on_fg
+            } else if light {
+                Color::rgba(0.06, 0.09, 0.16, 0.62)
+            } else {
+                Color::white(0.66)
+            };
+            let w = if active { Weight::Bold } else { Weight::Medium };
+            c.text(&text, r, &TextStyle::new(11.5).weight(w).color(fg).center());
+        });
         if resp.clicked {
             p.view = view;
             p.agenda_scroll = 0;

@@ -107,6 +107,69 @@ impl FieldLook {
     };
 }
 
+/// Vẽ bề mặt viên nang / thẻ hiệu ứng kính lỏng tối màu (dark liquid glass):
+/// nền chuyển sắc sâu, phản quang mặt cong trên, ánh xạ caustic xanh trời đáy,
+/// viền lăng kính chuyển sắc và vạch specular cạnh trên.
+pub fn draw_dark_liquid_glass(c: &mut Canvas<'_>, r: Rect, rad: f32, alpha: f32) {
+    let rad = rad.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+    // Đổ bóng mềm tạo chiều sâu nổi khối.
+    c.fill_rrect(r.offset(0.0, 2.0), rad, Color::black(0.36 * alpha));
+    // Thân kính tối chuyển sắc dọc.
+    c.fill_rrect_gradient(
+        r,
+        rad,
+        Color::hex(0x1B263D).with_alpha(0.92 * alpha),
+        Color::hex(0x0A0F1C).with_alpha(0.96 * alpha),
+        false,
+    );
+    // Các lớp phản quang bên trong bị cắt theo biên bo góc.
+    c.clip(r);
+    let inner_x = (r.w - 2.0).max(0.0);
+    // Phản quang mặt cong (meniscus sheen) ở nửa trên.
+    let top_h = (r.h * 0.48).max(4.0);
+    c.fill_rrect_gradient(
+        Rect::new(r.x + 1.0, r.y + 0.5, inner_x, top_h),
+        (rad - 0.5).max(0.0),
+        Color::white(0.20 * alpha),
+        Color::white(0.0),
+        false,
+    );
+    // Caustic ánh xanh trời hắt nhẹ ở mép dưới.
+    let bot_h = (r.h * 0.36).max(4.0);
+    c.fill_rrect_gradient(
+        Rect::new(r.x + 1.0, r.bottom() - bot_h - 0.5, inner_x, bot_h),
+        (rad - 0.5).max(0.0),
+        Color::hex(0x38BDF8).with_alpha(0.0),
+        Color::hex(0x38BDF8).with_alpha(0.16 * alpha),
+        false,
+    );
+    // Quầng sáng nội tại bên trái (khu vực biểu tượng).
+    c.fill_circle_glow(
+        Point::new(r.x + r.h.min(r.w) * 0.6, r.center().y),
+        r.h.max(18.0) * 0.85,
+        Color::hex(0x38BDF8).with_alpha(0.16 * alpha),
+    );
+    c.unclip();
+    // Viền kính lăng kính mảnh chuyển từ trắng sang tím chàm.
+    c.stroke_rrect_gradient(
+        r.inset(0.5, 0.5),
+        (rad - 0.5).max(0.0),
+        Color::white(0.42 * alpha),
+        Color::hex(0x818CF8).with_alpha(0.40 * alpha),
+        1.0,
+    );
+    // Vạch specular sắc nét dọc cạnh trên.
+    let inset_x = rad.min(r.w * 0.42);
+    if r.right() - inset_x > r.x + inset_x + 4.0 {
+        c.line(
+            Point::new(r.x + inset_x, r.y + 1.0),
+            Point::new(r.right() - inset_x, r.y + 1.0),
+            Color::white(0.38 * alpha),
+            1.0,
+        );
+    }
+}
+
 /// Các vị trí đặt được con trỏ (tọa độ x của mỗi điểm dừng) và độ dài từng cụm ký tự.
 pub type Measures = (Vec<f32>, Vec<u16>);
 
@@ -221,6 +284,11 @@ pub enum PillStyle {
     /// Một hành động hiện không thể thực hiện: nền trung tính tĩnh và nhãn
     /// mờ đi (bài trước hoặc bài tiếp theo khi không có bài nào khác).
     Disabled,
+    /// Nút hành động chính tương phản cao theo phong cách Music Hub (`.play-primary` / `.cta-pill`):
+    /// nền trắng sáng với biểu tượng/chữ tối trên nền tối (và đảo ngược tự động trên nền sáng).
+    Cta,
+    /// Nút hành động nổi bật chuyển sắc hai màu theo phong cách Music Hub (`.queue-cta-btn`).
+    Gradient(Color, Color),
 }
 
 pub struct Ui<'a, 'g> {
@@ -340,17 +408,19 @@ impl<'a, 'g> Ui<'a, 'g> {
             palette::TRACK
         };
         if on {
-            self.c.fill_rrect(r.inset(-1.5, -1.5), (r.h + 3.0) / 2.0, accent.with_alpha(0.20));
+            self.c.fill_rrect(r.inset(-2.0, -2.0), (r.h + 4.0) / 2.0, accent.with_alpha(0.22));
         }
         self.c.fill_rrect(r, r.h / 2.0, track);
         self.c.stroke_rrect(
             r.inset(0.5, 0.5),
             r.h / 2.0 - 0.5,
-            if on { accent.with_alpha(0.35) } else { Color::white(0.14) },
+            if on { accent.with_alpha(0.45) } else { Color::white(0.14) },
             1.0,
         );
         let d = r.h - 4.0;
         let x = if on { r.right() - 2.0 - d } else { r.x + 2.0 };
+        self.c
+            .fill_circle(Point::new(x + d / 2.0, r.y + 2.8 + d / 2.0), d / 2.0, Color::black(0.24));
         self.c.fill_rrect(Rect::new(x, r.y + 2.0, d, d), d / 2.0, palette::ON_ACCENT);
         resp.clicked
     }
@@ -431,14 +501,14 @@ impl<'a, 'g> Ui<'a, 'g> {
     pub fn pill(&mut self, id: WidgetId, r: Rect, label: &str, icon: Option<Icon>, style: PillStyle) -> Resp {
         let resp = self.button(id, r);
         let small = r.h <= 30.0;
-        let (fill, text, rim) = match style {
+        let (fill, text, rim, grad) = match style {
             PillStyle::Utility => {
                 let f = if resp.pressed {
-                    Color::white(0.24)
+                    Color::white(0.19)
                 } else if resp.hovered {
-                    Color::white(0.16)
+                    Color::white(0.13)
                 } else {
-                    palette::SURFACE
+                    Color::white(0.075)
                 };
                 (
                     f,
@@ -447,18 +517,19 @@ impl<'a, 'g> Ui<'a, 'g> {
                     } else {
                         palette::TEXT_DIM
                     },
-                    Color::white(if resp.hovered { 0.20 } else { 0.11 }),
+                    Color::white(if resp.hovered { 0.22 } else { 0.13 }),
+                    None,
                 )
             }
             PillStyle::Neutral => {
                 let f = if resp.pressed {
-                    Color::white(0.24)
+                    Color::white(0.19)
                 } else if resp.hovered {
-                    Color::white(0.16)
+                    Color::white(0.13)
                 } else {
-                    palette::SURFACE
+                    Color::white(0.075)
                 };
-                (f, palette::TEXT, Color::white(if resp.hovered { 0.22 } else { 0.13 }))
+                (f, palette::TEXT, Color::white(if resp.hovered { 0.22 } else { 0.13 }), None)
             }
             PillStyle::Primary(c) => {
                 let a = if resp.pressed {
@@ -468,21 +539,61 @@ impl<'a, 'g> Ui<'a, 'g> {
                 } else {
                     0.22
                 };
-                (c.with_alpha(a), c, c.with_alpha(if resp.hovered { 0.55 } else { 0.38 }))
+                (c.with_alpha(a), c, c.with_alpha(if resp.hovered { 0.62 } else { 0.45 }), None)
             }
             PillStyle::UtilityAccent(c) => {
                 let f = if resp.pressed {
-                    Color::white(0.24)
+                    Color::white(0.19)
                 } else if resp.hovered {
-                    Color::white(0.16)
+                    Color::white(0.13)
                 } else {
-                    palette::SURFACE
+                    Color::white(0.075)
                 };
-                (f, c, c.with_alpha(if resp.hovered { 0.36 } else { 0.20 }))
+                (f, c, c.with_alpha(if resp.hovered { 0.46 } else { 0.26 }), None)
             }
-            PillStyle::Disabled => (palette::SURFACE, palette::DISABLED, Color::white(0.06)),
+            PillStyle::Disabled => (Color::white(0.055), palette::DISABLED, Color::white(0.07), None),
+            PillStyle::Cta => {
+                let light = self.c.look().light;
+                let ink = if light { palette::ON_ACCENT } else { palette::ON_ACCENT_DARK };
+                let a = if resp.pressed {
+                    0.82
+                } else if resp.hovered {
+                    1.0
+                } else {
+                    0.95
+                };
+                (Color::white(a), ink, Color::white(if resp.hovered { 0.42 } else { 0.20 }), None)
+            }
+            PillStyle::Gradient(a, b) => {
+                let boost = if resp.pressed {
+                    -0.06
+                } else if resp.hovered {
+                    0.10
+                } else {
+                    0.0
+                };
+                let adj = |c: Color| {
+                    if boost > 0.0 {
+                        Color::lerp(c, Color::white(1.0), boost).with_alpha(c.a)
+                    } else if boost < 0.0 {
+                        Color::lerp(c, Color::black(1.0), -boost).with_alpha(c.a)
+                    } else {
+                        c
+                    }
+                };
+                (
+                    a,
+                    palette::ON_ACCENT,
+                    Color::white(if resp.hovered { 0.36 } else { 0.24 }),
+                    Some((adj(a), adj(b))),
+                )
+            }
         };
-        self.c.fill_rrect(r, r.h / 2.0, fill);
+        if let Some((ga, gb)) = grad {
+            self.c.fill_rrect_gradient(r, r.h / 2.0, ga, gb, true);
+        } else {
+            self.c.fill_rrect(r, r.h / 2.0, fill);
+        }
         self.c.stroke_rrect(r.inset(0.5, 0.5), (r.h / 2.0 - 0.5).max(0.0), rim, 1.0);
         let (size, isz) = if small {
             (crate::gfx::ts::FOOTNOTE, 13.0)
@@ -647,7 +758,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         let focused = self.input.focused == Some(id) && self.input.edit.as_ref().is_some_and(|e| e.id == id);
         out.focused = focused;
 
-        // Vẽ giao diện.
+        // Vẽ giao diện kiểu viên thuốc (`.search-input` của Music Hub).
         let bg = if focused {
             look.focus
         } else if resp.hovered {
@@ -655,9 +766,19 @@ impl<'a, 'g> Ui<'a, 'g> {
         } else {
             look.bg
         };
-        self.c.fill_rrect(r, 9.0, bg);
-        if focused {
-            self.c.stroke_rrect(r, 9.0, look.border, 1.0);
+        let rad = if r.h <= 32.0 { r.h / 2.0 } else { 10.0 };
+        self.c.fill_rrect(r, rad, bg);
+        if focused && look.border.a > 0.0 {
+            self.c
+                .stroke_rrect(r.inset(-1.5, -1.5), rad + 1.5, look.border.with_alpha(0.22), 2.0);
+            self.c.stroke_rrect(r.inset(0.5, 0.5), (rad - 0.5).max(0.0), look.border, 1.0);
+        } else if look.bg.a > 0.0 {
+            let idle_rim = if resp.hovered {
+                look.text.with_alpha(0.20)
+            } else {
+                look.text.with_alpha(0.13)
+            };
+            self.c.stroke_rrect(r.inset(0.5, 0.5), (rad - 0.5).max(0.0), idle_rim, 1.0);
         }
         let Some(fe) = self.input.edit.as_mut().filter(|_| focused) else {
             if buf.is_empty() {
@@ -711,17 +832,27 @@ impl<'a, 'g> Ui<'a, 'g> {
             .released
             .filter(|(rid, _)| seekable && *rid == id)
             .map(|(_, p)| frac(p.x));
-        let thick = if (resp.hovered || held.is_some()) && seekable {
-            r.h + 2.0
-        } else {
-            r.h
-        };
+        let hot = (resp.hovered || held.is_some()) && seekable;
+        let thick = if hot { r.h + 2.0 } else { r.h };
         let bar = Rect::new(r.x, r.center().y - thick / 2.0, r.w, thick);
         self.c.fill_rrect(bar, thick / 2.0, palette::TRACK);
         let p = held.or(released).unwrap_or(progress).clamp(0.0, 1.0);
         if p > 0.0 {
-            self.c
-                .fill_rrect(Rect::new(bar.x, bar.y, (bar.w * p).max(thick), bar.h), thick / 2.0, fill);
+            let fw = (bar.w * p).max(thick);
+            let fill_r = Rect::new(bar.x, bar.y, fw, bar.h);
+            let is_gray = fill.r == fill.g && fill.g == fill.b;
+            if is_gray {
+                self.c.fill_rrect(fill_r, thick / 2.0, fill);
+            } else {
+                let end_col = Color::lerp(fill, Color::hex(0x818CF8), 0.35).with_alpha(fill.a);
+                self.c.fill_rrect_gradient(fill_r, thick / 2.0, fill, end_col, true);
+            }
+        }
+        if hot {
+            let knob_x = bar.x + (bar.w * p).clamp(0.0, bar.w);
+            let knob_c = Point::new(knob_x, bar.center().y);
+            self.c.fill_circle_glow(knob_c, 8.0, fill.with_alpha(0.32));
+            self.c.fill_circle(knob_c, 4.5, Color::white(0.96));
         }
         if released.is_some() {
             self.repaint = true;

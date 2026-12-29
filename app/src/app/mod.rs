@@ -404,6 +404,9 @@ unsafe extern "system" fn helper_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
 
 /// Cửa sổ cài đặt: thông điệp của nó đi vào `App::handle_settings` (D106).
 unsafe extern "system" fn settings_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = crate::settings_window::SettingsWindow::pre_wndproc(hwnd, msg, wp, lp) {
+        return r;
+    }
     match with_app(|app| app.handle_settings(msg, wp, lp)) {
         Some(Some(r)) => r,
         _ => DefWindowProcW(hwnd, msg, wp, lp),
@@ -656,7 +659,6 @@ pub struct App {
     glass_preview: Option<GlassPrefs>,
     /// Lớp kính gần nhất đã vẽ có nền sáng: dùng mực tối, kể cả lúc đang đóng băng (D133).
     glass_dark_ink: bool,
-    skin: Option<notchneik_core::rusty_skin::Skin>,
     /// Theo dõi toàn màn hình và cửa sổ nền trước (D93, D94); None nếu
     /// `hide_fullscreen` đang tắt hoặc khởi chạy thất bại.
     fullscreen_watch: Option<services::fullscreen::FullscreenWatcher>,
@@ -833,7 +835,6 @@ impl App {
             capture_restore_notch: false,
             glass_preview: None,
             glass_dark_ink: false,
-            skin: None,
             fullscreen_watch: None,
             pomodoro_pending: false,
             fullscreen_rechecks: 0,
@@ -871,7 +872,6 @@ impl App {
 
     pub(super) fn start(&mut self) {
         self.layout_surface();
-        self.refresh_skin();
         self.st.power = services::power::query();
         // Giá trị đầu tiên lưu lại không thông báo (D89).
         self.charger.update(self.st.power.has_battery, self.st.power.ac_online);
@@ -920,11 +920,7 @@ impl App {
         }
         // Lần đầu tiên, khóa Run được đặt theo đúng cấu hình (mặc định bật);
         // các lần sau chỉ đọc lại, phòng trường hợp bị đổi từ bên ngoài.
-        let addon = crate::addon::layout().is_addon();
-        autostart::report(
-            self.sink.clone(),
-            notchneik_core::addon::autostart_at_start(self.first_run, addon, self.st.settings.autostart),
-        );
+        autostart::report(self.sink.clone(), self.first_run.then_some(self.st.settings.autostart));
         self.schedule_minute_timer();
         // "Bắt đầu cùng NotchNeik" (D126): NotchNeik khởi chạy cùng Windows, nên
         // lúc đó coi như người dùng vừa ngồi vào máy.

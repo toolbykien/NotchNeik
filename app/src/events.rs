@@ -18,7 +18,7 @@ pub const WM_APP_APPBAR: u32 = WM_APP + 4;
 /// Thiết bị D3D11 được tạo trên luồng khác đã sẵn sàng (O30).
 pub const WM_APP_GPU_READY: u32 = WM_APP + 5;
 /// Phiên bản thứ hai gửi lệnh tới cửa sổ phụ (`wParam`:
-/// `notchneik_core::addon::Remote`, `lParam`: phiên bản của nó; D141). Trả về 1 nếu
+/// `notchneik_core::instance::Remote`, `lParam`: phiên bản của nó). Trả về 1 nếu
 /// phiên bản hiện tại sắp thoát.
 pub const WM_APP_REMOTE: u32 = WM_APP + 6;
 
@@ -211,9 +211,6 @@ pub enum AppEvent {
     HubWebPush(String),
     /// Thay đổi giao diện sáng/tối của thanh tiêu đề cửa sổ Music Hub.
     HubThemeChanged(bool),
-    /// Chỉ dùng trong kiểm thử (`NOTCHNEIK_SIMULATE`): câu hỏi khởi động cùng
-    /// Windows của tiện ích bổ sung (D148), không kiểm tra khóa Run.
-    SimAskAutostart,
     /// Bản sao màn hình của lớp kính có các pixel mới (hoặc đã dừng)
     /// (D113).
     Backdrop,

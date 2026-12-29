@@ -61,17 +61,16 @@ const EQ_BAR_W: f32 = 2.2;
 const EQ_GAP: f32 = 2.0;
 const EQ_H: f32 = 14.0;
 
-/// Bộ cân bằng âm thanh căn giữa tại `c`: năm thanh trắng nhấp nhô khi nhạc
-/// đang phát và hạ thấp khi tạm dừng. Khi đang phát sẽ yêu cầu khung hình nền
-/// (ở tốc độ `equalizer::FPS`, ~8 fps, khi notch đóng).
-pub fn draw_equalizer(ui: &mut Ui, c: Point, playing: bool, now: f64) {
+/// Bộ cân bằng âm thanh căn giữa tại `c`: năm thanh nhấp nhô khi nhạc đang
+/// phát và hạ thấp khi tạm dừng. Khi đang phát sẽ yêu cầu khung hình nền.
+pub fn draw_equalizer(ui: &mut Ui, c: Point, playing: bool, now: f64, color: Color) {
     let heights = equalizer::heights(now, playing, EQ_BARS);
     let total_w = EQ_BARS as f32 * EQ_BAR_W + (EQ_BARS - 1) as f32 * EQ_GAP;
     let x0 = c.x - total_w / 2.0;
     for (i, h) in heights.iter().enumerate() {
         let bar_h = (EQ_H * h).max(EQ_BAR_W);
         let x = x0 + i as f32 * (EQ_BAR_W + EQ_GAP);
-        ui.c.fill_rrect(Rect::new(x, c.y - bar_h / 2.0, EQ_BAR_W, bar_h), EQ_BAR_W / 2.0, Color::white(0.95));
+        ui.c.fill_rrect(Rect::new(x, c.y - bar_h / 2.0, EQ_BAR_W, bar_h), EQ_BAR_W / 2.0, color);
     }
     if playing {
         ui.request_live();
@@ -165,7 +164,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             (head, sub)
         }
         PeekKind::LanDropReceived { name } => (name.clone(), RECEIVED_FROM_PHONE.to_string()),
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart => (String::new(), String::new()),
+        PeekKind::Water | PeekKind::Task(_) => (String::new(), String::new()),
     };
     (title, sub)
 }
@@ -253,7 +252,7 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
             ui.c.stroke_circle(icon_c, 16.0, palette::GREEN.with_alpha(0.45), 1.0);
             ui.c.icon(Icon::Check, Rect::from_center(icon_c, 17.0, 17.0), palette::GREEN);
         }
-        PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart => return,
+        PeekKind::Water | PeekKind::Task(_) => return,
     }
     let (title, sub) = system_peek_text(kind);
     ui.c.text(
@@ -297,7 +296,7 @@ pub fn draw_hud(ui: &mut Ui, body: Rect, k: &HudKind) {
             let (icon, fill_a, fill_b) = match k {
                 HudKind::Brightness(_) => (Icon::Sun, palette::YELLOW, palette::ORANGE),
                 _ if muted => (Icon::VolumeMute, Color::white(0.35), Color::white(0.28)),
-                _ => (Icon::Volume, palette::AURORA_CYAN, palette::AURORA_SKY),
+                _ => (Icon::Volume, palette::AURORA_CYAN, Color::hex(0x818CF8)),
             };
             let ic = Point::new(body.x + 22.0, cy);
             if !muted {
@@ -387,48 +386,6 @@ pub fn draw_task_peek(ui: &mut Ui, st: &mut AppState, body: Rect, id: u64) {
     );
     if done.clicked {
         st.cmds.push(Command::Todo(TodoCmd::Check(id)));
-    }
-}
-
-const ASK_TITLE: Text = Text::new("Start with Windows?", "Khởi động cùng Windows?");
-const ASK_SUB: Text = Text::new("Change it in Settings", "Đổi trong Cài đặt");
-const ASK_NO: Text = Text::new("No", "Không");
-const ASK_YES: Text = Text::new("Yes", "Có");
-
-/// Câu hỏi khởi động cùng Windows (D148), 310×60 như các thông báo khác:
-/// tia sét, câu hỏi và nút No / Yes. Không có gì được ghi vào khóa Run cho đến
-/// khi người dùng nhấn Yes.
-pub fn draw_autostart_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
-    let badge_c = Point::new(body.x + 30.0, body.y + 30.0);
-    ui.c.fill_circle_glow(badge_c, 21.0, palette::AURORA_CYAN.with_alpha(0.24));
-    ui.c.fill_circle(badge_c, 16.0, palette::AURORA_CYAN.with_alpha(0.16));
-    ui.c.stroke_circle(badge_c, 16.0, palette::AURORA_CYAN.with_alpha(0.32), 1.0);
-    ui.c.icon(Icon::Bolt, Rect::from_center(badge_c, 17.0, 17.0), palette::AURORA_CYAN);
-    let title = TextStyle::new(12.5).weight(Weight::Semibold);
-    ui.c.text(&ASK_TITLE, at(50.0, 12.0, 160.0, 18.0), &title);
-    ui.c.text(
-        &ASK_SUB,
-        at(50.0, 31.0, 160.0, 14.0),
-        &TextStyle::new(11.0).color(palette::TEXT_DIM),
-    );
-    if ui
-        .pill(wid("peek.ask_no"), at(214.0, 19.0, 40.0, 22.0), &ASK_NO, None, PillStyle::Neutral)
-        .clicked
-    {
-        st.cmds.push(Command::AnswerAutostart(false));
-    }
-    if ui
-        .pill(
-            wid("peek.ask_yes"),
-            at(258.0, 19.0, 42.0, 22.0),
-            &ASK_YES,
-            None,
-            PillStyle::Primary(palette::BLUE),
-        )
-        .clicked
-    {
-        st.cmds.push(Command::AnswerAutostart(true));
     }
 }
 
@@ -634,7 +591,35 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
         ui.request_live_fps(2.0);
     }
     if let Some(m) = st.media.as_ref().filter(|_| st.settings.equalizer) {
-        draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now);
+        let eq_col = if m.is_playing() {
+            let base = m.art_color.unwrap_or(palette::AURORA_SKY);
+            Color::lerp(base, Color::white(1.0), 0.20).with_alpha(0.95)
+        } else {
+            Color::white(0.75)
+        };
+        draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now, eq_col);
+    }
+    // Đường tiến trình mảnh 2 dp sát mép dưới giống `.pill-prog-track` / `.pill-prog-fill` của Music Hub.
+    if body.h >= 24.0 {
+        if let Some(m) = st.media.as_ref().filter(|m| m.is_playing() && m.timeline.has_duration()) {
+            let inset_x = 18.0_f32.min(body.w * 0.25);
+            let track_w = (body.w - 2.0 * inset_x).max(0.0);
+            if track_w > 12.0 {
+                let track = Rect::new(body.x + inset_x, body.bottom() - 3.0, track_w, 2.0);
+                let p = m.timeline.progress_at(st.now).clamp(0.0, 1.0);
+                ui.c.fill_rrect(track, 1.0, Color::white(0.10));
+                if p > 0.005 {
+                    let fw = (track.w * p).max(2.0);
+                    ui.c.fill_rrect_gradient(
+                        Rect::new(track.x, track.y, fw, track.h),
+                        1.0,
+                        palette::AURORA_CYAN,
+                        Color::hex(0x818CF8),
+                        true,
+                    );
+                }
+            }
+        }
     }
 }
 

@@ -82,8 +82,6 @@ pub enum ShelfCmd {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     SaveSettings,
-    /// Câu trả lời cho "Khởi động NotchNeik cùng Windows?" (D148).
-    AnswerAutostart(bool),
     /// Trang Clipboard (D142).
     Clip(ClipCmd),
     /// Ghi chú nhanh & Bookmarks.

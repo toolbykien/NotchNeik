@@ -289,26 +289,31 @@ pub(super) fn about(
     let c = ctl.c();
     let dark = c.card.luminance() < 0.5;
 
-    // Biểu ngữ giới thiệu gọn gàng
-    let hero = p.free_card(ui, ctl, 78.0);
+    // Biểu ngữ giới thiệu phong cách Hero của Music Hub
+    let hero = p.free_card(ui, ctl, 86.0);
     ui.c.clip(hero);
     ui.c.fill_circle_glow(
         Point::new(hero.x + 56.0, hero.center().y),
-        100.0,
-        c.selected.with_alpha(if dark { 0.08 } else { 0.06 }),
+        120.0,
+        Color::hex(0x38BDF8).with_alpha(if dark { 0.14 } else { 0.09 }),
+    );
+    ui.c.fill_circle_glow(
+        Point::new(hero.right() - 48.0, hero.y + 18.0),
+        110.0,
+        Color::hex(0x818CF8).with_alpha(if dark { 0.10 } else { 0.06 }),
     );
     ui.c.unclip();
-    ui.c.stroke_rrect(hero, 10.0, c.selected.with_alpha(0.28), 1.0);
-    crate::settings_window::draw_brand_emblem(ui, Rect::new(hero.x + 18.0, hero.center().y - 21.0, 42.0, 42.0));
-    let tx = hero.x + 74.0;
+    ui.c.stroke_rrect(hero.inset(0.5, 0.5), 13.5, c.selected.with_alpha(0.32), 1.0);
+    crate::settings_window::draw_brand_emblem(ui, Rect::new(hero.x + 18.0, hero.center().y - 22.0, 44.0, 44.0));
+    let tx = hero.x + 76.0;
     ui.c.text(
         "NotchNeik",
-        Rect::new(tx, hero.y + 16.0, 120.0, 26.0),
-        &TextStyle::new(20.0).weight(Weight::Bold).color(c.text),
+        Rect::new(tx, hero.y + 19.0, 126.0, 26.0),
+        &TextStyle::new(21.0).weight(Weight::Bold).color(c.text),
     );
-    let badge = Rect::new(tx + 112.0, hero.y + 20.0, 52.0, 18.0);
-    ui.c.fill_rrect(badge, 9.0, c.selected.with_alpha(0.14));
-    ui.c.stroke_rrect(badge, 9.0, c.selected.with_alpha(0.38), 1.0);
+    let badge = Rect::new(tx + 118.0, hero.y + 23.0, 54.0, 20.0);
+    ui.c.fill_rrect(badge, 10.0, c.selected.with_alpha(0.16));
+    ui.c.stroke_rrect(badge.inset(0.5, 0.5), 9.5, c.selected.with_alpha(0.42), 1.0);
     let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
     ui.c.text(
         &ver,
@@ -317,8 +322,8 @@ pub(super) fn about(
     );
     ui.c.text(
         t!("A living notch for Windows", "Notch thông minh cho Windows"),
-        Rect::new(tx, hero.y + 44.0, (hero.w - 92.0).max(100.0), 18.0),
-        &TextStyle::new(12.0).color(c.text2),
+        Rect::new(tx, hero.y + 48.0, (hero.w - 94.0).max(100.0), 18.0),
+        &TextStyle::new(12.2).color(c.text2),
     );
 
     // Thẻ cập nhật từ GitHub

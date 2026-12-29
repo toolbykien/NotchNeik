@@ -247,7 +247,6 @@ pub struct Gfx {
     pub(super) family: Vec<u16>,
     /// Cách nội dung được tô màu (theme).
     pub(super) look: &'static Look,
-    pub(super) accent: Option<Color>,
     /// Theo kích thước, độ đậm, xuống dòng và ngôn ngữ (locale của DirectWrite, D147).
     pub(super) formats: HashMap<(u32, Weight, bool, notchneik_core::i18n::Lang), IDWriteTextFormat>,
     /// Các layout văn bản kèm số thứ tự khung hình dùng gần nhất.
@@ -400,7 +399,6 @@ impl Gfx {
                 system_family: family.clone(),
                 family,
                 look: &look::CLASSIC,
-                accent: None,
                 formats: HashMap::new(),
                 layouts: HashMap::new(),
                 layout_count: 0,
@@ -485,18 +483,13 @@ impl Gfx {
         Some((desc.Width, desc.Height, out))
     }
 
-    /// Tô màu xanh của NotchNeik bằng `accent` (D157), hoặc giữ nguyên khi `None`.
-    pub fn set_accent(&mut self, accent: Option<Color>) {
-        self.accent = accent;
-    }
-
-    /// Màu thực tế để tô cho `c`: màu của look, thay màu xanh bằng màu nhấn.
+    /// Màu thực tế để tô cho `c`: màu của look.
     pub(super) fn paint(&self, c: Color) -> Color {
-        accented(self.look.paint(c), self.accent)
+        self.look.paint(c)
     }
 
     pub(super) fn paint_text(&self, c: Color) -> Color {
-        accented(self.look.paint_text(c), self.accent)
+        self.look.paint_text(c)
     }
 
     /// Tô màu theo `look` từ khung hình tiếp theo.
@@ -1480,13 +1473,5 @@ impl<G: Clone> ShapeCache<G> {
         }
         self.items.push((segs.to_vec(), fill, g.clone()));
         Ok(g)
-    }
-}
-
-/// `c` với màu nhấn thay cho màu xanh của NotchNeik, nếu có (D157).
-pub(super) fn accented(c: Color, accent: Option<Color>) -> Color {
-    match accent {
-        Some(a) => notchneik_core::rusty_skin::with_accent(c, a),
-        None => c,
     }
 }

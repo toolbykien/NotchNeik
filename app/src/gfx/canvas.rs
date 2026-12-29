@@ -74,11 +74,9 @@ impl<'a> Canvas<'a> {
     /// Chạy `f` với màu giữ nguyên như đã truyền, không áp dụng theme (khuôn mặt riêng của Oyen).
     pub fn unthemed<R>(&mut self, f: impl FnOnce(&mut Canvas<'a>) -> R) -> R {
         let prev = self.g.look;
-        let accent = self.g.accent.take();
         self.g.look = &look::CLASSIC;
         let r = f(self);
         self.g.look = prev;
-        self.g.accent = accent;
         r
     }
 

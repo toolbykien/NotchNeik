@@ -24,15 +24,16 @@ fn group_banner(ui: &mut Ui, ctl: &Ctl, p: &mut Panel, icon: Icon, accent: Color
         ui.c.fill_rect(Rect::new(x, p.y, w, 1.0), c.separator);
         p.y += 16.0;
     }
-    let badge = Rect::new(x, p.y, 26.0, 26.0);
-    ui.c.fill_rrect(badge, 7.5, accent.with_alpha(0.14));
-    ui.c.icon(icon, Rect::from_center(badge.center(), 14.0, 14.0), accent);
+    let badge = Rect::new(x, p.y, 28.0, 28.0);
+    ui.c.fill_rrect(badge, 9.0, accent.with_alpha(0.16));
+    ui.c.stroke_rrect(badge.inset(0.5, 0.5), 8.5, accent.with_alpha(0.30), 1.0);
+    ui.c.icon(icon, Rect::from_center(badge.center(), 14.5, 14.5), accent);
     ui.c.text(
         title,
-        Rect::new(badge.right() + 10.0, p.y + 3.0, (w - 36.0).max(40.0), 20.0),
-        &TextStyle::new(14.0).weight(Weight::Bold).color(c.text),
+        Rect::new(badge.right() + 10.0, p.y + 4.0, (w - 38.0).max(40.0), 20.0),
+        &TextStyle::new(14.5).weight(Weight::Bold).color(c.text),
     );
-    p.y += 34.0;
+    p.y += 36.0;
     p.after_card = false;
 }
 
@@ -105,8 +106,8 @@ pub(super) fn capture_section(
         };
         ui.c.fill_circle(dot_c, 4.0, dot_col);
 
-        // Nút ghi phím tắt.
-        let btn_r = Rect::new(right.x + 22.0, right.center().y - 13.0, 148.0, 26.0);
+        // Nút ghi phím tắt dạng viên thuốc `.pill-btn`.
+        let btn_r = Rect::new(right.x + 22.0, right.center().y - 14.0, 148.0, 28.0);
         let resp = ui.interact(wid_n("set.cap.hk", u64::from(slot_idx)), btn_r, CursorKind::Hand);
         let label = if is_rec {
             t!("Press a key…", "Nhấn tổ hợp phím…").to_string()
@@ -122,8 +123,13 @@ pub(super) fn capture_section(
         } else {
             Color::rgba(c.card.r, c.card.g, c.card.b, 0.55)
         };
-        ui.c.fill_rrect(btn_r, 6.0, bg);
-        ui.c.stroke_rrect(btn_r, 6.0, if is_rec { c.selected } else { c.separator }, 1.0);
+        ui.c.fill_rrect(btn_r, btn_r.h / 2.0, bg);
+        ui.c.stroke_rrect(
+            btn_r.inset(0.5, 0.5),
+            btn_r.h / 2.0 - 0.5,
+            if is_rec { c.selected } else { c.border },
+            1.0,
+        );
         ui.c.text(
             &label,
             btn_r,

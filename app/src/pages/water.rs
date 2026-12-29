@@ -56,7 +56,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     ui.c.fill_rrect(bar, bar.h / 2.0, palette::TRACK);
     if pct > 0 {
         let fill = Rect::new(bar.x, bar.y, (bar.w * pct as f32 / 100.0).max(bar.h), bar.h);
-        ui.c.fill_rrect_gradient(fill, bar.h / 2.0, palette::AURORA_CYAN, palette::WATER, true);
+        ui.c.fill_rrect_gradient(fill, bar.h / 2.0, palette::AURORA_CYAN, palette::AURORA_SKY, true);
     }
 
     let mut cmds = Vec::new();
@@ -87,8 +87,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // Biểu đồ: chiều cao từng giờ so với giờ cao nhất (hoặc hai ngụm,
     // để chỉ một ngụm không làm đầy cột).
     let card = at(CHART_CARD);
-    ui.c.fill_rrect(card, 10.0, Color::white(0.04));
-    ui.c.stroke_rrect(card.inset(0.5, 0.5), 9.5, Color::white(0.08), 1.0);
+    ui.c.fill_rrect(card, 12.0, Color::white(0.055));
+    ui.c.stroke_rrect(card.inset(0.5, 0.5), 11.5, Color::white(0.11), 1.0);
     let hours = by_hour(&st.store.water, today);
     let chart = at(CHART);
     let slot = chart.w / 24.0;

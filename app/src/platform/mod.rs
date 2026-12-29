@@ -2,10 +2,10 @@
 
 #[macro_use]
 pub mod plog;
-pub mod addon;
 pub mod autostart;
 pub mod clock;
 pub mod dragdrop;
+pub mod instance;
 pub mod language;
 pub mod paths;
 pub mod saver;

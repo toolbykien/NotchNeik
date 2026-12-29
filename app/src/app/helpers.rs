@@ -75,7 +75,6 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Lyrics => pages::draw_lyrics_mode(ui, st, body),
         Mode::Peek(PeekKind::Water) => activities::draw_water_peek(ui, st, body),
         Mode::Peek(PeekKind::Task(id)) => activities::draw_task_peek(ui, st, body, *id),
-        Mode::Peek(PeekKind::AskAutostart) => activities::draw_autostart_peek(ui, st, body),
         Mode::Peek(k) => activities::draw_system_peek(ui, body, k),
         Mode::Hud(k) => activities::draw_hud(ui, body, k),
         Mode::Rest => {
@@ -469,13 +468,12 @@ pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::LanDropReceived { .. } => "landrop received",
         PeekKind::Water => "water",
         PeekKind::Task(_) => "task",
-        PeekKind::AskAutostart => "autostart question",
     }
 }
 
 /// Thông báo có phải là lời nhắc (uống nước hoặc "Time's up") kèm nút bấm và hàng đợi không.
 pub(super) fn is_reminder(kind: &PeekKind) -> bool {
-    matches!(kind, PeekKind::Water | PeekKind::Task(_) | PeekKind::AskAutostart)
+    matches!(kind, PeekKind::Water | PeekKind::Task(_))
 }
 
 /// Trang sẽ mở khi nhấp vào thông báo ở vùng ngoài các nút bấm.
@@ -639,7 +637,6 @@ pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::LanDropReceived { .. } => s.pages.shelf,
         PeekKind::Water => s.pages.water && s.water.reminders,
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
-        PeekKind::AskAutostart => true,
     }
 }
 

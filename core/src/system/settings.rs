@@ -670,8 +670,6 @@ pub struct Settings {
     pub settings_version: u32,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub autostart: bool,
-    #[serde(deserialize_with = "or_bool::<_, false>")]
-    pub autostart_asked: bool,
     #[serde(deserialize_with = "or_bool::<_, true>")]
     pub mascot: bool,
     #[serde(deserialize_with = "or_bool::<_, false>")]
@@ -685,8 +683,6 @@ pub struct Settings {
     /// mọi kiểu giao diện (v3, D117). Hiệu ứng kính chỉ chạy khi bật tùy chọn này (D118).
     #[serde(deserialize_with = "or_bool::<_, false>")]
     pub hide_in_capture: bool,
-    #[serde(deserialize_with = "or_bool::<_, false>")]
-    pub follow_rusty_skin: bool,
     #[serde(deserialize_with = "lenient")]
     pub monitor: MonitorChoice,
     #[serde(deserialize_with = "lenient")]
@@ -839,14 +835,12 @@ impl Default for Settings {
             scale: 1.0,
             hide_fullscreen: true,
             hide_in_capture: false,
-            follow_rusty_skin: false,
             monitor: MonitorChoice::Primary,
             pomodoro: PomodoroSettings::default(),
             water: WaterSettings::default(),
             lyrics_mode: true,
             language: Language::En,
             language_chosen: false,
-            autostart_asked: false,
             pages: PageToggles::default(),
             default_page: DefaultPage::Remember,
             notices: NoticeToggles::default(),
@@ -1641,11 +1635,6 @@ b	c"
         assert!(s.minimal);
         assert_eq!(s.water.goal_ml, 1500);
         assert_eq!(s.monitor, MonitorChoice::Primary);
-        assert!(!s.follow_rusty_skin, "tệp cũ không tự theo skin");
-        let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":true}"#).unwrap();
-        assert!(s.follow_rusty_skin);
-        let s: Settings = serde_json::from_str(r#"{"follow_rusty_skin":"sí"}"#).unwrap();
-        assert!(!s.follow_rusty_skin, "giá trị không hợp lệ thì lấy mặc định");
     }
 
     #[test]

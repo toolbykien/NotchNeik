@@ -42,7 +42,7 @@ const TOP: f32 = 14.0;
 /// Khoảng đệm ngang bên trong vùng nội dung căn giữa.
 const BENTO_PAD: f32 = 16.0;
 /// Khoảng cách dọc giữa các thẻ.
-const BENTO_GAP: f32 = 10.0;
+const BENTO_GAP: f32 = 12.0;
 
 struct Panel {
     x: f32,
@@ -60,13 +60,13 @@ impl Panel {
         let mut rects = Vec::with_capacity(rows.len());
         for kind in rows {
             let h = match kind {
-                RowKind::Plain => 40.0,
-                RowKind::TwoLine => 52.0,
+                RowKind::Plain => 42.0,
+                RowKind::TwoLine => 54.0,
             };
             rects.push(Rect::new(x, y, w, h));
             y += h;
         }
-        let group = Rect::new(x, self.y, w, (y - self.y).max(40.0));
+        let group = Rect::new(x, self.y, w, (y - self.y).max(42.0));
         card(ui, group, &rects, ctl.c());
         self.y = group.bottom() + BENTO_GAP;
         self.after_card = true;
@@ -96,21 +96,22 @@ impl Panel {
         r
     }
 
-    /// Tiêu đề mục chữ nhỏ kèm chấm tròn chỉ báo màu Aurora.
+    /// Tiêu đề mục chữ nhỏ kèm thanh dọc sáng màu Aurora.
     fn header(&mut self, ui: &mut Ui, ctl: &Ctl, text: &str) {
         let c = ctl.c();
         if self.after_card {
             self.y += 4.0;
         }
-        let dot = Point::new(self.x + BENTO_PAD + 5.0, self.y + 7.5);
-        ui.c.fill_circle(dot, 2.5, c.selected);
+        let bar = Rect::new(self.x + BENTO_PAD + 3.0, self.y + 2.0, 3.0, 11.0);
+        ui.c.fill_circle_glow(bar.center(), 7.0, c.selected.with_alpha(0.28));
+        ui.c.fill_rrect(bar, 1.5, c.selected);
         let st = TextStyle::new(11.0).weight(Weight::Bold).color(c.text2);
         ui.c.text(
             &text.to_uppercase(),
-            Rect::new(self.x + BENTO_PAD + 14.0, self.y, self.w - 2.0 * BENTO_PAD - 16.0, 15.0),
+            Rect::new(self.x + BENTO_PAD + 13.0, self.y, self.w - 2.0 * BENTO_PAD - 16.0, 15.0),
             &st,
         );
-        self.y += 20.0;
+        self.y += 22.0;
         self.after_card = false;
     }
 

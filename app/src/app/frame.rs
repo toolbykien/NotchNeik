@@ -290,21 +290,94 @@ impl App {
                     None
                 };
                 if !glassy {
-                    let border = if music_glow.is_some() { None } else { Some(canvas.look().border) };
-                    canvas.notch(body, geom.r, shoulder, palette::ISLAND, border);
-                    if style == notchneik_core::settings::Style::Smoke {
+                    let is_classic_dark = !dark_ink && style == notchneik_core::settings::Style::Classic;
+                    let is_smoke_dark = !dark_ink && style == notchneik_core::settings::Style::Smoke;
+                    if is_classic_dark {
+                        canvas.notch(body, geom.r, shoulder, palette::ISLAND, None);
                         canvas.push_shape_mask(body, geom.r, shoulder);
                         canvas.unthemed(|c| {
-                            let sheen_h = (body.h * 0.45).max(12.0);
-                            c.fill_rrect_gradient(
-                                Rect::new(body.x - shoulder, body.y, body.w + 2.0 * shoulder, sheen_h),
-                                0.0,
-                                Color::white(0.08),
-                                Color::white(0.0),
-                                false,
-                            );
+                            if shoulder <= 0.0 {
+                                c.fill_rrect_gradient(
+                                    body,
+                                    0.0,
+                                    Color::hex(0x070A12).with_alpha(0.46),
+                                    Color::hex(0x020306).with_alpha(0.24),
+                                    false,
+                                );
+                                let inset_x = geom.r.min(body.w * 0.45);
+                                if body.right() - inset_x > body.x + inset_x + 4.0 {
+                                    c.line(
+                                        Point::new(body.x + inset_x, body.y + 1.0),
+                                        Point::new(body.right() - inset_x, body.y + 1.0),
+                                        Color::white(0.11),
+                                        1.0,
+                                    );
+                                }
+                            } else if body.h >= 36.0 {
+                                c.fill_rrect_gradient(
+                                    Rect::new(body.x - shoulder, body.y, body.w + 2.0 * shoulder, body.h),
+                                    0.0,
+                                    Color::rgba(0.016, 0.022, 0.040, 0.0),
+                                    Color::rgba(0.018, 0.025, 0.046, 0.34),
+                                    false,
+                                );
+                            }
+                            if self.expanded && body.h >= 100.0 {
+                                let left_glow = if matches!(mode, Mode::Open(PageKind::Music) | Mode::Lyrics) {
+                                    self.st.media.as_ref().and_then(|m| m.art_color).unwrap_or(palette::AURORA_SKY)
+                                } else {
+                                    palette::AURORA_SKY
+                                };
+                                c.fill_circle_glow(
+                                    Point::new(body.x + body.w * 0.18, body.y + 14.0),
+                                    (body.w * 0.42).min(240.0),
+                                    left_glow.with_alpha(0.042),
+                                );
+                                c.fill_circle_glow(
+                                    Point::new(body.x + body.w * 0.84, body.y + 12.0),
+                                    (body.w * 0.36).min(200.0),
+                                    Color::hex(0x818CF8).with_alpha(0.028),
+                                );
+                            }
                         });
                         canvas.pop_shape_mask();
+                        if music_glow.is_none() {
+                            canvas.notch_border(body, geom.r, shoulder, Color::white(0.11), 1.0);
+                        }
+                    } else {
+                        let border = if music_glow.is_some() { None } else { Some(canvas.look().border) };
+                        canvas.notch(body, geom.r, shoulder, palette::ISLAND, border);
+                        if is_smoke_dark {
+                            canvas.push_shape_mask(body, geom.r, shoulder);
+                            canvas.unthemed(|c| {
+                                let sheen_h = (body.h * 0.45).max(12.0);
+                                c.fill_rrect_gradient(
+                                    Rect::new(body.x - shoulder, body.y, body.w + 2.0 * shoulder, sheen_h),
+                                    0.0,
+                                    Color::white(0.08),
+                                    Color::white(0.0),
+                                    false,
+                                );
+                                if self.expanded && body.h >= 100.0 {
+                                    let left_glow = if matches!(mode, Mode::Open(PageKind::Music) | Mode::Lyrics) {
+                                        self.st.media.as_ref().and_then(|m| m.art_color).unwrap_or(palette::AURORA_SKY)
+                                    } else {
+                                        palette::AURORA_SKY
+                                    };
+                                    c.fill_circle_glow(
+                                        Point::new(body.x + body.w * 0.18, body.y + 14.0),
+                                        (body.w * 0.42).min(240.0),
+                                        left_glow.with_alpha(0.09),
+                                    );
+                                    c.fill_circle_glow(
+                                        Point::new(body.x + body.w * 0.84, body.y + 12.0),
+                                        (body.w * 0.36).min(200.0),
+                                        Color::hex(0x818CF8).with_alpha(0.065),
+                                    );
+                                }
+                            });
+                            canvas.pop_shape_mask();
+                        }
                     }
                 }
                 if let Some((color, width)) = music_glow {
@@ -921,9 +994,6 @@ impl App {
     /// Tùy chỉnh của loại kính đang chọn, hoặc giá trị đang kéo trong Cài đặt
     /// (xem trước trực tiếp, D133). Nếu không dùng kính thì trả mặc định Lỏng (không dùng tới).
     pub(super) fn glass_prefs(&self) -> GlassPrefs {
-        if let Some(skin) = self.skin {
-            return skin.glass;
-        }
         let style = self.st.settings.style;
         self.glass_preview
             .or_else(|| self.st.settings.glass_prefs(style).copied())
@@ -931,33 +1001,7 @@ impl App {
     }
 
     pub(super) fn style(&self) -> notchneik_core::settings::Style {
-        self.skin.map_or(self.st.settings.style, |s| s.style)
-    }
-
-    pub(super) fn refresh_skin(&mut self) {
-        let on = self.st.settings.follow_rusty_skin && crate::addon::layout().is_addon() && !self.simulate;
-        let skin = on.then(crate::addon::rusty_skin);
-        if skin == self.skin {
-            return;
-        }
-        match skin {
-            Some(s) => pinfo!(
-                "skin: Mahpneik, {} {:?} with accent #{:06X}",
-                if s.dark { "dark" } else { "light" },
-                s.style,
-                s.notch_accent
-            ),
-            None => pinfo!("skin: NotchNeik's own"),
-        }
-        self.skin = skin;
-        self.gfx.set_accent(skin.map(|s| Color::hex(s.notch_accent)));
-        if !self.glass_wanted() {
-            self.glass.stop(self.hwnd, &mut self.gfx);
-        }
-        self.request_frame();
-        if let Some(w) = &mut self.settings_win {
-            w.set_skin(skin);
-        }
+        self.st.settings.style
     }
 
     /// Notch đang mở hoặc toàn màn hình: lời nhắc chờ tới lượt, mọi thứ khác bị bỏ qua (D88).
@@ -1240,9 +1284,8 @@ impl App {
             return;
         }
         match crate::settings_window::SettingsWindow::open(&self.monitor, self.simulate) {
-            Ok(mut w) => {
+            Ok(w) => {
                 pinfo!("settings: open");
-                w.set_skin(self.skin);
                 self.settings_win = Some(w);
                 self.check_update_on_settings_open();
             }

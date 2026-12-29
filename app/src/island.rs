@@ -19,8 +19,8 @@ pub const MAX_SHOULDER: f32 = 22.0;
 /// số nguyên pixel ở tỷ lệ 150%.
 pub const HIT_MARGIN: f32 = 12.0;
 /// Khoảng trống dành dưới notch cho thanh tab nổi tách rời và nhãn chú giải
-/// khi di chuột (7 khe hở + 28 dock + 5 khe hở + 20 tooltip + 4 lề).
-pub const DETACHED_DOCK_ROOM: f32 = 64.0;
+/// khi di chuột (7 khe hở + 30 dock + 5 khe hở + 20 tooltip + 4 lề).
+pub const DETACHED_DOCK_ROOM: f32 = 66.0;
 /// Khoảng hở từ mép trên màn hình xuống đỉnh viên thuốc ở chế độ nổi (dp).
 pub const FLOATING_TOP_GAP: f32 = 8.0;
 /// Khoảng hở khi ở chế độ tối giản (vạch mảnh nổi) trong kiểu viên thuốc nổi (dp).

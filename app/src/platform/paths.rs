@@ -4,12 +4,10 @@
 //! - Bộ nhớ đệm và log:   `%LOCALAPPDATA%\NotchNeik\`
 //!
 //! `NOTCHNEIK_HOME` thay thế cho cả hai (dành cho kiểm thử cô lập).
-//! Các thư mục của Notchi và StaBar được chuyển sang thư mục của NotchNeik khi khởi động (`migrate_from_legacy`).
 
 use std::path::PathBuf;
 
 const APP_DIR: &str = "NotchNeik";
-const LEGACY_DIRS: &[&str] = &["Notchi", "StaBar"];
 
 fn home_override() -> Option<PathBuf> {
     std::env::var_os("NOTCHNEIK_HOME").map(PathBuf::from)
@@ -109,66 +107,9 @@ pub fn audio_cache_dir() -> PathBuf {
     cache_dir().join("audio_cache")
 }
 
-/// Di chuyển `old` sang `new` nếu thư mục cũ tồn tại và thư mục mới chưa có; cho biết đã di chuyển chưa.
-fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<bool> {
-    if new.exists() || !old.is_dir() {
-        return Ok(false);
-    }
-    std::fs::rename(old, new)?;
-    Ok(true)
-}
-
-/// Khi chuyển từ Notchi hoặc StaBar sang NotchNeik: các thư mục thiết lập, dữ
-/// liệu, bộ nhớ đệm và log cũ được chuyển thành thư mục của NotchNeik đúng một
-/// lần. Được gọi trước khi mở log; trả về những gì đã chuyển để ghi log sau.
-pub fn migrate_from_legacy() -> Vec<String> {
-    if home_override().is_some() {
-        return Vec::new();
-    }
-    let mut moved = Vec::new();
-    for var in ["APPDATA", "LOCALAPPDATA"] {
-        let base = env_dir(var);
-        for legacy in LEGACY_DIRS {
-            match migrate_dir(&base.join(legacy), &base.join(APP_DIR)) {
-                Ok(true) => {
-                    moved.push(format!("%{var}%\\{legacy} moved to NotchNeik"));
-                    break;
-                }
-                Ok(false) => {}
-                Err(e) => moved.push(format!("%{var}%\\{legacy} could not move: {e}")),
-            }
-        }
-    }
-    moved
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_old_folder_moves_once() {
-        let base = std::env::temp_dir().join(format!("notchneik-migrate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let (old, new) = (base.join("StaBar"), base.join("NotchNeik"));
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("data.json"), "{}").unwrap();
-        assert!(migrate_dir(&old, &new).unwrap(), "phải được di chuyển");
-        assert!(new.join("data.json").is_file() && !old.exists());
-        // Nếu thư mục mới đã tồn tại thì không đụng gì cả.
-        std::fs::create_dir_all(&old).unwrap();
-        assert!(!migrate_dir(&old, &new).unwrap());
-        assert!(old.exists());
-        // Cũng di chuyển từ Notchi khi chưa có NotchNeik.
-        let (old_notchi, new_notchi) = (base.join("Notchi"), base.join("NotchNeik2"));
-        std::fs::create_dir_all(&old_notchi).unwrap();
-        std::fs::write(old_notchi.join("settings.json"), "{}").unwrap();
-        assert!(migrate_dir(&old_notchi, &new_notchi).unwrap());
-        assert!(new_notchi.join("settings.json").is_file() && !old_notchi.exists());
-        // Không có thư mục cũ thì không làm gì.
-        assert!(!migrate_dir(&base.join("nada"), &base.join("otra")).unwrap());
-        let _ = std::fs::remove_dir_all(&base);
-    }
 
     #[test]
     fn folders_carry_the_product_name() {

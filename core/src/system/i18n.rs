@@ -102,14 +102,9 @@ impl Drop for Scoped {
     }
 }
 
-/// Ngôn ngữ được chọn: ưu tiên ngôn ngữ đã chọn; nếu không có, lấy của Rusty
-/// Files nếu được cố định; nếu không, lấy của Windows.
-pub fn resolve(chosen: Option<Lang>, rusty_files: Option<Lang>, windows: Lang) -> Lang {
-    chosen.or(rusty_files).unwrap_or(windows)
-}
-
-pub fn rusty_files_lang(settings_toml: &str) -> Option<Lang> {
-    crate::addon::fixed(crate::addon::rusty_files_value(settings_toml, "language")).map(Lang::from_tag)
+/// Ngôn ngữ được chọn: ưu tiên ngôn ngữ đã chọn; nếu không có, lấy của Windows.
+pub fn resolve(chosen: Option<Lang>, windows: Lang) -> Lang {
+    chosen.unwrap_or(windows)
 }
 
 /// Các tùy chọn của danh sách "Ngôn ngữ" trong Cài đặt, theo thứ tự: Hệ thống,
@@ -217,26 +212,11 @@ mod tests {
     }
 
     #[test]
-    fn the_chosen_one_wins_then_rusty_files_then_windows() {
-        assert_eq!(resolve(Some(Lang::En), Some(Lang::Vi), Lang::Vi), Lang::En);
-        assert_eq!(resolve(Some(Lang::Vi), Some(Lang::En), Lang::En), Lang::Vi);
-        assert_eq!(resolve(None, Some(Lang::Vi), Lang::En), Lang::Vi);
-        assert_eq!(resolve(None, Some(Lang::En), Lang::Vi), Lang::En);
-        assert_eq!(resolve(None, None, Lang::En), Lang::En);
-        assert_eq!(resolve(None, None, Lang::Vi), Lang::Vi);
-    }
-
-    #[test]
-    fn rusty_files_settings_give_a_language_only_when_it_is_fixed() {
-        assert_eq!(rusty_files_lang("theme = \"dark\"\nlanguage = \"vi-VN\"\n"), Some(Lang::Vi));
-        assert_eq!(rusty_files_lang("language=\"de-DE\""), Some(Lang::En));
-        assert_eq!(rusty_files_lang("language = \"tr\"\r\n"), Some(Lang::En));
-        assert_eq!(rusty_files_lang("language = \"system\""), None);
-        assert_eq!(rusty_files_lang("language = \"\""), None);
-        assert_eq!(rusty_files_lang("languages = 3\n"), None);
-        assert_eq!(rusty_files_lang(""), None);
-        // Giá trị nằm trong một bảng không phải là ngôn ngữ của ứng dụng.
-        assert_eq!(rusty_files_lang("[viewer]\nlanguage = \"vi\"\n"), None);
+    fn the_chosen_one_wins_otherwise_windows() {
+        assert_eq!(resolve(Some(Lang::En), Lang::Vi), Lang::En);
+        assert_eq!(resolve(Some(Lang::Vi), Lang::En), Lang::Vi);
+        assert_eq!(resolve(None, Lang::En), Lang::En);
+        assert_eq!(resolve(None, Lang::Vi), Lang::Vi);
     }
 
     #[test]

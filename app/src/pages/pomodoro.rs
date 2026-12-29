@@ -79,7 +79,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     ] {
         let br = at(rect);
         let resp = ui.interact(wid(key), br, CursorKind::Hand);
-        ui.c.fill_circle(br.center(), br.h / 2.0, Color::white(if resp.hovered { 0.16 } else { 0.08 }));
+        ui.c.fill_circle(br.center(), br.h / 2.0, Color::white(if resp.hovered { 0.14 } else { 0.075 }));
+        ui.c.stroke_circle(
+            br.center(),
+            br.h / 2.0 - 0.5,
+            Color::white(if resp.hovered { 0.22 } else { 0.12 }),
+            1.0,
+        );
         ui.c.icon(
             icon,
             Rect::from_center(br.center(), 13.0, 13.0),
@@ -109,10 +115,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         cmds.push(PomodoroCmd::SetPhase(Phase::ShortBreak));
     }
     let play = if p.is_running() { Icon::Pause } else { Icon::Play };
-    if ui
-        .pill(wid("pomodoro.play"), at(PLAY_PILL), "", Some(play), PillStyle::Primary(color))
-        .clicked
-    {
+    if p.is_running() {
+        let pr = at(PLAY_PILL);
+        ui.c.fill_circle_glow(pr.center(), pr.w * 0.62, color.with_alpha(0.24));
+    }
+    if ui.pill(wid("pomodoro.play"), at(PLAY_PILL), "", Some(play), PillStyle::Cta).clicked {
         cmds.push(PomodoroCmd::Toggle);
     }
     let focus_style = if p.phase.is_break() {

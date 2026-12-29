@@ -19,9 +19,6 @@ impl App {
         if (old.language_chosen, old.language) != (new.language_chosen, new.language) {
             self.reapply_language();
         }
-        if old.follow_rusty_skin != new.follow_rusty_skin {
-            self.refresh_skin();
-        }
         if old.landrop_save_dir != new.landrop_save_dir {
             if let Some(server) = &self.landrop {
                 server.update_save_dir(services::landrop::resolved_save_dir(&new.landrop_save_dir));
@@ -706,28 +703,7 @@ impl App {
                 Command::Note(c) => self.note_cmd(c),
                 Command::SaveStore => self.store_changed(),
                 Command::SetAutostart(on) => {
-                    // Đổi thủ công cũng được tính là đã trả lời (D148).
-                    if !self.st.settings.autostart_asked {
-                        self.st.settings.autostart_asked = true;
-                        self.save_settings();
-                    }
-                    if self.peek == Some(PeekKind::AskAutostart) {
-                        self.end_peek();
-                    }
                     autostart::report(self.sink.clone(), Some(on));
-                }
-                Command::AnswerAutostart(on) => {
-                    pinfo!("autostart: answered {}", if on { "yes" } else { "no" });
-                    self.st.settings.autostart = on;
-                    self.st.settings.autostart_asked = true;
-                    self.save_settings();
-                    if on {
-                        autostart::report(self.sink.clone(), Some(true));
-                    }
-                    if self.peek == Some(PeekKind::AskAutostart) {
-                        self.end_peek();
-                    }
-                    self.refresh_settings_window();
                 }
                 Command::SetPage(p) => self.set_page(p),
                 Command::Drink => self.drink(),

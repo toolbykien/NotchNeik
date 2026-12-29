@@ -38,9 +38,12 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     };
     let dot_col = if paused { palette::YELLOW } else { palette::RED };
 
-    // Khối trái: chấm trạng thái, nhãn trạng thái, đồng hồ lớn và thông số định dạng.
-    let left_x = body.x + 24.0;
-    let dot_c = Point::new(left_x + 5.0, body.y + 53.0);
+    // Khối trái: thẻ kính chứa chấm trạng thái, nhãn trạng thái, đồng hồ lớn và thông số định dạng.
+    let card_r = Rect::new(body.x + 18.0, body.y + 40.0, 196.0, 88.0);
+    ui.c.fill_rrect(card_r, 12.0, notchneik_core::geom::Color::white(0.055));
+    ui.c.stroke_rrect(card_r.inset(0.5, 0.5), 11.5, notchneik_core::geom::Color::white(0.10), 1.0);
+    let left_x = body.x + 30.0;
+    let dot_c = Point::new(left_x + 5.0, body.y + 56.0);
     if !paused {
         ui.c.fill_circle_glow(dot_c, 8.5, dot_col.with_alpha(0.32 * pulse));
     }
@@ -49,7 +52,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let status_text = if paused { STATUS_PAUSED.get() } else { STATUS_REC.get() };
     ui.c.text(
         status_text,
-        Rect::new(left_x + 16.0, body.y + 44.0, 170.0, 18.0),
+        Rect::new(left_x + 16.0, body.y + 47.0, 154.0, 18.0),
         &TextStyle::new(12.0).weight(Weight::Semibold).color(dot_col),
     );
 
@@ -59,7 +62,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     } else {
         TextStyle::display().tabular().color(palette::TEXT)
     };
-    ui.c.text(&timer, Rect::new(left_x, body.y + 66.0, 184.0, 38.0), &timer_style);
+    ui.c.text(&timer, Rect::new(left_x, body.y + 66.0, 174.0, 38.0), &timer_style);
 
     let fps = if st.settings.capture.record_fps >= 60 { 60 } else { 30 };
     let has_audio = st.settings.capture.record_system_audio || st.settings.capture.record_mic_audio;
@@ -67,7 +70,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let subtitle = format!("{codec} · {fps} fps");
     ui.c.text(
         &subtitle,
-        Rect::new(left_x, body.y + 108.0, 190.0, 16.0),
+        Rect::new(left_x, body.y + 105.0, 174.0, 16.0),
         &TextStyle::new(10.5).color(palette::TEXT_DIM),
     );
 

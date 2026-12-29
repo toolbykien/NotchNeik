@@ -191,7 +191,6 @@ impl App {
             self.track_leave();
         }
         self.sync_leave_check_timer();
-        self.refresh_skin();
         // Mở do con trỏ quay lại, nhấp chuột hoặc từ khay hệ thống: máy trạng
         // thái phải biết, nếu không lần rời chuột tới sẽ không đóng được notch.
         self.hover.open_now();

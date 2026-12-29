@@ -29,7 +29,7 @@ const FORWARD: &str = "+10";
 /// Cỡ chữ cho tên nghệ sĩ và album.
 const ARTIST_SIZE: f32 = 11.5;
 /// Bo góc ảnh bìa và tỷ lệ thu phóng khi tạm dừng.
-const ART_RADIUS: f32 = 10.0;
+const ART_RADIUS: f32 = 12.0;
 const ART_PAUSED_SCALE: f32 = 0.94;
 /// Độ dày của thanh tiến trình và thanh trượt âm lượng.
 const BAR_THICK: f32 = 4.0;
@@ -101,12 +101,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
                 if m.is_playing() {
                     ui.c.fill_circle_glow(art_r.center(), art_r.w.max(art_r.h) * 0.72, img.accent_color().with_alpha(0.28));
                 }
+                ui.c.fill_rrect(art_r.offset(0.0, 3.0), ART_RADIUS, Color::black(0.28));
                 ui.c.image(img, art_r, ART_RADIUS);
                 ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.16), 1.0);
             }
             None => {
                 ui.c.fill_rrect(art_r, ART_RADIUS, palette::SURFACE);
-                ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.12), 1.0);
+                ui.c.stroke_rrect(art_r.inset(0.5, 0.5), ART_RADIUS - 0.5, Color::white(0.13), 1.0);
                 ui.c.icon(Icon::Music, Rect::from_center(art_r.center(), 26.0, 26.0), palette::TEXT_DIM);
             }
         }
@@ -145,7 +146,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     // --- thanh tiến trình và thời gian (chỉ khi biết thời lượng)
     if m.timeline.has_duration() {
         let bar = Rect::new(l.bar.x, l.bar.center().y - BAR_THICK / 2.0, l.bar.w, BAR_THICK);
-        let fill = m.art_color.unwrap_or(palette::BLUE);
+        let fill = m.art_color.unwrap_or(palette::AURORA_SKY);
         let scrub = ui.progress_bar(wid("music.bar"), bar, m.timeline.progress_at(now), fill, m.can_seek);
         // Trong khi kéo, thời gian chạy theo vị trí con trỏ kéo.
         let shown = match scrub.held {
@@ -172,11 +173,11 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         cmds.push(Command::Media(MediaCmd::Prev));
     }
     let play_icon = if m.is_playing() { Icon::Pause } else { Icon::Play };
-    let play_style = if m.can_play_pause {
-        PillStyle::Primary(m.art_color.unwrap_or(palette::BLUE))
-    } else {
-        PillStyle::Disabled
-    };
+    if m.can_play_pause && m.is_playing() {
+        let glow = m.art_color.unwrap_or(palette::AURORA_SKY);
+        ui.c.fill_circle_glow(l.play.center(), l.play.w * 0.62, glow.with_alpha(0.24));
+    }
+    let play_style = if m.can_play_pause { PillStyle::Cta } else { PillStyle::Disabled };
     if ui.pill(wid("music.play"), l.play, "", Some(play_icon), play_style).clicked && m.can_play_pause {
         cmds.push(Command::Media(MediaCmd::PlayPause));
     }
@@ -232,7 +233,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
     // --- mở cửa sổ Music Hub (nằm cạnh phía ngoài nút âm lượng)
     if l.hub_btn.w > 0.0
         && ui
-            .pill(wid("music.hub"), l.hub_btn, "", Some(Icon::Expand), PillStyle::Utility)
+            .pill(
+                wid("music.hub"),
+                l.hub_btn,
+                "",
+                Some(Icon::Expand),
+                PillStyle::UtilityAccent(palette::AURORA_SKY),
+            )
             .clicked
     {
         cmds.push(Command::OpenMusicHub);
@@ -443,7 +450,7 @@ fn draw_recognize_strip(ui: &mut Ui, rec: &RecognizeState, now: f64, r: Rect, cm
 fn lyrics_button_style(lyrics_mode: bool, lyrics: &LyricsState, track_key: &str) -> PillStyle {
     let found = lyrics.status == LyricsStatus::Found && lyrics.track_key == track_key && lyrics.lyrics.is_some();
     if lyrics_mode || found {
-        PillStyle::UtilityAccent(palette::BLUE)
+        PillStyle::UtilityAccent(palette::AURORA_SKY)
     } else {
         PillStyle::Utility
     }
@@ -457,24 +464,24 @@ fn draw_nothing(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         body.w
     };
     let cx = body.x + w * 0.5;
-    ui.c.icon(
-        Icon::Music,
-        Rect::from_center(Point::new(cx, body.y + 42.0), 20.0, 20.0),
-        palette::TEXT_FAINT,
-    );
+    let badge_c = Point::new(cx, body.y + 48.0);
+    ui.c.fill_circle_glow(badge_c, 28.0, palette::AURORA_SKY.with_alpha(0.18));
+    ui.c.fill_circle(badge_c, 18.0, palette::AURORA_SKY.with_alpha(0.14));
+    ui.c.stroke_circle(badge_c, 17.5, palette::AURORA_SKY.with_alpha(0.30), 1.0);
+    ui.c.icon(Icon::Music, Rect::from_center(badge_c, 18.0, 18.0), palette::AURORA_SKY);
     ui.c.text(
         &NOTHING_PLAYING,
-        Rect::new(body.x, body.y + 56.0, w, 22.0),
-        &TextStyle::headline().weight(Weight::Regular).color(palette::TEXT_DIM).center(),
+        Rect::new(body.x, body.y + 70.0, w, 20.0),
+        &TextStyle::headline().weight(Weight::Medium).color(palette::TEXT_DIM).center(),
     );
-    let hub_r = Rect::from_center(Point::new(cx, body.y + 102.0), 146.0, 28.0);
+    let hub_r = Rect::from_center(Point::new(cx, body.y + 112.0), 152.0, 30.0);
     if ui
         .pill(
             wid("music.hub"),
             hub_r,
             &OPEN_MUSIC_HUB,
             Some(Icon::Expand),
-            PillStyle::Primary(palette::BLUE),
+            PillStyle::Gradient(Color::hex(0x2563EB), Color::hex(0x6366F1)),
         )
         .clicked
     {
@@ -489,11 +496,11 @@ mod tests {
 
     #[test]
     fn lyrics_button_turns_blue_when_open_or_when_lrc_is_found() {
-        let is_blue = |s: PillStyle| matches!(s, PillStyle::UtilityAccent(c) if c == palette::BLUE);
+        let is_sky = |s: PillStyle| matches!(s, PillStyle::UtilityAccent(c) if c == palette::AURORA_SKY);
         let is_plain = |s: PillStyle| matches!(s, PillStyle::Utility);
 
         let empty = LyricsState::default();
-        assert!(is_blue(lyrics_button_style(true, &empty, "a")));
+        assert!(is_sky(lyrics_button_style(true, &empty, "a")));
         assert!(is_plain(lyrics_button_style(false, &empty, "a")));
 
         let found = LyricsState {
@@ -502,7 +509,7 @@ mod tests {
             lyrics: Some(Lyrics::plain("hello")),
             source: "LRCLIB".into(),
         };
-        assert!(is_blue(lyrics_button_style(false, &found, "a")));
+        assert!(is_sky(lyrics_button_style(false, &found, "a")));
         assert!(is_plain(lyrics_button_style(false, &found, "b")));
 
         for status in [

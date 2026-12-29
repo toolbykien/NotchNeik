@@ -13,7 +13,6 @@ pub mod mascot;
 pub mod music_layout;
 pub mod planner_layout;
 pub mod qrcode;
-pub mod rusty_skin;
 pub mod settings_layout;
 pub mod settings_theme;
 pub mod shelf_layout;

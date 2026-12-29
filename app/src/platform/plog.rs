@@ -55,9 +55,6 @@ pub fn init(path: PathBuf) {
     );
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
-        // Các tệp log cũ trước khi đổi tên: không ai đọc hay xoay vòng chúng nữa.
-        let _ = fs::remove_file(dir.join("notchi.log"));
-        let _ = fs::remove_file(dir.join("stabar.log"));
     }
     let mut log = Log {
         path,

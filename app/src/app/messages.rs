@@ -437,7 +437,6 @@ impl App {
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
                 self.refresh_monitor();
-                self.refresh_skin();
                 Some(LRESULT(0))
             }
             WM_CLOSE => {
@@ -540,18 +539,18 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_APP_REMOTE => {
-                let Some(remote) = notchneik_core::addon::Remote::from_code(wp.0) else {
+                let Some(remote) = notchneik_core::instance::Remote::from_code(wp.0) else {
                     return Some(LRESULT(0));
                 };
-                let reply = notchneik_core::addon::reply(remote, lp.0 as u32, crate::addon::my_version());
+                let reply = notchneik_core::instance::reply(remote, lp.0 as u32, crate::instance::my_version());
                 pinfo!("remote: {remote:?} -> {reply:?}");
                 match reply {
-                    notchneik_core::addon::Reply::OpenSettings => {
+                    notchneik_core::instance::Reply::OpenSettings => {
                         self.reapply_language();
                         self.open_settings();
                         Some(LRESULT(0))
                     }
-                    notchneik_core::addon::Reply::Quit => {
+                    notchneik_core::instance::Reply::Quit => {
                         self.quit(0);
                         Some(LRESULT(1))
                     }
@@ -592,7 +591,6 @@ impl App {
             }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 self.refresh_monitor();
-                self.refresh_skin();
                 None
             }
             WM_TIMECHANGE => {
@@ -994,15 +992,7 @@ impl App {
                 }
             }
             AppEvent::Autostart(on) => {
-                // Lần đọc đầu tiên quyết định có hỏi hay không (D148).
-                let first = self.st.autostart.is_none();
                 self.st.autostart = Some(on);
-                if first
-                    && notchneik_core::addon::should_ask_autostart(crate::addon::layout().is_addon(), self.st.settings.autostart_asked, on)
-                {
-                    pinfo!("autostart: asking (add-on of)");
-                    self.offer_system(PeekKind::AskAutostart);
-                }
                 self.refresh_settings_window();
             }
             AppEvent::Media(session) => {
@@ -1418,7 +1408,6 @@ impl App {
                     Err(e) => pwarn!("sim: bad settings ({e})"),
                 }
             }
-            AppEvent::SimAskAutostart => self.offer_system(PeekKind::AskAutostart),
             AppEvent::Resumed => {
                 self.resumed_at = Some(clock::mono());
                 // Khi vừa thức dậy, quét lại pin một lượt (spec thiết bị, 5.3).

@@ -79,8 +79,8 @@ pub fn entry_row(ui: &mut Ui, key: WidgetId, e: &DayEntry, r: Rect, today: Date,
 
     let title = ui.button(wid_in(key, ".title", id), title_r);
     if title.hovered {
-        ui.c.fill_rrect(r, 8.0, Color::white(0.08));
-        ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, Color::white(0.09), 1.0);
+        ui.c.fill_rrect(r, 9.0, Color::white(0.09));
+        ui.c.stroke_rrect(r.inset(0.5, 0.5), 8.5, Color::white(0.12), 1.0);
     }
     let check = if projected {
         Default::default()
@@ -162,14 +162,30 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
     // Khi đủ 200 việc đang mở thì không thêm được nữa: bộ đếm báo đầy và ô nhập giữ nguyên
     // nội dung đã gõ (D72).
     let full = st.store.todo.open_count() >= MAX_OPEN;
+    let counter_r = at(COUNTER);
     if full {
-        let st = TextStyle::new(COUNTER_SIZE).color(palette::RED);
-        ui.c.text(&format!("{FULL} ({MAX_OPEN})"), at(COUNTER), &st);
+        ui.c.fill_rrect(counter_r, counter_r.h / 2.0, palette::RED.with_alpha(0.14));
+        ui.c.stroke_rrect(
+            counter_r.inset(0.5, 0.5),
+            (counter_r.h - 1.0) / 2.0,
+            palette::RED.with_alpha(0.32),
+            1.0,
+        );
+        let st = TextStyle::new(COUNTER_SIZE - 0.5)
+            .weight(Weight::Semibold)
+            .color(palette::RED)
+            .center();
+        ui.c.text(&format!("{FULL} ({MAX_OPEN})"), counter_r, &st);
     } else {
         let todo = &st.store.todo;
         let (done, total) = *st.ui.todo.counter.get((st.store_rev, today), || todo.counter(today));
-        let counter = TextStyle::new(COUNTER_SIZE).color(palette::TEXT_DIM);
-        ui.c.text(&format!("{done}/{total} {TODAY}"), at(COUNTER), &counter);
+        ui.c.fill_rrect(counter_r, counter_r.h / 2.0, Color::white(0.07));
+        ui.c.stroke_rrect(counter_r.inset(0.5, 0.5), (counter_r.h - 1.0) / 2.0, Color::white(0.11), 1.0);
+        let counter = TextStyle::new(COUNTER_SIZE - 1.0)
+            .weight(Weight::Medium)
+            .color(palette::TEXT_DIM)
+            .center();
+        ui.c.text(&format!("{done}/{total} {TODAY}"), counter_r, &counter);
     }
 
     // Ghi nhanh: vào hôm nay, hoặc vào "No date" nếu bắt đầu bằng `-`; ô nhập
@@ -188,7 +204,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         at(PLANNER_PILL),
         &PLANNER,
         Some(Icon::Expand),
-        PillStyle::Neutral,
+        PillStyle::UtilityAccent(palette::AURORA_SKY),
     );
     if planner.clicked {
         cmds.push(Command::OpenPlanner(None));

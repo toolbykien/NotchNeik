@@ -1,6 +1,6 @@
-# Release của NotchNeik (D150): khi đẩy tag vX.Y.Z, CI sẽ biên dịch từ tag đó
-# cho x64 và arm64, đóng gói zip chứa notchneik.exe ở thư mục gốc và phát hành
-# lên GitHub Releases kèm SHA-256 và addons-entry.json.
+# Release của NotchNeik: khi đẩy tag vX.Y.Z hoặc chạy thủ công, CI sẽ biên dịch
+# cho x64 và arm64, đóng gói zip chứa NotchNeik-<version>.exe ở thư mục gốc và
+# phát hành lên GitHub Releases kèm SHA256SUMS.txt.
 
 name: release
 
@@ -56,7 +56,7 @@ jobs:
         run: cargo build -p notchneik --release --locked --target ${{ matrix.target }}
       - name: Đóng gói zip
         shell: pwsh
-        run: ./tools/package_addon.ps1 -Repo "${{ github.repository }}" -Target ${{ matrix.target }} -NoBuild
+        run: ./tools/package_release.ps1 -Target ${{ matrix.target }} -NoBuild
       - uses: actions/upload-artifact@v4
         with:
           name: zip-${{ matrix.target }}
@@ -76,13 +76,11 @@ jobs:
           path: dist
           pattern: zip-*
           merge-multiple: true
-      # Chỉ tạo mục addons-entry.json và biểu tượng: các file zip lấy từ bước trước.
-      - name: Tạo addons-entry.json và SHA-256
+      - name: Tạo SHA256SUMS.txt
         shell: pwsh
         run: |
-          ./tools/package_addon.ps1 -Repo "${{ github.repository }}" -EntryOnly
-          Get-ChildItem dist\notchneik-*.zip | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt
-          Get-Content dist\addons-entry.json
+          Get-ChildItem dist\notchneik-*.zip | Sort-Object Name | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
       - name: Phát hành Release
         shell: pwsh
         env:
@@ -95,8 +93,6 @@ jobs:
           $assets = @(
             "dist/notchneik-$v-x64.zip",
             "dist/notchneik-$v-arm64.zip",
-            "dist/notchneik-256.png",
-            "dist/addons-entry.json",
             "dist/SHA256SUMS.txt"
           )
           gh release view $tag *> $null

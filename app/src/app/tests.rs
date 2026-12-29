@@ -383,12 +383,6 @@ fn system_peeks_last_two_and_a_half_seconds() {
     assert_eq!(peek_secs(&PeekKind::Water), 20.0);
     assert_eq!(peek_secs(&PeekKind::Task(1)), 20.0);
     assert!(is_reminder(&PeekKind::Water) && is_reminder(&PeekKind::Task(1)));
-    // Câu hỏi tự khởi chạy (D148) chờ như một lời nhắc và không tắt được bằng
-    // bất kỳ cài đặt nào: chỉ cần trả lời nó.
-    assert!(is_reminder(&PeekKind::AskAutostart));
-    assert_eq!(peek_secs(&PeekKind::AskAutostart), 20.0);
-    assert!(system_peek_allowed(&PeekKind::AskAutostart, &Settings::default()));
-    assert_eq!(peek_page(&PeekKind::AskAutostart), None);
     assert!(!is_reminder(&charger));
 }
 

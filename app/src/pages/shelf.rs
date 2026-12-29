@@ -52,7 +52,7 @@ const NAME_SIZE: f32 = 10.5;
 const META_SIZE: f32 = 9.0;
 const PILL_H: f32 = 20.0;
 const PILL_GAP: f32 = 6.0;
-const THUMB_RADIUS: f32 = 9.0;
+const THUMB_RADIUS: f32 = 11.0;
 const ICON_SIZE: f32 = 22.0;
 const CLOSE_ICON: f32 = 8.0;
 const EMPTY_ICON: f32 = 20.0;
@@ -62,8 +62,8 @@ const DROP_ZONE: Rect = Rect::new(24.0, 40.0, 412.0, 102.0);
 const DROP_RADIUS: f32 = 14.0;
 const DROP_SIZE: f32 = 12.0;
 
-/// Màu tím của phần chọn và vùng thả.
-pub const ACCENT: Color = palette::TASK_VIOLET;
+/// Màu xanh bầu trời đồng bộ với màu nhấn Music Hub.
+pub const ACCENT: Color = palette::AURORA_SKY;
 
 /// Trạng thái tạm thời của trang.
 #[derive(Debug, Default)]
@@ -176,7 +176,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
                 qr_r,
                 "LAN QR",
                 None,
-                PillStyle::UtilityAccent(palette::AURORA_CYAN),
+                PillStyle::UtilityAccent(palette::AURORA_SKY),
             )
             .clicked
         {
@@ -225,7 +225,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let missing = matches!(info, Some(PathInfo::Missing));
         let selected = st.ui.shelf.selection.contains(id);
         if resp.hovered {
-            ui.c.fill_rrect(card.inset(1.0, 0.0), 8.0, Color::white(0.06));
+            ui.c.fill_rrect(card.inset(1.0, 0.0), 10.0, Color::white(0.08));
+            ui.c.stroke_rrect(card.inset(1.5, 0.5), 9.5, Color::white(0.12), 1.0);
         }
         let alpha = if missing { MISSING_ALPHA } else { 1.0 };
         let name = path_name(&item.path);
@@ -356,7 +357,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
                 qr_r,
                 "LAN QR",
                 None,
-                PillStyle::UtilityAccent(palette::AURORA_CYAN),
+                PillStyle::UtilityAccent(palette::AURORA_SKY),
             )
             .clicked
         {

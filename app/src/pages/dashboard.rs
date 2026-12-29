@@ -111,15 +111,26 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         *cur = idx;
         let kind = MiniWidget::ALL[idx];
 
-        ui.c.fill_rrect(rect, 14.0, palette::SURFACE);
-        ui.c.stroke_rrect(rect.inset(0.5, 0.5), 13.5, Color::white(0.10), 1.0);
+        ui.c.fill_rrect(rect, 15.0, Color::white(0.065));
+        ui.c.stroke_rrect(rect.inset(0.5, 0.5), 14.5, Color::white(0.12), 1.0);
+        if !ui.c.look().light {
+            ui.c.line(
+                Point::new(rect.x + 15.0, rect.y + 1.0),
+                Point::new(rect.right() - 15.0, rect.y + 1.0),
+                Color::white(0.08),
+                1.0,
+            );
+        }
 
-        // Header mini: icon + tiêu đề + nút < > xoay vòng carousel.
+        // Header mini: icon trong huy hiệu bo góc + tiêu đề + nút < > xoay vòng carousel.
         let (ico, col) = kind.icon();
-        ui.c.icon(ico, Rect::new(rect.x + 10.0, rect.y + 9.0, 12.0, 12.0), col);
+        let badge = Rect::new(rect.x + 9.0, rect.y + 6.0, 18.0, 18.0);
+        ui.c.fill_rrect(badge, 5.5, col.with_alpha(0.16));
+        ui.c.stroke_rrect(badge.inset(0.5, 0.5), 5.0, col.with_alpha(0.26), 0.8);
+        ui.c.icon(ico, Rect::from_center(badge.center(), 11.0, 11.0), col);
         ui.c.text(
             kind.title(),
-            Rect::new(rect.x + 26.0, rect.y + 6.0, rect.w - 72.0, 18.0),
+            Rect::new(badge.right() + 6.0, rect.y + 6.0, rect.w - 78.0, 18.0),
             &TextStyle::new(11.0).weight(Weight::Semibold).color(palette::TEXT_DIM),
         );
         let prev_r = Rect::new(rect.right() - 40.0, rect.y + 6.0, 16.0, 16.0);
@@ -147,7 +158,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             *cur = cycle_index(*cur, 1, len);
         }
 
-        let inner = Rect::new(rect.x + 10.0, rect.y + 26.0, rect.w - 20.0, (rect.h - 32.0).max(20.0));
+        let inner = Rect::new(rect.x + 10.0, rect.y + 27.0, rect.w - 20.0, (rect.h - 34.0).max(20.0));
         match kind {
             MiniWidget::Weather => draw_weather(ui, st, inner, slot),
             MiniWidget::Telemetry => draw_telemetry(ui, st, inner),
@@ -157,18 +168,23 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
             MiniWidget::Devices => draw_devices(ui, st, inner),
         }
 
-        // Chấm chỉ báo vị trí carousel ở mép dưới thẻ.
-        let dot_gap = 6.0;
-        let total_w = (len - 1) as f32 * dot_gap;
-        let dx0 = rect.center().x - total_w / 2.0;
-        let dy = rect.bottom() - 6.0;
+        // Chỉ báo vị trí carousel dạng viên thuốc giống `.h-dot.active` của Music Hub.
+        let dot_gap = 4.0;
+        let dot_w = 3.5;
+        let active_w = 12.0;
+        let dot_h = 3.0;
+        let total_w = active_w + (len - 1) as f32 * dot_w + (len - 1) as f32 * dot_gap;
+        let mut dx = rect.center().x - total_w / 2.0;
+        let dy = rect.bottom() - 7.0;
         for i in 0..len {
             let active = i == idx;
-            ui.c.fill_circle(
-                Point::new(dx0 + i as f32 * dot_gap, dy),
-                if active { 2.0 } else { 1.3 },
-                if active { col } else { Color::white(0.22) },
+            let w = if active { active_w } else { dot_w };
+            ui.c.fill_rrect(
+                Rect::new(dx, dy, w, dot_h),
+                dot_h / 2.0,
+                if active { col } else { Color::white(0.24) },
             );
+            dx += w + dot_gap;
         }
     }
 }

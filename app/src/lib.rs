@@ -8,7 +8,7 @@
 
 #[macro_use]
 mod platform;
-pub(crate) use platform::{addon, autostart, clock, dragdrop, language, paths, plog, saver, shell, tray, window, winfmt};
+pub(crate) use platform::{autostart, clock, dragdrop, instance, language, paths, plog, saver, shell, tray, window, winfmt};
 
 mod activities;
 mod app;
@@ -45,15 +45,9 @@ pub fn entry() -> i32 {
         }
         return services::capture_helper::run_cli(&args);
     }
-    // Trước khi khởi tạo log: các thư mục của Notchi hoặc StaBar được đổi thành NotchNeik (D115).
-    let moved = paths::migrate_from_legacy();
     plog::init(paths::log_path());
     services::updater::cleanup_old_exe();
-    for m in &moved {
-        pinfo!("rename: {m}");
-    }
     pinfo!("NotchNeik {} starting (args: {:?})", env!("CARGO_PKG_VERSION"), args);
-    addon::remember_launch(&args);
     std::panic::set_hook(Box::new(|info| {
         perror!("panic: {info}");
     }));
@@ -61,27 +55,24 @@ pub fn entry() -> i32 {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    if notchneik_core::addon::Remote::from_args(&args) == notchneik_core::addon::Remote::Uninstall {
-        return addon::uninstall();
-    }
-    if let Some(code) = addon::delegate_if_launcher(&args) {
-        return code;
+    if notchneik_core::instance::Remote::from_args(&args) == notchneik_core::instance::Remote::Uninstall {
+        return instance::uninstall();
     }
     // Thể hiện duy nhất: mutex tồn tại suốt vòng đời tiến trình. Nếu đã có một
     // bản đang chạy, gửi lệnh từ tham số cho nó (Open sẽ mở Cài đặt; phiên
-    // bản mới hơn sẽ thay thế bản cũ; D141).
+    // bản mới hơn sẽ thay thế bản cũ).
     let mutex = unsafe { CreateMutexW(None, true, w!("Local\\NotchNeik.Island")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        let remote = notchneik_core::addon::Remote::from_args(&args);
-        let leaving = addon::signal_running(remote);
-        let takes_over = leaving == Some(true) && remote != notchneik_core::addon::Remote::Quit;
-        let ours = takes_over && mutex.as_ref().is_ok_and(|m| addon::wait_for_mutex(*m, 8000));
+        let remote = notchneik_core::instance::Remote::from_args(&args);
+        let leaving = instance::signal_running(remote);
+        let takes_over = leaving == Some(true) && remote != notchneik_core::instance::Remote::Quit;
+        let ours = takes_over && mutex.as_ref().is_ok_and(|m| instance::wait_for_mutex(*m, 8000));
         if !ours {
             pinfo!("another instance is running ({remote:?}, leaving: {leaving:?}); exiting");
             return 0;
         }
         pinfo!("took over from an older version");
-    } else if notchneik_core::addon::Remote::from_args(&args) == notchneik_core::addon::Remote::Quit {
+    } else if notchneik_core::instance::Remote::from_args(&args) == notchneik_core::instance::Remote::Quit {
         pinfo!("--quit with nothing running; exiting");
         return 0;
     }

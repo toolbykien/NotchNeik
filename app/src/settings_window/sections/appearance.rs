@@ -107,9 +107,7 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         (Style::Liquid, Text::new("Liquid", "Kính lỏng")),
         (Style::Light, Text::new("Light", "Sáng")),
     ];
-    let addon = crate::addon::layout().is_addon();
-    let following = follows_rusty_skin(s);
-    let n = STYLES.len() + usize::from(addon);
+    let n = STYLES.len();
     let gap = 8.0;
     let w = ((area.w - 22.0 - gap * (n - 1) as f32) / n as f32).min(108.0);
     let h = 40.0;
@@ -121,45 +119,22 @@ fn styles(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
         let st = TextStyle::new(10.5).weight(weight).color(col).center();
         ui.c.text(name, Rect::new(r.x - 2.0, r.bottom() + 5.0, r.w + 4.0, 15.0), &st);
     };
-    if addon {
-        let r = tile(0);
-        if choice_tile(ui, ctl, wid("set.style.rusty"), r, following) {
-            s.follow_rusty_skin = true;
-        }
-        draw_desktop_preview(ui, r, None, s.shape, c.on);
-        name_at(ui, r, "Mahpneik", following);
-    }
     for (i, (style, name)) in STYLES.iter().enumerate() {
-        let r = tile(i + usize::from(addon));
-        let chosen = !following && s.style == *style;
+        let r = tile(i);
+        let chosen = s.style == *style;
         if choice_tile(ui, ctl, wid_n("set.style", i as u64), r, chosen) {
-            s.follow_rusty_skin = false;
             s.choose_style(*style);
         }
-        draw_desktop_preview(ui, r, Some(*style), s.shape, c.selected);
+        draw_desktop_preview(ui, r, *style, s.shape);
         name_at(ui, r, name, chosen);
-    }
-    if following {
-        p.note(
-            ui,
-            ctl,
-            t!(
-                "The notch follows theme, accent colour and backdrop (glass, acrylic or solid). Your own style and glass here are kept for when you pick another one.",
-                "Notch đồng bộ chủ đề, màu nhấn và nền. Kiểu dáng và kính riêng của bạn vẫn được giữ lại khi đổi sang kiểu khác."
-            ),
-        );
     }
 }
 
 /// Màn hình thu nhỏ gọn gàng minh họa nền gradient và notch theo từng kiểu dáng.
-fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: NotchShape, accent: Color) {
+fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Style, shape: NotchShape) {
     ui.c.clip(r);
     match style {
-        None => {
-            ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x0F172A), Color::hex(0x1E293B), false);
-            ui.c.fill_rect(Rect::new(r.x + r.w * 0.5, r.y, r.w * 0.5, r.h), Color::hex(0xE2E8F0));
-        }
-        Some(Style::Light) => {
+        Style::Light => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0xDBEAFE), Color::hex(0xEDE9FE), true);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.25, r.y + r.h * 0.35),
@@ -167,7 +142,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
                 Color::hex(0xFFFFFF).with_alpha(0.75),
             );
         }
-        Some(Style::Classic) => {
+        Style::Classic => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x0C1220), Color::hex(0x1A2238), false);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.78, r.y + r.h * 0.65),
@@ -175,7 +150,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
                 palette::AURORA_INDIGO.with_alpha(0.26),
             );
         }
-        Some(Style::Smoke) => {
+        Style::Smoke => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x132033), Color::hex(0x281D3D), true);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.3, r.y + r.h * 0.45),
@@ -183,7 +158,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
                 palette::AURORA_CYAN.with_alpha(0.30),
             );
         }
-        Some(Style::Frost) => {
+        Style::Frost => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x1E3A5F), Color::hex(0x4C1D95), true);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.7, r.y + r.h * 0.25),
@@ -191,7 +166,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
                 Color::hex(0x38BDF8).with_alpha(0.32),
             );
         }
-        Some(Style::Liquid) => {
+        Style::Liquid => {
             ui.c.fill_rrect_gradient(r, 7.0, Color::hex(0x0891B2), Color::hex(0x7C3AED), true);
             ui.c.fill_circle_glow(
                 Point::new(r.x + r.w * 0.5, r.y + r.h * 0.35),
@@ -214,29 +189,21 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
         ui.c.fill_rrect(notch.offset(0.0, 1.2), rad, Color::black(0.28));
     }
     match style {
-        None => {
-            ui.c.fill_rrect(notch, rad, Color::hex(0x05070B));
-            let half = Rect::new(notch.center().x, notch.y, notch.w / 2.0, notch.h);
-            ui.c.clip(half);
-            ui.c.fill_rrect(notch, rad, Color::hex(0xF8FAFC));
-            ui.c.unclip();
-            ui.c.stroke_rrect(notch, rad, accent.with_alpha(0.75), 0.9);
-        }
-        Some(Style::Classic) => {
+        Style::Classic => {
             ui.c.fill_rrect(notch, rad, Color::hex(0x020408));
             if is_floating {
                 ui.c.stroke_rrect(notch, rad, Color::white(0.18), 0.75);
             }
         }
-        Some(Style::Smoke) => {
+        Style::Smoke => {
             ui.c.fill_rrect(notch, rad, Color::rgba(0.04, 0.06, 0.11, 0.78));
             ui.c.stroke_rrect(notch, rad, Color::white(0.24), 0.85);
         }
-        Some(Style::Frost) => {
+        Style::Frost => {
             ui.c.fill_rrect(notch, rad, Color::rgba(0.88, 0.92, 1.0, 0.26));
             ui.c.stroke_rrect(notch, rad, Color::white(0.36), 0.9);
         }
-        Some(Style::Liquid) => {
+        Style::Liquid => {
             ui.c.fill_rrect(notch, rad, Color::rgba(1.0, 1.0, 1.0, 0.20));
             ui.c.stroke_rrect_gradient(
                 notch,
@@ -246,7 +213,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
                 1.1,
             );
         }
-        Some(Style::Light) => {
+        Style::Light => {
             ui.c.fill_rrect(notch, rad, Color::rgba(0.98, 0.99, 1.0, 0.95));
             ui.c.stroke_rrect(notch, rad, Color::rgba(0.06, 0.09, 0.16, 0.12), 0.85);
         }
@@ -257,7 +224,7 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
     } else {
         notch.y + (nh + 1.5) * 0.56
     };
-    let dot_col = if style == Some(Style::Light) {
+    let dot_col = if style == Style::Light {
         palette::AURORA_INDIGO
     } else {
         palette::AURORA_CYAN
@@ -269,10 +236,6 @@ fn draw_desktop_preview(ui: &mut Ui, r: Rect, style: Option<Style>, shape: Notch
     }
     ui.c.unclip();
     ui.c.stroke_rrect(r.inset(0.5, 0.5), 6.5, Color::white(0.14), 1.0);
-}
-
-fn follows_rusty_skin(s: &Settings) -> bool {
-    s.follow_rusty_skin && crate::addon::layout().is_addon()
 }
 
 fn display_and_position(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
@@ -444,9 +407,7 @@ fn display_and_position(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Setti
 pub(super) fn appearance(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings, displays: &[Display]) {
     shape_section(ui, ctl, p, s);
     styles(ui, ctl, p, s);
-    if !follows_rusty_skin(s) {
-        glass_controls::draw(ui, ctl, p, s);
-    }
+    glass_controls::draw(ui, ctl, p, s);
     display_and_position(ui, ctl, p, s, displays);
     p.header(ui, ctl, t!("Closed notch & clock", "Notch đóng & đồng hồ"));
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::Plain, RowKind::Plain]);

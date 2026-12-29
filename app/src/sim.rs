@@ -56,9 +56,6 @@ pub fn parse(json: &str) -> Option<AppEvent> {
     if let Some(b) = v.get("brightness") {
         return byte(b).map(AppEvent::Brightness);
     }
-    if v.get("ask_autostart").is_some() {
-        return Some(AppEvent::SimAskAutostart);
-    }
     if v.get("resume").is_some() {
         return Some(AppEvent::Resumed);
     }
@@ -147,7 +144,6 @@ pub fn kind(ev: &AppEvent) -> &'static str {
         AppEvent::Network { .. } => "network",
         AppEvent::Brightness(_) => "brightness",
         AppEvent::Resumed => "resume",
-        AppEvent::SimAskAutostart => "ask_autostart",
         AppEvent::SimSettings(_) => "settings",
         AppEvent::Device(_) => "device",
         AppEvent::Media(_) => "media",
@@ -201,7 +197,6 @@ mod tests {
         }
         assert!(matches!(parse(r#"{"brightness":70}"#), Some(AppEvent::Brightness(70))));
         assert!(matches!(parse(r#"{"resume":true}"#), Some(AppEvent::Resumed)));
-        assert!(matches!(parse(r#"{"ask_autostart":true}"#), Some(AppEvent::SimAskAutostart)));
         assert!(parse(r#"{"nada":1}"#).is_none());
         assert!(parse("no es json").is_none());
     }

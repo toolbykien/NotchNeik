@@ -19,10 +19,10 @@ const TOP_Y: f32 = 18.0;
 const DOTS_X: f32 = 230.0;
 /// Kích thước của thanh dock nổi tách bên dưới notch và các viên tab.
 const DOCK_GAP: f32 = 7.0;
-const DOCK_H: f32 = 28.0;
+const DOCK_H: f32 = 30.0;
 const DOCK_PAD_X: f32 = 5.0;
 const PIN_GAP: f32 = 6.0;
-const TAB_H: f32 = 20.0;
+const TAB_H: f32 = 22.0;
 #[cfg(test)]
 const TAB_BAR_Y: f32 = crate::pages::PAGE_H + DOCK_GAP + DOCK_H / 2.0;
 const TRIGGER_H: f32 = 10.0;
@@ -330,8 +330,8 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
 
     // Thanh chỉ báo tinh tế ở mép dưới notch khi thanh tab đang ẩn.
     if k < 0.98 {
-        let handle = Rect::from_center(Point::new(cx, body.bottom() - 4.5), 30.0, 2.5);
-        ui.c.fill_rrect(handle, 1.25, Color::white(0.35 * (1.0 - k)));
+        let handle = Rect::from_center(Point::new(cx, body.bottom() - 4.5), 34.0, 2.5);
+        ui.c.fill_rrect(handle, 1.25, Color::white(0.32 * (1.0 - k)));
     }
 
     if k > 0.005 {
@@ -342,12 +342,47 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let gear = base_layout.gear.offset(0.0, slide_y);
         let pin = base_layout.pin.offset(0.0, slide_y);
         let interactive = k > 0.25;
+        let light = ui.c.look().light;
 
-        // Đổ bóng nhẹ và thân nổi phù hợp với chủ đề đang bật.
-        ui.c.fill_rrect(dock.offset(0.0, 3.0), dock.h / 2.0, Color::black(0.28 * k));
-        let border = ui.c.look().border.mul_alpha(k);
-        ui.c.fill_rrect(dock, dock.h / 2.0, palette::ISLAND.with_alpha(0.94 * k));
-        ui.c.stroke_rrect(dock.inset(0.5, 0.5), (dock.h - 1.0) / 2.0, border, 1.0);
+        // Hàm vẽ vỏ kính viên thuốc đồng bộ `.player-pill` của Music Hub.
+        let draw_pill_shell = |ui: &mut Ui, r: Rect, rad: f32| {
+            ui.c.fill_rrect(r.offset(0.0, 4.0), rad, Color::black(0.24 * k));
+            ui.c.fill_rrect(r.offset(0.0, 1.5), rad, Color::black(0.18 * k));
+            if light {
+                ui.c.unthemed(|c| {
+                    c.fill_rrect(r, rad, Color::rgba(1.0, 1.0, 1.0, 0.94 * k));
+                    c.stroke_rrect(
+                        r.inset(0.5, 0.5),
+                        (rad - 0.5).max(0.0),
+                        Color::rgba(0.06, 0.09, 0.16, 0.13 * k),
+                        1.0,
+                    );
+                });
+            } else {
+                ui.c.unthemed(|c| {
+                    c.fill_rrect_gradient(
+                        r,
+                        rad,
+                        Color::hex(0x131A2C).with_alpha(0.94 * k),
+                        Color::hex(0x0B0F19).with_alpha(0.95 * k),
+                        false,
+                    );
+                    c.stroke_rrect(r.inset(0.5, 0.5), (rad - 0.5).max(0.0), Color::white(0.14 * k), 1.0);
+                    let inset_x = rad.min(r.w * 0.45);
+                    if r.right() - inset_x > r.x + inset_x + 4.0 {
+                        c.line(
+                            Point::new(r.x + inset_x, r.y + 1.0),
+                            Point::new(r.right() - inset_x, r.y + 1.0),
+                            Color::white(0.13 * k),
+                            1.0,
+                        );
+                    }
+                });
+            }
+        };
+
+        // Thân nổi dạng viên thuốc kính.
+        draw_pill_shell(ui, dock, dock.h / 2.0);
 
         let mut go: Option<PageKind> = None;
         let mut hovered_tip: Option<(f32, &'static str)> = None;
@@ -357,8 +392,7 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
             let rec = base_layout.rec.offset(0.0, slide_y);
             let pulse = 0.35 + 0.65 * ((now * 4.2).sin() * 0.5 + 0.5) as f32;
             let rec_active = page == PageKind::Recorder;
-            ui.c.fill_circle(rec.offset(0.0, 3.0).center(), rec.w / 2.0, Color::black(0.28 * k));
-            ui.c.fill_circle(rec.center(), rec.w / 2.0, palette::ISLAND.with_alpha(0.94 * k));
+            draw_pill_shell(ui, rec, rec.w / 2.0);
             let rec_resp = if interactive {
                 ui.interact(wid("hdr.rec"), rec, CursorKind::Hand)
             } else {
@@ -371,6 +405,7 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
             } else {
                 (0.10 + 0.16 * pulse) * k
             };
+            ui.c.fill_circle_glow(rec.center(), rec.w * 0.72, palette::RED.with_alpha(0.18 * pulse * k));
             ui.c.fill_circle(rec.center(), (rec.w - 2.0) / 2.0, palette::RED.with_alpha(fill_a));
             ui.c.stroke_rrect(
                 rec.inset(0.5, 0.5),
@@ -402,37 +437,36 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
                 Default::default()
             };
             if active {
-                ui.c.fill_rrect_gradient(
-                    *r,
-                    r.h / 2.0,
-                    palette::AURORA_CYAN.with_alpha(0.24 * k),
-                    palette::AURORA_VIOLET.with_alpha(0.24 * k),
-                    true,
-                );
-                ui.c.stroke_rrect_gradient(
-                    r.inset(0.5, 0.5),
-                    (r.h - 1.0) / 2.0,
-                    palette::AURORA_CYAN.with_alpha(0.60 * k),
-                    palette::AURORA_VIOLET.with_alpha(0.60 * k),
-                    1.0,
-                );
-                let icon_r = Rect::from_center(Point::new(r.x + 12.5, r.center().y), TAB_ICON_SIZE, TAB_ICON_SIZE);
-                ui.c.icon(page_icon(*p), icon_r, palette::AURORA_CYAN.mul_alpha(k));
-                let label_alpha = (((r.w - (TAB_ICON_W + 12.0)) / 24.0).clamp(0.0, 1.0)) * k;
-                if label_alpha > 0.02 {
-                    let text_r = Rect::new(r.x + 22.0, r.y, (r.w - 28.0).max(0.0), r.h);
-                    ui.c.clip(text_r);
-                    ui.c.text(p.short_title(), text_r, &label_st.color(palette::TEXT.mul_alpha(label_alpha)));
-                    ui.c.unclip();
-                }
+                // Viên thuốc active hiệu ứng kính lỏng tối màu (dark liquid glass).
+                ui.c.unthemed(|c| {
+                    crate::ui::draw_dark_liquid_glass(c, *r, r.h / 2.0, k);
+                    let icon_r = Rect::from_center(Point::new(r.x + 12.5, r.center().y), TAB_ICON_SIZE, TAB_ICON_SIZE);
+                    c.fill_circle_glow(icon_r.center(), 9.0, Color::hex(0x38BDF8).with_alpha(0.24 * k));
+                    c.icon(page_icon(*p), icon_r, Color::hex(0x38BDF8).with_alpha(k));
+                    let label_alpha = (((r.w - (TAB_ICON_W + 12.0)) / 24.0).clamp(0.0, 1.0)) * k;
+                    if label_alpha > 0.02 {
+                        let text_r = Rect::new(r.x + 22.0, r.y, (r.w - 28.0).max(0.0), r.h);
+                        c.clip(text_r);
+                        c.text(
+                            p.short_title(),
+                            text_r,
+                            &label_st.color(Color::hex(0xF8FAFC).with_alpha(label_alpha)),
+                        );
+                        c.unclip();
+                    }
+                });
             } else {
                 if resp.hovered {
-                    ui.c.fill_rrect(*r, r.h / 2.0, Color::white(0.10 * k));
+                    ui.c.fill_rrect(*r, r.h / 2.0, Color::white(0.115 * k));
                     hovered_tip = Some((r.center().x, p.title()));
                 }
-                let icon_col = if resp.hovered { palette::TEXT } else { palette::TEXT_FAINT };
+                let icon_col = if resp.hovered {
+                    palette::TEXT.mul_alpha(k)
+                } else {
+                    palette::TEXT_DIM.mul_alpha(0.85 * k)
+                };
                 let icon_r = Rect::from_center(r.center(), TAB_ICON_SIZE, TAB_ICON_SIZE);
-                ui.c.icon(page_icon(*p), icon_r, icon_col.mul_alpha(k));
+                ui.c.icon(page_icon(*p), icon_r, icon_col);
                 if resp.clicked {
                     go = Some(*p);
                 }
@@ -442,9 +476,9 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
         // Vạch chia dọc và nút Cài đặt.
         let dy = dock.center().y;
         ui.c.line(
-            Point::new(divider_x, dy - 6.0),
-            Point::new(divider_x, dy + 6.0),
-            Color::white(0.14 * k),
+            Point::new(divider_x, dy - 6.5),
+            Point::new(divider_x, dy + 6.5),
+            Color::white(0.12 * k),
             1.0,
         );
         let gear_resp = if interactive {
@@ -453,63 +487,61 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
             Default::default()
         };
         if gear_resp.hovered {
-            ui.c.fill_rrect(gear, gear.h / 2.0, Color::white(0.10 * k));
+            ui.c.fill_rrect(gear, gear.h / 2.0, Color::white(0.115 * k));
             hovered_tip = Some((gear.center().x, notchneik_core::t!("Settings", "Cài đặt")));
         }
-        let gear_col = if gear_resp.hovered { palette::TEXT } else { palette::TEXT_FAINT };
-        ui.c.icon(
-            Icon::Gear,
-            Rect::from_center(gear.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
-            gear_col.mul_alpha(k),
-        );
+        let gear_col = if gear_resp.hovered {
+            palette::TEXT.mul_alpha(k)
+        } else {
+            palette::TEXT_DIM.mul_alpha(0.85 * k)
+        };
+        ui.c.icon(Icon::Gear, Rect::from_center(gear.center(), TAB_ICON_SIZE, TAB_ICON_SIZE), gear_col);
         if st.update.has_update() {
             let dot_c = Point::new(gear.center().x + 6.0, gear.center().y - 5.5);
-            ui.c.fill_circle(dot_c, 4.0, palette::ISLAND.with_alpha(0.94 * k));
-            ui.c.fill_circle(dot_c, 2.8, palette::GREEN.mul_alpha(k));
+            ui.c.unthemed(|c| {
+                let halo = if light { Color::hex(0xFFFFFF) } else { Color::hex(0x0B0F19) };
+                c.fill_circle(dot_c, 4.0, halo.with_alpha(0.95 * k));
+                c.fill_circle(dot_c, 2.8, palette::GREEN.mul_alpha(k));
+            });
         }
         if gear_resp.clicked {
             st.cmd(Command::OpenSettings);
         }
 
-        // Nút ghim tròn tách rời ở bên phải thanh dock.
-        ui.c.fill_circle(pin.offset(0.0, 3.0).center(), pin.w / 2.0, Color::black(0.28 * k));
-        ui.c.fill_circle(pin.center(), pin.w / 2.0, palette::ISLAND.with_alpha(0.94 * k));
+        // Nút ghim tròn tách rời ở bên phải thanh dock (`.ic-btn.on` khi đã ghim).
+        draw_pill_shell(ui, pin, pin.w / 2.0);
         let pin_resp = if interactive {
             ui.interact(wid("hdr.pin"), pin, CursorKind::Hand)
         } else {
             Default::default()
         };
         if st.pinned {
-            ui.c.fill_rrect_gradient(
-                pin,
-                pin.w / 2.0,
-                palette::AURORA_CYAN.with_alpha(0.24 * k),
-                palette::AURORA_VIOLET.with_alpha(0.24 * k),
-                true,
-            );
-            ui.c.stroke_rrect_gradient(
-                pin.inset(0.5, 0.5),
-                (pin.w - 1.0) / 2.0,
-                palette::AURORA_CYAN.with_alpha(0.75 * k),
-                palette::AURORA_VIOLET.with_alpha(0.75 * k),
-                1.0,
-            );
-            ui.c.icon(
-                Icon::PinFill,
-                Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
-                palette::AURORA_CYAN.mul_alpha(k),
-            );
+            ui.c.unthemed(|c| {
+                c.fill_circle_glow(pin.center(), pin.w * 0.72, palette::AURORA_SKY.with_alpha(0.24 * k));
+                c.fill_circle(pin.center(), (pin.w - 2.0) / 2.0, palette::AURORA_SKY.with_alpha(0.20 * k));
+                c.stroke_rrect(
+                    pin.inset(0.5, 0.5),
+                    (pin.w - 1.0) / 2.0,
+                    palette::AURORA_SKY.with_alpha(0.62 * k),
+                    1.0,
+                );
+                let pin_ico = if light { Color::hex(0x0274B3) } else { palette::AURORA_SKY };
+                c.icon(
+                    Icon::PinFill,
+                    Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
+                    pin_ico.mul_alpha(k),
+                );
+            });
         } else {
-            ui.c.stroke_rrect(pin.inset(0.5, 0.5), (pin.w - 1.0) / 2.0, border, 1.0);
             if pin_resp.hovered {
-                ui.c.fill_circle(pin.center(), (pin.w - 2.0) / 2.0, Color::white(0.10 * k));
+                ui.c.fill_circle(pin.center(), (pin.w - 2.0) / 2.0, Color::white(0.115 * k));
             }
-            let pin_col = if pin_resp.hovered { palette::TEXT } else { palette::TEXT_FAINT };
-            ui.c.icon(
-                Icon::Pin,
-                Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE),
-                pin_col.mul_alpha(k),
-            );
+            let pin_col = if pin_resp.hovered {
+                palette::TEXT.mul_alpha(k)
+            } else {
+                palette::TEXT_DIM.mul_alpha(0.85 * k)
+            };
+            ui.c.icon(Icon::Pin, Rect::from_center(pin.center(), TAB_ICON_SIZE, TAB_ICON_SIZE), pin_col);
         }
         if pin_resp.hovered {
             hovered_tip = Some((
@@ -525,16 +557,32 @@ pub fn draw_dock(ui: &mut Ui, st: &mut AppState, body: Rect) {
             st.cmd(Command::TogglePin);
         }
         if let (Some((tx, tip_text)), true) = (hovered_tip, k > 0.4) {
-            let tip_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).color(palette::TEXT);
+            let tip_st = TextStyle::new(TAB_LABEL_SIZE).weight(Weight::Semibold).center();
             let tw = ui.c.measure(tip_text, &tip_st, 220.0).0;
             let w = tw + 16.0;
             let h = 20.0;
             let x = (tx - w / 2.0).clamp(body.x + 8.0, (body.right() - w - 8.0).max(body.x + 8.0));
             let tip = Rect::new(x, dock.bottom() + 5.0, w, h);
-            ui.c.fill_rrect(tip.offset(0.0, 2.0), h / 2.0, Color::black(0.28 * k));
-            ui.c.fill_rrect(tip, h / 2.0, palette::ISLAND.with_alpha(0.95 * k));
-            ui.c.stroke_rrect(tip.inset(0.5, 0.5), (h - 1.0) / 2.0, border, 1.0);
-            ui.c.text(tip_text, tip, &tip_st.color(palette::TEXT.mul_alpha(k)).center());
+            // Tooltip kiểu `.toast` của Music Hub.
+            ui.c.fill_rrect(tip.offset(0.0, 2.5), h / 2.0, Color::black(0.28 * k));
+            ui.c.unthemed(|c| {
+                let (bg, rim, fg) = if light {
+                    (
+                        Color::rgba(1.0, 1.0, 1.0, 0.96 * k),
+                        Color::rgba(0.06, 0.09, 0.16, 0.14 * k),
+                        Color::hex(0x0F172A).with_alpha(k),
+                    )
+                } else {
+                    (
+                        Color::hex(0x0E1320).with_alpha(0.95 * k),
+                        Color::white(0.16 * k),
+                        Color::hex(0xF8FAFC).with_alpha(k),
+                    )
+                };
+                c.fill_rrect(tip, h / 2.0, bg);
+                c.stroke_rrect(tip.inset(0.5, 0.5), (h - 1.0) / 2.0, rim, 1.0);
+                c.text(tip_text, tip, &tip_st.color(fg));
+            });
         }
         if let Some(p) = go {
             st.cmd(Command::SetPage(p));

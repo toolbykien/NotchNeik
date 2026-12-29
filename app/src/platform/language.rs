@@ -1,3 +1,7 @@
+//! Ngôn ngữ mà giao diện sử dụng (D147): ngôn ngữ đã chọn trong Cài đặt hoặc,
+//! với "Hệ thống", dùng ngôn ngữ của Windows. Được quyết định lúc khởi động và
+//! mỗi khi lựa chọn thay đổi; không có gì theo dõi liên tục trong lúc chạy.
+
 use notchneik_core::i18n::{self, Lang};
 use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
@@ -16,10 +20,6 @@ fn windows_lang() -> Lang {
     Lang::from_tag(&String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
-fn rusty_files_lang() -> Option<Lang> {
-    crate::addon::rusty_files_setting("language").map(|code| Lang::from_tag(&code))
-}
-
 /// Ngôn ngữ mà "Hệ thống" sẽ chọn vào lúc này.
 pub fn system() -> Lang {
     match SYSTEM.load(Ordering::Relaxed) {
@@ -30,25 +30,14 @@ pub fn system() -> Lang {
 
 /// Quyết định ngôn ngữ theo các thiết lập này và áp dụng cho toàn bộ app.
 pub fn apply(chosen: bool, lang: Lang) -> Lang {
-    let rf = rusty_files_lang();
     let win = windows_lang();
-    let sys = i18n::resolve(None, rf, win);
-    let sys_code = match sys {
+    let sys_code = match win {
         Lang::En => 0,
         Lang::Vi => 1,
     };
     SYSTEM.store(sys_code, Ordering::Relaxed);
-    let l = i18n::resolve(chosen.then_some(lang), rf, win);
+    let l = i18n::resolve(chosen.then_some(lang), win);
     i18n::set_lang(l);
-    pinfo!(
-        "language: {l:?} ({})",
-        if chosen {
-            "chosen in settings"
-        } else if rf.is_some() {
-            "from Mahpneik"
-        } else {
-            "from Windows"
-        }
-    );
+    pinfo!("language: {l:?} ({})", if chosen { "chosen in settings" } else { "from Windows" });
     l
 }

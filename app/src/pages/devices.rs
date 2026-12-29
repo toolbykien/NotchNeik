@@ -109,19 +109,17 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
 fn draw_row(ui: &mut Ui, d: &Device, r: Rect, threshold: u8, now: f64, wide: bool) {
     let dim = if d.asleep { 0.45 } else { 1.0 };
     let cy = r.y + r.h / 2.0;
-    ui.c.fill_rrect(r, 9.0, Color::white(0.05));
-    ui.c.stroke_rrect(r.inset(0.5, 0.5), 8.5, Color::white(0.08), 1.0);
+    ui.c.fill_rrect(r, 11.0, Color::white(0.065));
+    ui.c.stroke_rrect(r.inset(0.5, 0.5), 10.5, Color::white(0.11), 1.0);
     let icon = crate::activities::device_icon(d.kind);
-    ui.c.icon(
-        icon,
-        Rect::from_center(Point::new(r.x + 18.0, cy), 16.0, 16.0),
-        Color::white(0.9 * dim),
-    );
+    let badge = Rect::from_center(Point::new(r.x + 18.0, cy), 22.0, 22.0);
+    ui.c.fill_rrect(badge, 7.0, Color::white(0.08));
+    ui.c.icon(icon, Rect::from_center(badge.center(), 13.5, 13.5), Color::white(0.92 * dim));
     let pct_w = 38.0;
     let pct_right = r.right() - 10.0;
     let ring_c = Point::new(pct_right - pct_w - 10.0, cy);
     let status_w = if wide { 116.0 } else { 0.0 };
-    let name_x = r.x + 34.0;
+    let name_x = badge.right() + 9.0;
     let name_w = (ring_c.x - 14.0 - status_w - name_x).max(20.0);
     let name_st = TextStyle::new(13.0).weight(Weight::Semibold).color(Color::white(0.96 * dim));
     ui.c.text(&d.name, Rect::new(name_x, cy - 9.0, name_w, 18.0), &name_st);

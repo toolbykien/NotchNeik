@@ -21,7 +21,10 @@ use notchneik_core::t;
 use windows::core::{w, Result};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
-use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, CreateRoundRectRgn, DeleteObject, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromWindow, SetWindowRgn, HRGN,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -29,14 +32,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, Tr
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Kích thước ban đầu và tối thiểu của cửa sổ (dp).
-const SIZE: (f32, f32) = (820.0, 560.0);
-const MIN: (f32, f32) = (680.0, 480.0);
+const SIZE: (f32, f32) = (900.0, 620.0);
+const MIN: (f32, f32) = (700.0, 520.0);
+/// Bán kính bo góc cửa sổ không viền đồng bộ với Music Hub (dp).
+const CORNER_RADIUS_DP: f32 = 20.0;
 /// Chiều rộng bảng điều hướng bên trái theo nhóm (dp).
-const RAIL_W: f32 = 196.0;
+const RAIL_W: f32 = 220.0;
 /// Chiều cao thanh trên cùng cố định của bảng bên phải (dp).
-pub(super) const TOP_BAR_H: f32 = 44.0;
+pub(super) const TOP_BAR_H: f32 = 56.0;
 /// Chiều rộng tối đa căn giữa của nội dung bên phải (dp).
-const CONTENT_MAX_W: f32 = 640.0;
+const CONTENT_MAX_W: f32 = 660.0;
 /// Khoảng cuộn xuống của bảng sau mỗi bước con lăn (dp).
 const WHEEL_STEP: f32 = 42.0;
 /// Bộ đếm thời gian cho các hoạt ảnh (công tắc, chuyển mục).
@@ -115,31 +120,12 @@ impl Section {
     }
 }
 
-fn colors_with(dark: bool, accent: Option<u32>) -> &'static SettingsColors {
-    let base = colors(dark);
-    let Some(a) = accent else { return base };
-    type Kept = Vec<(bool, u32, &'static SettingsColors)>;
-    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(&(_, _, c)) = kept.iter().find(|(d, x, _)| *d == dark && *x == a) {
-        return c;
-    }
-    let c: &'static SettingsColors = Box::leak(Box::new(notchneik_core::rusty_skin::settings_colors(base, a)));
-    kept.push((dark, a, c));
-    c
-}
-
 pub fn windows_dark(simulate: bool) -> bool {
     if simulate {
         match std::env::var("NOTCHNEIK_THEME").as_deref() {
             Ok("dark") => return true,
             Ok("light") => return false,
             _ => {}
-        }
-    }
-    if !simulate {
-        if let Some(dark) = crate::addon::rusty_files_setting("theme").and_then(|t| notchneik_core::addon::theme_is_dark(&t)) {
-            return dark;
         }
     }
     let mut value = 1u32;
@@ -182,7 +168,6 @@ pub struct SettingsWindow {
     hits: Vec<Hit>,
     section: Section,
     dark: bool,
-    skin: Option<notchneik_core::rusty_skin::Skin>,
     simulate: bool,
     tracking: bool,
     ctl: Ctl,
@@ -221,12 +206,23 @@ pub struct SettingsWindow {
     search: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WinCmd {
+    None,
+    Minimize,
+    ToggleMax,
+    Close,
+}
+
 impl SettingsWindow {
-    /// Tạo cửa sổ căn giữa trên màn hình của notch và đưa lên phía trước.
+    /// Tạo cửa sổ không viền bo góc 20 dp căn giữa trên màn hình của notch.
     pub fn open(monitor: &MonitorInfo, simulate: bool) -> Result<Self> {
-        let s = monitor.dpi as f32 / 96.0;
-        let (w, h) = ((SIZE.0 * s) as i32, (SIZE.1 * s) as i32);
+        let s = (monitor.dpi as f32 / 96.0).max(1.0);
         let r = monitor.work;
+        let avail_w = (r.right - r.left - 32).max((MIN.0 * s) as i32);
+        let avail_h = (r.bottom - r.top - 32).max((MIN.1 * s) as i32);
+        let w = ((SIZE.0 * s) as i32).min(avail_w);
+        let h = ((SIZE.1 * s) as i32).min(avail_h);
         let x = r.left + ((r.right - r.left) - w) / 2;
         let y = r.top + ((r.bottom - r.top) - h) / 2;
         let hwnd = unsafe {
@@ -234,7 +230,7 @@ impl SettingsWindow {
                 WINDOW_EX_STYLE::default(),
                 SETTINGS_CLASS,
                 w!("NotchNeik"),
-                WS_OVERLAPPEDWINDOW,
+                WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
                 x,
                 y,
                 w,
@@ -254,7 +250,6 @@ impl SettingsWindow {
             hits: Vec::new(),
             section: Section::General,
             dark: windows_dark(simulate),
-            skin: None,
             simulate,
             tracking: false,
             ctl: Ctl::default(),
@@ -276,11 +271,72 @@ impl SettingsWindow {
             search: String::new(),
         };
         win.apply_title_bar();
+        win.apply_corner_region();
         unsafe {
+            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
         }
         Ok(win)
+    }
+
+    /// Xử lý thông điệp Win32 tĩnh cho khung cửa sổ không viền (hoạt động cả bên trong `CreateWindowExW`).
+    pub fn pre_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_NCCALCSIZE if wp.0 != 0 => {
+                unsafe {
+                    if IsZoomed(hwnd).as_bool() {
+                        // SAFETY: với WM_NCCALCSIZE và wp != 0, lp trỏ tới NCCALCSIZE_PARAMS hợp lệ.
+                        let params = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
+                        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                        let mut mi = MONITORINFO {
+                            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                            ..Default::default()
+                        };
+                        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                            params.rgrc[0] = mi.rcWork;
+                        }
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            WM_NCACTIVATE => Some(LRESULT(1)),
+            WM_GETMINMAXINFO => {
+                let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32;
+                let s = dpi / 96.0;
+                // SAFETY: với WM_GETMINMAXINFO, lParam trỏ tới MINMAXINFO hợp lệ.
+                if let Some(mmi) = unsafe { (lp.0 as *mut MINMAXINFO).as_mut() } {
+                    mmi.ptMinTrackSize = POINT {
+                        x: (MIN.0 * s) as i32,
+                        y: (MIN.1 * s) as i32,
+                    };
+                }
+                Some(LRESULT(0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Cắt bo góc `20 dp` theo đúng kích thước cửa sổ thực tế; bỏ bo khi phóng to.
+    fn apply_corner_region(&self) {
+        unsafe {
+            if IsZoomed(self.hwnd).as_bool() {
+                let _ = SetWindowRgn(self.hwnd, HRGN::default(), true);
+                return;
+            }
+            let mut rc = RECT::default();
+            if GetWindowRect(self.hwnd, &mut rc).is_err() {
+                return;
+            }
+            let w = (rc.right - rc.left).max(1);
+            let h = (rc.bottom - rc.top).max(1);
+            let dpi = GetDpiForWindow(self.hwnd).max(96) as f32;
+            let diam = ((CORNER_RADIUS_DP * 2.0) * (dpi / 96.0)).round() as i32;
+            let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
+            if !rgn.is_invalid() && SetWindowRgn(self.hwnd, rgn, true) == 0 {
+                let _ = DeleteObject(rgn);
+            }
+        }
     }
 
     pub fn bring_to_front(&self) {
@@ -301,13 +357,6 @@ impl SettingsWindow {
                 &on as *const BOOL as *const _,
                 std::mem::size_of::<BOOL>() as u32,
             );
-        }
-    }
-
-    pub fn set_skin(&mut self, skin: Option<notchneik_core::rusty_skin::Skin>) {
-        if skin != self.skin {
-            self.skin = skin;
-            self.invalidate();
         }
     }
 
@@ -367,11 +416,70 @@ impl SettingsWindow {
                 self.invalidate();
                 (Some(LRESULT(0)), false)
             }
+            WM_ERASEBKGND => (Some(LRESULT(1)), false),
+            WM_NCHITTEST => {
+                if unsafe { IsZoomed(self.hwnd).as_bool() } || self.input.down {
+                    return (Some(LRESULT(HTCLIENT as isize)), false);
+                }
+                let sx = (lp.0 & 0xffff) as u16 as i16 as i32;
+                let sy = ((lp.0 >> 16) & 0xffff) as u16 as i16 as i32;
+                let mut rc = RECT::default();
+                if unsafe { GetWindowRect(self.hwnd, &mut rc) }.is_err() {
+                    return (Some(LRESULT(HTCLIENT as isize)), false);
+                }
+                let s = self.scale();
+                let edge = (7.0 * s).round() as i32;
+                let corner = (15.0 * s).round() as i32;
+                let lx = sx - rc.left;
+                let rx = rc.right - sx;
+                let ty = sy - rc.top;
+                let by = rc.bottom - sy;
+                let ht = if ty < corner && lx < corner {
+                    HTTOPLEFT
+                } else if ty < corner && rx < corner {
+                    HTTOPRIGHT
+                } else if by < corner && lx < corner {
+                    HTBOTTOMLEFT
+                } else if by < corner && rx < corner {
+                    HTBOTTOMRIGHT
+                } else if ty < edge {
+                    HTTOP
+                } else if by < edge {
+                    HTBOTTOM
+                } else if lx < edge {
+                    HTLEFT
+                } else if rx < edge {
+                    HTRIGHT
+                } else {
+                    HTCLIENT
+                };
+                (Some(LRESULT(ht as isize)), false)
+            }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 // Khi dùng chuột, viền tiêu điểm bàn phím là thừa.
                 self.ctl.focus = None;
                 self.keyboard = false;
                 let p = self.dip(lp);
+                // Vùng trống trên thanh tiêu đề dùng để kéo cửa sổ hoặc nhấp đúp phóng to.
+                if self.hit_at(p).is_none() && p.y < TOP_BAR_H {
+                    self.input.focused = None;
+                    self.input.edit = None;
+                    if msg == WM_LBUTTONDBLCLK {
+                        unsafe {
+                            if IsZoomed(self.hwnd).as_bool() {
+                                let _ = ShowWindow(self.hwnd, SW_RESTORE);
+                            } else {
+                                let _ = ShowWindow(self.hwnd, SW_MAXIMIZE);
+                            }
+                        }
+                    } else {
+                        unsafe {
+                            let _ = ReleaseCapture();
+                            SendMessageW(self.hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(0));
+                        }
+                    }
+                    return (Some(LRESULT(0)), false);
+                }
                 // Nhấp ra ngoài ô đang có tiêu điểm sẽ bỏ chọn nó.
                 if self.input.focused.is_some() && self.hit_at(p).map(|h| h.id) != self.input.focused {
                     self.input.focused = None;
@@ -411,14 +519,15 @@ impl SettingsWindow {
                 (Some(LRESULT(0)), false)
             }
             WM_SETCURSOR => {
-                let hand = self
-                    .input
-                    .mouse
-                    .and_then(|p| self.hit_at(p))
-                    .is_some_and(|h| h.cursor == CursorKind::Hand);
                 if (lp.0 & 0xffff) as u32 == HTCLIENT {
+                    let kind = self.input.mouse.and_then(|p| self.hit_at(p)).map(|h| h.cursor);
+                    let id = match kind {
+                        Some(CursorKind::Hand) => IDC_HAND,
+                        Some(CursorKind::Text) => IDC_IBEAM,
+                        _ => IDC_ARROW,
+                    };
                     unsafe {
-                        if let Ok(c) = LoadCursorW(None, if hand { IDC_HAND } else { IDC_ARROW }) {
+                        if let Ok(c) = LoadCursorW(None, id) {
                             SetCursor(c);
                         }
                     }
@@ -444,6 +553,9 @@ impl SettingsWindow {
                 (Some(LRESULT(0)), false)
             }
             WM_SIZE => {
+                if wp.0 != SIZE_MINIMIZED as usize {
+                    self.apply_corner_region();
+                }
                 self.invalidate();
                 (None, false)
             }
@@ -461,9 +573,8 @@ impl SettingsWindow {
             WM_DPICHANGED => {
                 let dpi = (wp.0 & 0xffff) as f32;
                 self.gfx.set_dpi(dpi);
-                // SAFETY: với WM_DPICHANGED, lParam trỏ tới hình chữ nhật được gợi ý.
-                if let Some(r) = unsafe { (lp.0 as *const RECT).as_ref() } {
-                    unsafe {
+                unsafe {
+                    if let Some(r) = (lp.0 as *const RECT).as_ref() {
                         let _ = SetWindowPos(
                             self.hwnd,
                             None,
@@ -475,6 +586,7 @@ impl SettingsWindow {
                         );
                     }
                 }
+                self.apply_corner_region();
                 self.invalidate();
                 (Some(LRESULT(0)), false)
             }
@@ -662,6 +774,8 @@ impl SettingsWindow {
         let mut out = None;
         let mut anim = false;
         let mut again = false;
+        let mut win_cmd = WinCmd::None;
+        let maximized = unsafe { IsZoomed(self.hwnd).as_bool() };
         if self.gfx.set_surface(pw, ph).is_ok() {
             let s = self.scale();
             let size = (pw as f32 / s, ph as f32 / s);
@@ -671,19 +785,27 @@ impl SettingsWindow {
                 right: pw,
                 bottom: ph,
             };
-            let accent = self.skin.filter(|s| s.dark == self.dark).map(|s| s.accent);
-            let c = colors_with(self.dark, accent);
+            let c = colors(self.dark);
             self.hits.clear();
             let mut clear_search_focus = false;
             if let Ok(mut canvas) = self.gfx.begin(full) {
                 let mut ui = Ui::new(&mut canvas, &mut self.input, &mut self.hits, now);
                 self.ctl.begin(c, now, size);
                 let mut section = self.section;
-                let nav_rects = draw_window(&mut ui, c, size, &mut section, self.update.has_update(), &mut self.search);
+                let (nav_rects, cmd) = draw_window(
+                    &mut ui,
+                    c,
+                    size,
+                    &mut section,
+                    self.update.has_update(),
+                    &mut self.search,
+                    maximized,
+                );
+                win_cmd = cmd;
                 if self.keyboard && self.ctl.focus.is_none() {
                     let i = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
                     if let Some(r) = nav_rects.get(i) {
-                        ui.c.stroke_rrect(r.inset(-2.0, -2.0), 9.5, c.selected, 2.0);
+                        ui.c.stroke_rrect(r.inset(-2.0, -2.0), 11.5, c.selected, 2.0);
                     }
                 }
                 if section != self.section {
@@ -801,6 +923,19 @@ impl SettingsWindow {
                 self.scroll = clamped;
                 out = new;
                 anim = ui.anim_requested();
+                // Viền kính mảnh bọc quanh cửa sổ bo góc sâu giống `.shell::after` của Music Hub.
+                let rim_col = if self.dark {
+                    Color::white(0.12)
+                } else {
+                    Color::rgba(0.06, 0.09, 0.16, 0.13)
+                };
+                let rim_r = if maximized { 0.0 } else { CORNER_RADIUS_DP - 0.5 };
+                ui.c.stroke_rrect(
+                    Rect::new(0.5, 0.5, (size.0 - 1.0).max(0.0), (size.1 - 1.0).max(0.0)),
+                    rim_r,
+                    rim_col,
+                    1.0,
+                );
                 let _ = self.gfx.end();
             }
             if clear_search_focus {
@@ -813,6 +948,22 @@ impl SettingsWindow {
             let hdc = BeginPaint(self.hwnd, &mut ps);
             self.gfx.blit_to(hdc, ps.rcPaint);
             let _ = EndPaint(self.hwnd, &ps);
+        }
+        match win_cmd {
+            WinCmd::None => {}
+            WinCmd::Minimize => unsafe {
+                let _ = ShowWindow(self.hwnd, SW_MINIMIZE);
+            },
+            WinCmd::ToggleMax => unsafe {
+                if IsZoomed(self.hwnd).as_bool() {
+                    let _ = ShowWindow(self.hwnd, SW_RESTORE);
+                } else {
+                    let _ = ShowWindow(self.hwnd, SW_MAXIMIZE);
+                }
+            },
+            WinCmd::Close => unsafe {
+                let _ = PostMessageW(self.hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            },
         }
         // Những gì ô nhập văn bản đã sao chép hoặc cắt sẽ đưa vào clipboard.
         if let Some(t) = self.input.copy_out.take() {
@@ -913,7 +1064,8 @@ pub(super) fn draw_brand_emblem(ui: &mut Ui, r: Rect) {
     );
 }
 
-/// Vẽ nền không gian, thanh bên trái được phân nhóm và thanh tiêu đề cố định của bảng bên phải.
+/// Vẽ nền Midnight Obsidian/Porcelain, thanh bên `.sidebar-drawer` phân nhóm,
+/// thanh tiêu đề `.app-topbar` kèm ô tìm kiếm viên thuốc và cụm nút cửa sổ `.win-controls`.
 fn draw_window(
     ui: &mut Ui,
     c: &SettingsColors,
@@ -921,28 +1073,61 @@ fn draw_window(
     section: &mut Section,
     has_update: bool,
     search: &mut String,
-) -> Vec<Rect> {
+    maximized: bool,
+) -> (Vec<Rect>, WinCmd) {
     let dark = c.window.luminance() < 0.5;
+    let mut win_cmd = WinCmd::None;
 
-    // 1. Nền cửa sổ phẳng, trung tính, dịu mắt.
+    // 1. Nền cửa sổ phẳng + ánh sáng khí quyển Aurora dịu vùng đỉnh bảng phải.
     ui.c.fill_rect(Rect::new(0.0, 0.0, size.0, size.1), c.window);
+    let panel_w = (size.0 - RAIL_W).max(0.0);
+    let stage_r = Rect::new(RAIL_W, 0.0, panel_w, size.1);
+    ui.c.clip(stage_r);
+    ui.c.fill_circle_glow(
+        Point::new(RAIL_W + panel_w * 0.24, -18.0),
+        (panel_w * 0.52).max(220.0),
+        Color::hex(0x38BDF8).with_alpha(if dark { 0.075 } else { 0.06 }),
+    );
+    ui.c.fill_circle_glow(
+        Point::new(RAIL_W + panel_w * 0.80, -24.0),
+        (panel_w * 0.48).max(200.0),
+        Color::hex(0x818CF8).with_alpha(if dark { 0.055 } else { 0.04 }),
+    );
+    ui.c.unclip();
 
-    // 2. Bảng điều hướng bên trái được phân nhóm (0..RAIL_W).
+    // 2. Bảng điều hướng bên trái (0..RAIL_W) đồng bộ `.sidebar-drawer` của Music Hub.
     ui.c.fill_rect(Rect::new(0.0, 0.0, RAIL_W, size.1), c.sidebar);
     ui.c.line(Point::new(RAIL_W - 0.5, 0.0), Point::new(RAIL_W - 0.5, size.1), c.separator, 1.0);
 
-    // Tiêu đề thương hiệu gọn gàng ở thanh bên (0..42 dp).
-    draw_brand_emblem(ui, Rect::new(14.0, 10.0, 22.0, 22.0));
+    // Hàng thương hiệu `.sb-brand-row` (0..58 dp).
+    let brand_h = 58.0;
+    let logo_r = Rect::new(14.0, 13.0, 32.0, 32.0);
+    ui.c.fill_circle_glow(logo_r.center(), 24.0, c.selected.with_alpha(if dark { 0.16 } else { 0.10 }));
+    draw_brand_emblem(ui, logo_r);
     ui.c.text(
         "NotchNeik",
-        Rect::new(42.0, 0.0, 104.0, 42.0),
+        Rect::new(54.0, 13.0, 102.0, 18.0),
         &TextStyle::new(14.5).weight(Weight::Bold).color(c.text),
     );
+    ui.c.text(
+        t!("System settings", "Cài đặt hệ thống"),
+        Rect::new(54.0, 31.0, 108.0, 14.0),
+        &TextStyle::new(10.2).color(c.text2),
+    );
     let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let ver_r = Rect::new(RAIL_W - 56.0, 19.0, 44.0, 20.0);
+    ui.c.fill_rrect(ver_r, 10.0, c.selected.with_alpha(if dark { 0.14 } else { 0.10 }));
+    ui.c.stroke_rrect(ver_r.inset(0.5, 0.5), 9.5, c.selected.with_alpha(0.32), 1.0);
     ui.c.text(
         &ver,
-        Rect::new(RAIL_W - 56.0, 0.0, 44.0, 42.0),
-        &TextStyle::new(10.5).color(c.text2).right(),
+        ver_r,
+        &TextStyle::new(9.8).weight(Weight::Semibold).color(c.selected).center(),
+    );
+    ui.c.line(
+        Point::new(14.0, brand_h - 0.5),
+        Point::new(RAIL_W - 14.0, brand_h - 0.5),
+        c.separator,
+        1.0,
     );
 
     // Các mục được phân nhóm giữ nguyên chính xác thứ tự của `Section::ALL`.
@@ -952,28 +1137,30 @@ fn draw_window(
         (Some(t!("Utilities", "Tiện ích")), 6..11),
         (None, 11..12),
     ];
-    let item_x = 8.0;
-    let item_w = RAIL_W - 16.0;
-    let item_h = 27.0;
+    let avail_nav_h = (size.1 - (brand_h + 18.0)).max(360.0);
+    let item_h = ((avail_nav_h - 94.0) / 12.0).clamp(26.0, 31.0);
+    let group_gap = if avail_nav_h >= 490.0 { 9.0 } else { 5.0 };
+    let item_x = 10.0;
+    let item_w = RAIL_W - 20.0;
     let item_gap = 2.0;
-    let mut y = 48.0;
+    let mut y = brand_h + 10.0;
     let mut rects = Vec::with_capacity(Section::ALL.len());
-    let group_st = TextStyle::new(10.0).weight(Weight::Bold).color(c.text2);
+    let group_st = TextStyle::new(9.8).weight(Weight::Bold).color(c.text2.with_alpha(0.78));
     for (gi, (label, range)) in groups.iter().enumerate() {
         if let Some(title) = label {
             if gi > 0 {
-                y += 8.0;
+                y += group_gap;
             }
-            ui.c.text(&title.to_uppercase(), Rect::new(item_x + 9.0, y, item_w - 12.0, 16.0), &group_st);
-            y += 16.0;
+            ui.c.text(&title.to_uppercase(), Rect::new(item_x + 10.0, y, item_w - 12.0, 15.0), &group_st);
+            y += 17.0;
         } else {
             ui.c.line(
-                Point::new(item_x + 6.0, y + 4.0),
-                Point::new(item_x + item_w - 6.0, y + 4.0),
+                Point::new(item_x + 8.0, y + 5.0),
+                Point::new(item_x + item_w - 8.0, y + 5.0),
                 c.separator,
                 1.0,
             );
-            y += 8.0;
+            y += 11.0;
         }
         for i in range.clone() {
             let s = Section::ALL[i];
@@ -982,23 +1169,24 @@ fn draw_window(
             let resp = ui.interact(wid_n("set.sec", i as u64), r, CursorKind::Hand);
             let selected = s == *section;
             if selected {
-                ui.c.fill_rrect(r, 7.0, c.selected.with_alpha(if dark { 0.14 } else { 0.11 }));
-                ui.c.fill_rrect(Rect::new(r.x + 1.5, r.center().y - 7.0, 2.5, 14.0), 1.25, c.selected);
+                crate::ui::draw_dark_liquid_glass(ui.c, r, 10.0, 1.0);
+                ui.c.fill_circle_glow(Point::new(r.x + 3.5, r.center().y), 8.0, Color::hex(0x38BDF8).with_alpha(0.34));
+                ui.c.fill_rrect(Rect::new(r.x + 2.5, r.center().y - 7.0, 3.0, 14.0), 1.5, Color::hex(0x38BDF8));
             } else if resp.hovered {
-                ui.c.fill_rrect(r, 7.0, c.hover);
+                ui.c.fill_rrect(r, 10.0, c.hover);
             }
-            let icon_col = if selected { c.selected } else { c.text2 };
-            ui.c.icon(s.icon(), Rect::new(r.x + 9.0, r.center().y - 6.5, 13.0, 13.0), icon_col);
-            let weight = if selected { Weight::Semibold } else { Weight::Regular };
-            let txt_col = if selected { c.text } else { c.text2 };
+            let icon_col = if selected { Color::hex(0x38BDF8) } else { c.text2 };
+            ui.c.icon(s.icon(), Rect::new(r.x + 11.0, r.center().y - 7.0, 14.0, 14.0), icon_col);
+            let weight = if selected { Weight::Semibold } else { Weight::Medium };
+            let txt_col = if selected { Color::hex(0xF8FAFC) } else { c.text2 };
             ui.c.text(
                 s.title(),
-                Rect::new(r.x + 28.0, r.y, (r.w - 34.0).max(20.0), r.h),
-                &TextStyle::new(12.0).weight(weight).color(txt_col),
+                Rect::new(r.x + 32.0, r.y, (r.w - 38.0).max(20.0), r.h),
+                &TextStyle::new(12.2).weight(weight).color(txt_col),
             );
             if has_update && s == Section::About {
                 let dot_c = Point::new(r.right() - 12.0, r.center().y);
-                ui.c.fill_circle_glow(dot_c, 6.0, notchneik_core::geom::palette::GREEN.with_alpha(0.24));
+                ui.c.fill_circle_glow(dot_c, 6.0, notchneik_core::geom::palette::GREEN.with_alpha(0.26));
                 ui.c.fill_circle(dot_c, 3.2, notchneik_core::geom::palette::GREEN);
             }
             if resp.clicked {
@@ -1009,47 +1197,134 @@ fn draw_window(
         y -= item_gap;
     }
 
-    // 3. Thanh tiêu đề gọn gàng và cố định của bảng bên phải (0..TOP_BAR_H).
-    let panel_w = (size.0 - RAIL_W).max(0.0);
+    // 3. Thanh tiêu đề cố định `.app-topbar` (0..TOP_BAR_H) gồm badge tiêu đề, ô tìm kiếm viên thuốc và nút cửa sổ.
     let content_w = panel_w.min(CONTENT_MAX_W);
     let title_x = RAIL_W + (panel_w - content_w) / 2.0 + 16.0;
-    let bar_bg = c.window.with_alpha(0.95);
-    ui.c.fill_rect(Rect::new(RAIL_W, 0.0, panel_w, TOP_BAR_H), bar_bg);
     ui.c.line(
         Point::new(RAIL_W, TOP_BAR_H - 0.5),
         Point::new(size.0, TOP_BAR_H - 0.5),
         c.separator,
         1.0,
     );
-    ui.c.icon(section.icon(), Rect::new(title_x, (TOP_BAR_H - 15.0) / 2.0, 15.0, 15.0), c.selected);
-    let search_w = (panel_w * 0.36).clamp(160.0, 224.0);
-    let search_r = Rect::new(size.0 - search_w - 16.0, (TOP_BAR_H - 26.0) / 2.0, search_w, 26.0);
-    ui.c.text(
-        section.title(),
-        Rect::new(title_x + 22.0, 0.0, (search_r.x - title_x - 32.0).max(40.0), TOP_BAR_H),
-        &TextStyle::new(15.5).weight(Weight::Bold).color(c.text),
+
+    let tbadge = Rect::new(title_x, (TOP_BAR_H - 28.0) / 2.0, 28.0, 28.0);
+    ui.c.fill_rrect(tbadge, 9.0, c.selected.with_alpha(if dark { 0.14 } else { 0.10 }));
+    ui.c.stroke_rrect(tbadge.inset(0.5, 0.5), 8.5, c.selected.with_alpha(0.28), 1.0);
+    ui.c.icon(section.icon(), Rect::from_center(tbadge.center(), 14.5, 14.5), c.selected);
+
+    // Cụm nút cửa sổ `.win-controls` bên phải cùng.
+    let wctl_w = 98.0;
+    let wctl_h = 32.0;
+    let wctl = Rect::new(size.0 - wctl_w - 14.0, (TOP_BAR_H - wctl_h) / 2.0, wctl_w, wctl_h);
+    ui.c.fill_rrect(wctl, 10.0, c.card);
+    ui.c.stroke_rrect(wctl.inset(0.5, 0.5), 9.5, c.border, 1.0);
+    let wb_w = 30.0;
+    let wb_h = 26.0;
+    let wb_y = wctl.y + 3.0;
+    let min_r = Rect::new(wctl.x + 3.0, wb_y, wb_w, wb_h);
+    let max_r = Rect::new(min_r.right() + 1.0, wb_y, wb_w, wb_h);
+    let cls_r = Rect::new(max_r.right() + 1.0, wb_y, wb_w, wb_h);
+
+    let min_resp = ui.interact(wid_n("set.win", 0), min_r, CursorKind::Hand);
+    if min_resp.hovered {
+        ui.c.fill_rrect(min_r, 7.5, c.hover);
+    }
+    ui.c.line(
+        Point::new(min_r.center().x - 4.5, min_r.center().y + 0.5),
+        Point::new(min_r.center().x + 4.5, min_r.center().y + 0.5),
+        if min_resp.hovered { c.text } else { c.text2 },
+        1.3,
     );
-    let look = crate::ui::FieldLook {
-        bg: c.hover,
-        hover: c.hover,
-        focus: c.card,
-        border: c.selected,
-        text: c.text,
-        faint: c.text2,
-        selection: c.selected.with_alpha(0.3),
-        caret: c.text,
-    };
-    ui.c.fill_rrect(search_r, 8.0, c.hover);
-    ui.c.stroke_rrect(search_r.inset(0.5, 0.5), 7.5, c.border, 1.0);
+    if min_resp.clicked {
+        win_cmd = WinCmd::Minimize;
+    }
+
+    let max_resp = ui.interact(wid_n("set.win", 1), max_r, CursorKind::Hand);
+    if max_resp.hovered {
+        ui.c.fill_rrect(max_r, 7.5, c.hover);
+    }
+    let max_col = if max_resp.hovered { c.text } else { c.text2 };
+    if maximized {
+        ui.c.stroke_rrect(
+            Rect::from_center(Point::new(max_r.center().x + 1.2, max_r.center().y - 1.2), 7.5, 7.5),
+            1.4,
+            max_col,
+            1.1,
+        );
+        ui.c.fill_rrect(
+            Rect::from_center(Point::new(max_r.center().x - 1.2, max_r.center().y + 1.2), 7.5, 7.5),
+            1.4,
+            c.card,
+        );
+        ui.c.stroke_rrect(
+            Rect::from_center(Point::new(max_r.center().x - 1.2, max_r.center().y + 1.2), 7.5, 7.5),
+            1.4,
+            max_col,
+            1.1,
+        );
+    } else {
+        ui.c.stroke_rrect(Rect::from_center(max_r.center(), 9.0, 9.0), 1.6, max_col, 1.2);
+    }
+    if max_resp.clicked {
+        win_cmd = WinCmd::ToggleMax;
+    }
+
+    let cls_resp = ui.interact(wid_n("set.win", 2), cls_r, CursorKind::Hand);
+    if cls_resp.hovered {
+        ui.c.fill_rrect(cls_r, 7.5, Color::hex(0xEF4444));
+    }
+    let cls_col = if cls_resp.hovered { Color::hex(0xFFFFFF) } else { c.text2 };
+    let cc = cls_r.center();
+    ui.c.line(Point::new(cc.x - 3.8, cc.y - 3.8), Point::new(cc.x + 3.8, cc.y + 3.8), cls_col, 1.3);
+    ui.c.line(Point::new(cc.x + 3.8, cc.y - 3.8), Point::new(cc.x - 3.8, cc.y + 3.8), cls_col, 1.3);
+    if cls_resp.clicked {
+        win_cmd = WinCmd::Close;
+    }
+
+    // Vạch ngăn `.tb-win-sep`.
+    let sep_x = wctl.x - 9.0;
+    ui.c.line(
+        Point::new(sep_x, TOP_BAR_H / 2.0 - 10.0),
+        Point::new(sep_x, TOP_BAR_H / 2.0 + 10.0),
+        c.separator,
+        1.0,
+    );
+
+    // Ô tìm kiếm dạng viên thuốc `.search-input` (không bị vẽ lồng 2 viền).
+    let search_w = (panel_w * 0.34).clamp(160.0, 224.0);
+    let search_r = Rect::new(sep_x - 10.0 - search_w, (TOP_BAR_H - 32.0) / 2.0, search_w, 32.0);
+    let search_id = crate::ui::wid("set.search");
+    let search_focused = ui.input.focused == Some(search_id);
+    if search_focused {
+        ui.c.stroke_rrect(search_r.inset(-2.0, -2.0), 18.0, c.selected.with_alpha(0.20), 2.5);
+    }
+    ui.c.fill_rrect(search_r, 16.0, c.card);
+    ui.c.stroke_rrect(
+        search_r.inset(0.5, 0.5),
+        15.5,
+        if search_focused { c.selected.with_alpha(0.68) } else { c.border },
+        1.0,
+    );
     ui.c.icon(
         Icon::Search,
-        Rect::new(search_r.x + 8.0, search_r.center().y - 6.0, 12.0, 12.0),
-        c.text2,
+        Rect::new(search_r.x + 12.0, search_r.center().y - 6.5, 13.0, 13.0),
+        if search_focused { c.selected } else { c.text2 },
     );
-    let clear_w = if search.is_empty() { 0.0 } else { 20.0 };
-    let input_r = Rect::new(search_r.x + 24.0, search_r.y + 1.0, (search_r.w - 28.0 - clear_w).max(40.0), 24.0);
+    let clear_w = if search.is_empty() { 0.0 } else { 24.0 };
+    let input_r = Rect::new(search_r.x + 26.0, search_r.y + 1.0, (search_r.w - 34.0 - clear_w).max(40.0), 30.0);
+    let transparent = Color::rgba(0.0, 0.0, 0.0, 0.0);
+    let look = crate::ui::FieldLook {
+        bg: transparent,
+        hover: transparent,
+        focus: transparent,
+        border: transparent,
+        text: c.text,
+        faint: c.text2,
+        selection: c.selected.with_alpha(0.28),
+        caret: c.selected,
+    };
     ui.text_field_with(
-        crate::ui::wid("set.search"),
+        search_id,
         input_r,
         search,
         t!("Search (Ctrl+F)…", "Tìm cài đặt (Ctrl+F)…"),
@@ -1057,7 +1332,7 @@ fn draw_window(
         &look,
     );
     if !search.is_empty() {
-        let cr = Rect::new(search_r.right() - 21.0, search_r.center().y - 9.0, 18.0, 18.0);
+        let cr = Rect::new(search_r.right() - 25.0, search_r.center().y - 9.0, 18.0, 18.0);
         if ui
             .icon_button(crate::ui::wid("set.search.clear"), cr, Icon::Close, c.text2, 10.0)
             .clicked
@@ -1066,7 +1341,18 @@ fn draw_window(
             ui.request_repaint();
         }
     }
-    rects
+
+    ui.c.text(
+        section.title(),
+        Rect::new(
+            tbadge.right() + 10.0,
+            0.0,
+            (search_r.x - tbadge.right() - 20.0).max(40.0),
+            TOP_BAR_H,
+        ),
+        &TextStyle::new(16.5).weight(Weight::Bold).color(c.text),
+    );
+    (rects, win_cmd)
 }
 
 struct SearchEntry {
@@ -1191,7 +1477,7 @@ fn draw_search_results(ui: &mut Ui, c: &SettingsColors, area: Rect, scroll: f32,
         controls::card_box(ui, r, c);
         let resp = ui.interact(wid_n("set.search.hit", i as u64), r, CursorKind::Hand);
         if resp.hovered {
-            ui.c.fill_rrect(r, 10.0, c.hover);
+            ui.c.fill_rrect(r, 14.0, c.hover);
         }
         ui.c.icon(
             entry.section.icon(),

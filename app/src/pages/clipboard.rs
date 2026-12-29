@@ -1,4 +1,4 @@
-//! Trang Bộ nhớ tạm & Ghi chú nhanh (spec `2026-12-21-rustyfiles-portapapeles-design.md`,
+//! Trang Bộ nhớ tạm & Ghi chú nhanh: lịch sử sao chép kèm ghim, ảnh và kéo-thả.
 //! 3; D142): chuyển đổi giữa lịch sử sao chép gần đây và ghi chú nhanh / bookmark.
 //! Nhấp vào hàng bộ nhớ tạm để sao chép lại; nhấp vào ghi chú để sao chép hoặc mở link.
 
@@ -138,40 +138,60 @@ fn draw_mode_tabs(ui: &mut Ui, cu: &mut ClipUi, row: Rect) -> f32 {
     let clip_w = ui.pill_width(&clip_label, false, true).max(58.0);
     let note_w = ui.pill_width(&note_label, false, true).max(54.0);
     let seg_r = Rect::new(row.x, row.center().y - PILL_H / 2.0, clip_w + note_w + 4.0, PILL_H);
-    ui.c.fill_rrect(seg_r, PILL_H / 2.0, Color::white(0.06));
-    ui.c.stroke_rrect(seg_r.inset(0.5, 0.5), PILL_H / 2.0 - 0.5, Color::white(0.10), 1.0);
+    ui.c.fill_rrect(seg_r, PILL_H / 2.0, Color::white(0.065));
+    ui.c.stroke_rrect(seg_r.inset(0.5, 0.5), PILL_H / 2.0 - 0.5, Color::white(0.12), 1.0);
 
     let r1 = Rect::new(seg_r.x + 2.0, seg_r.y + 2.0, clip_w, PILL_H - 4.0);
     let r2 = Rect::new(r1.right(), seg_r.y + 2.0, note_w, PILL_H - 4.0);
 
     let resp1 = ui.interact(wid("clip.tab.history"), r1, CursorKind::Hand);
     let resp2 = ui.interact(wid("clip.tab.notes"), r2, CursorKind::Hand);
+    let light = ui.c.look().light;
+    let (chip_on_bg, chip_on_fg) = if light {
+        (Color::hex(0x0F172A), Color::hex(0xFFFFFF))
+    } else {
+        (Color::hex(0xF8FAFC), Color::hex(0x080B12))
+    };
 
     if cu.tab == ClipTab::History {
-        ui.c.fill_rrect(r1, r1.h / 2.0, ACCENT.with_alpha(0.32));
-        ui.c.stroke_rrect(r1.inset(0.5, 0.5), r1.h / 2.0 - 0.5, ACCENT.with_alpha(0.65), 1.0);
+        ui.c.unthemed(|c| c.fill_rrect(r1, r1.h / 2.0, chip_on_bg));
     } else if resp1.hovered {
-        ui.c.fill_rrect(r1, r1.h / 2.0, Color::white(0.08));
+        ui.c.fill_rrect(r1, r1.h / 2.0, Color::white(0.10));
     }
     if cu.tab == ClipTab::Notes {
-        ui.c.fill_rrect(r2, r2.h / 2.0, palette::AURORA_CYAN.with_alpha(0.28));
-        ui.c.stroke_rrect(r2.inset(0.5, 0.5), r2.h / 2.0 - 0.5, palette::AURORA_CYAN.with_alpha(0.65), 1.0);
+        ui.c.unthemed(|c| c.fill_rrect(r2, r2.h / 2.0, chip_on_bg));
     } else if resp2.hovered {
-        ui.c.fill_rrect(r2, r2.h / 2.0, Color::white(0.08));
+        ui.c.fill_rrect(r2, r2.h / 2.0, Color::white(0.10));
     }
 
-    let c1 = if cu.tab == ClipTab::History {
-        palette::TEXT
-    } else {
-        palette::TEXT_DIM
-    };
-    let c2 = if cu.tab == ClipTab::Notes {
-        palette::TEXT
-    } else {
-        palette::TEXT_DIM
-    };
-    ui.c.text(&clip_label, r1, &TextStyle::new(10.0).color(c1).center());
-    ui.c.text(&note_label, r2, &TextStyle::new(10.0).color(c2).center());
+    ui.c.unthemed(|c| {
+        let fg1 = if cu.tab == ClipTab::History {
+            chip_on_fg
+        } else if light {
+            Color::rgba(0.06, 0.09, 0.16, 0.62)
+        } else {
+            Color::white(0.66)
+        };
+        let fg2 = if cu.tab == ClipTab::Notes {
+            chip_on_fg
+        } else if light {
+            Color::rgba(0.06, 0.09, 0.16, 0.62)
+        } else {
+            Color::white(0.66)
+        };
+        let w1 = if cu.tab == ClipTab::History {
+            crate::gfx::Weight::Semibold
+        } else {
+            crate::gfx::Weight::Regular
+        };
+        let w2 = if cu.tab == ClipTab::Notes {
+            crate::gfx::Weight::Semibold
+        } else {
+            crate::gfx::Weight::Regular
+        };
+        c.text(&clip_label, r1, &TextStyle::new(10.0).weight(w1).color(fg1).center());
+        c.text(&note_label, r2, &TextStyle::new(10.0).weight(w2).color(fg2).center());
+    });
 
     if resp1.clicked {
         cu.tab = ClipTab::History;
@@ -241,12 +261,12 @@ fn draw_history(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tab
         let over = resp.hovered || ui.hovered(pin_r) || ui.hovered(close_r);
         let flash = copied_row.filter(|(cid, _)| *cid == id).and_then(|(_, at)| copy_flash(at, now));
         if let Some(k) = flash {
-            ui.c.fill_rrect(r, 8.0, palette::GREEN.with_alpha(0.18 * k));
-            ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, palette::GREEN.with_alpha(0.55 * k), 1.0);
+            ui.c.fill_rrect(r, 10.0, palette::GREEN.with_alpha(0.18 * k));
+            ui.c.stroke_rrect(r.inset(0.5, 0.5), 9.5, palette::GREEN.with_alpha(0.55 * k), 1.0);
             ui.request_anim();
         } else if over {
-            ui.c.fill_rrect(r, 8.0, Color::white(0.08));
-            ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, Color::white(0.10), 1.0);
+            ui.c.fill_rrect(r, 10.0, Color::white(0.09));
+            ui.c.stroke_rrect(r.inset(0.5, 0.5), 9.5, Color::white(0.12), 1.0);
         }
         if clip.pinned || over {
             let (icon, color) = if clip.pinned {
@@ -430,14 +450,14 @@ fn draw_notes(ui: &mut Ui, st: &mut AppState, body: Rect, row: Rect, after_tabs_
         let flash = note_copied.filter(|(nid, _)| *nid == id).and_then(|(_, at)| copy_flash(at, now));
 
         if let Some(k) = flash {
-            ui.c.fill_rrect(r, 8.0, palette::GREEN.with_alpha(0.18 * k));
-            ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, palette::GREEN.with_alpha(0.55 * k), 1.0);
+            ui.c.fill_rrect(r, 10.0, palette::GREEN.with_alpha(0.18 * k));
+            ui.c.stroke_rrect(r.inset(0.5, 0.5), 9.5, palette::GREEN.with_alpha(0.55 * k), 1.0);
             ui.request_anim();
         } else if over {
-            ui.c.fill_rrect(r, 8.0, Color::white(0.08));
-            ui.c.stroke_rrect(r.inset(0.5, 0.5), 7.5, Color::white(0.10), 1.0);
+            ui.c.fill_rrect(r, 10.0, Color::white(0.09));
+            ui.c.stroke_rrect(r.inset(0.5, 0.5), 9.5, Color::white(0.12), 1.0);
         } else if is_url {
-            ui.c.fill_rrect(r, 8.0, palette::AURORA_CYAN.with_alpha(0.06));
+            ui.c.fill_rrect(r, 10.0, palette::AURORA_SKY.with_alpha(0.07));
         }
 
         // Nút ghim bên trái.

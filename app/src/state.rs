@@ -42,17 +42,10 @@ pub enum PeekKind {
     Water,
     /// "Time's up" của một tác vụ (đặc tả 6.4, D75): Snooze và Done.
     Task(u64),
-    AskAutostart,
     /// Bộ sạc vừa cắm (`charging`) hoặc rút ra, kèm phần trăm pin nếu biết.
-    Charger {
-        charging: bool,
-        percent: Option<u8>,
-    },
+    Charger { charging: bool, percent: Option<u8> },
     /// Tai nghe Bluetooth vừa kết nối.
-    Headphones {
-        name: String,
-        battery: Option<u8>,
-    },
+    Headphones { name: String, battery: Option<u8> },
     /// Một thiết bị không dây khác (chuột, bàn phím, tay cầm…) vừa kết nối.
     DeviceConnected {
         name: String,
@@ -60,10 +53,7 @@ pub enum PeekKind {
         battery: Option<u8>,
     },
     /// Mạng Internet bị mất hoặc có lại (`name`: tên Wi-Fi; None nếu dùng cáp).
-    Network {
-        online: bool,
-        name: Option<String>,
-    },
+    Network { online: bool, name: Option<String> },
     /// Một thiết bị xuống dưới ngưỡng pin (đặc tả thiết bị, mục 6.4).
     LowBattery {
         name: String,
@@ -71,15 +61,9 @@ pub enum PeekKind {
         percent: u8,
     },
     /// Thông báo toast từ ứng dụng Windows khác.
-    AppNotice {
-        app: String,
-        title: String,
-        body: String,
-    },
+    AppNotice { app: String, title: String, body: String },
     /// Vừa nhận được tệp gửi từ điện thoại qua LAN Drop.
-    LanDropReceived {
-        name: String,
-    },
+    LanDropReceived { name: String },
 }
 
 /// Một HUD nhỏ gọn kích thước 220×36 (đặc tả thông báo và HUD, mục 5.2; D92).

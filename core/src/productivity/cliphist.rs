@@ -1,5 +1,4 @@
-//! Lịch sử bảng nhớ tạm (spec
-//! `superpowers/specs/2026-12-21-rustyfiles-portapapeles-design.md`, 3; D142).
+//! Lịch sử bảng nhớ tạm (chỉ giữ trong bộ nhớ trừ khi người dùng bật lưu trữ).
 //!
 //! Chỉ lưu văn bản. Các mục đã ghim không bị đẩy ra khi danh sách đầy
 //! hoặc khi xóa trống. Lưu trên bộ nhớ; với tùy chọn lưu lịch sử sẽ ghi vào
