@@ -599,28 +599,6 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
         };
         draw_equalizer(ui, Point::new(body.right() - 19.0, cy), m.is_playing(), st.now, eq_col);
     }
-    // Đường tiến trình mảnh 2 dp sát mép dưới giống `.pill-prog-track` / `.pill-prog-fill` của Music Hub.
-    if body.h >= 24.0 {
-        if let Some(m) = st.media.as_ref().filter(|m| m.is_playing() && m.timeline.has_duration()) {
-            let inset_x = 18.0_f32.min(body.w * 0.25);
-            let track_w = (body.w - 2.0 * inset_x).max(0.0);
-            if track_w > 12.0 {
-                let track = Rect::new(body.x + inset_x, body.bottom() - 3.0, track_w, 2.0);
-                let p = m.timeline.progress_at(st.now).clamp(0.0, 1.0);
-                ui.c.fill_rrect(track, 1.0, Color::white(0.10));
-                if p > 0.005 {
-                    let fw = (track.w * p).max(2.0);
-                    ui.c.fill_rrect_gradient(
-                        Rect::new(track.x, track.y, fw, track.h),
-                        1.0,
-                        palette::AURORA_CYAN,
-                        Color::hex(0x818CF8),
-                        true,
-                    );
-                }
-            }
-        }
-    }
 }
 
 /// Phần chiếm ở mỗi bên của notch khi đóng cho pin và bộ cân bằng âm thanh.
