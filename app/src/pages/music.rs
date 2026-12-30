@@ -464,17 +464,32 @@ fn draw_nothing(ui: &mut Ui, st: &mut AppState, body: Rect, lyrics_mode: bool) {
         body.w
     };
     let cx = body.x + w * 0.5;
-    let badge_c = Point::new(cx, body.y + 48.0);
+    let content_top = body.y + super::HEADER_H;
+    let content_bottom = body.bottom() - super::DOTS_H;
+    let content_h = (content_bottom - content_top).max(0.0);
+
+    const BADGE_R: f32 = 18.0;
+    const GAP_BADGE_TEXT: f32 = 6.0;
+    const TEXT_H: f32 = 20.0;
+    const GAP_TEXT_BTN: f32 = 8.0;
+    const BTN_H: f32 = 30.0;
+    const STACK_H: f32 = BADGE_R * 2.0 + GAP_BADGE_TEXT + TEXT_H + GAP_TEXT_BTN + BTN_H;
+
+    let start_y = content_top + (content_h - STACK_H) * 0.5 - 1.0;
+    let badge_c = Point::new(cx, start_y + BADGE_R);
+    let text_y = start_y + BADGE_R * 2.0 + GAP_BADGE_TEXT;
+    let btn_cy = text_y + TEXT_H + GAP_TEXT_BTN + BTN_H * 0.5;
+
     ui.c.fill_circle_glow(badge_c, 28.0, palette::AURORA_SKY.with_alpha(0.18));
-    ui.c.fill_circle(badge_c, 18.0, palette::AURORA_SKY.with_alpha(0.14));
-    ui.c.stroke_circle(badge_c, 17.5, palette::AURORA_SKY.with_alpha(0.30), 1.0);
+    ui.c.fill_circle(badge_c, BADGE_R, palette::AURORA_SKY.with_alpha(0.14));
+    ui.c.stroke_circle(badge_c, BADGE_R - 0.5, palette::AURORA_SKY.with_alpha(0.30), 1.0);
     ui.c.icon(Icon::Music, Rect::from_center(badge_c, 18.0, 18.0), palette::AURORA_SKY);
     ui.c.text(
         &NOTHING_PLAYING,
-        Rect::new(body.x, body.y + 70.0, w, 20.0),
+        Rect::new(body.x, text_y, w, TEXT_H),
         &TextStyle::headline().weight(Weight::Medium).color(palette::TEXT_DIM).center(),
     );
-    let hub_r = Rect::from_center(Point::new(cx, body.y + 112.0), 152.0, 30.0);
+    let hub_r = Rect::from_center(Point::new(cx, btn_cy), 152.0, BTN_H);
     if ui
         .pill(
             wid("music.hub"),
