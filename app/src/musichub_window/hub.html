@@ -5703,7 +5703,7 @@
                 : `<div class="empty-box">${esc(tr('empty'))}</div>`)}
           </section>
 
-          <section>
+          <section data-ctx-scope="most_played">
             <div class="sec-head"><h2 class="sec-title">${esc(tr('top_sec'))}</h2></div>
             <div class="top-two-col">
               <div class="t-list">${left5.map((x, i) => rowHtml(x.track, i + 1)).join('')}</div>
@@ -6596,7 +6596,17 @@
         const openNP = openNowPlayingView;
         $('btnOpenNowPlaying').onclick = openNP;
         $('btnPillNowPlaying').onclick = () => { UI.nowPlayingOpen = !UI.nowPlayingOpen; if (UI.nowPlayingOpen) UI.sidebarOpen = false; syncOverlays(); };
-        $('btnPillPlay').onclick = () => post({ type: 'toggle_play' });
+        $('btnPillPlay').onclick = () => {
+          if (!S.current) {
+            const recentList = (S.recent || []).filter((t) => t.source !== 'external');
+            const pool = recentList.length ? recentList : (S.home_discovery || []);
+            if (pool.length) {
+              post({ type: 'play_track', track: pool[0], context_queue: pool });
+              return;
+            }
+          }
+          post({ type: 'toggle_play' });
+        };
         $('btnPillPrev').onclick = () => post({ type: 'prev' });
         $('btnPillNext').onclick = () => post({ type: 'next' });
         $('btnPillShuffle').onclick = () => post({ type: 'toggle_shuffle' });
@@ -6830,6 +6840,8 @@
               let queue = ctxList;
               if (scope === 'zingchart') queue = S.zing_chart;
               else if (scope === 'mood') queue = S.home_discovery;
+              else if (scope === 'most_played') queue = S.most_played.map((x) => x.track);
+              else if (scope === 'recent') queue = (S.recent || []).filter((t) => t.source !== 'external');
               else if (scope.startsWith('spchart:')) {
                 const sid = scope.slice(8);
                 const ch = (S.spotify_charts || []).find((c) => c.id === sid);
