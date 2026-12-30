@@ -3504,8 +3504,8 @@
       right: calc(100% + 6px);
     }
 
-    .ctx-subwrap:hover > .ctx-subpop,
-    .ctx-subwrap.open > .ctx-subpop {
+    .ctx-subwrap:hover>.ctx-subpop,
+    .ctx-subwrap.open>.ctx-subpop {
       display: flex;
     }
 
@@ -3582,12 +3582,17 @@
     }
 
     @keyframes mqSlide {
-      0%, 10% {
+
+      0%,
+      10% {
         transform: translate3d(0, 0, 0);
       }
-      78%, 90% {
+
+      78%,
+      90% {
         transform: translate3d(var(--mq-dist, 0px), 0, 0);
       }
+
       100% {
         transform: translate3d(0, 0, 0);
       }
@@ -4248,28 +4253,28 @@
           autoplay_btn: 'Nghe gợi ý',
           autoplay_tip: 'Tự động phát ngẫu nhiên từ NotchNeik gợi ý khi hết danh sách phát',
           greet_m: [
-            'Ngày mới rạng rỡ • Tràn đầy năng lượng',
-            'Chào nắng sớm • Chúc một ngày thật tuyệt',
+            'Ngày mới rạng rỡ • Năng lượng tràn đầy',
+            'Chào ngày mới • Chúc một ngày phấn khởi',
             'Khởi đầu hứng khởi • Vạn sự hanh thông',
             'Sáng trong lành • Thêm chút nhạc cho ngày vui',
           ],
           greet_a: [
-            'Chiều nhẹ nhàng • Giữ trọn cảm hứng nhé',
+            'Chiều nhẹ nhàng • Giữ trọn cảm hứng',
             'Nắng chiều êm ả • Chúc mọi việc suôn sẻ',
             'Thư giãn giữa ngày • Nạp lại năng lượng',
-            'Buổi chiều an nhiên • Chạm nhẹ giai điệu',
+            'Buổi chiều an nhiên • Hòa cùng giai điệu',
           ],
           greet_e: [
-            'Buổi tối ấm áp • Gác lại mọi âu lo',
+            'Buổi tối ấm áp • Gác lại âu lo',
             'Tối thư thái • Tận hưởng khoảnh khắc riêng',
             'Chúc buổi tối bình yên bên giai điệu hay',
             'Thả lỏng tâm trí • Chiều chuộng đôi tai',
           ],
           greet_n: [
-            'Đêm khuya bình yên • Mộng đẹp nhé',
-            'Khuya tĩnh lặng • Chúc ngủ thật ngon',
-            'Giai điệu dịu êm cho giấc ngủ tròn đầy',
-            'Đêm an lành • Thư giãn và nghỉ ngơi nhé',
+            'Đêm khuya bình yên • Mơ đẹp nhé',
+            'Khuya tĩnh lặng • Ngủ sớm đi nha',
+            'Giai điệu dịu êm cho giấc ngủ vẹn tròn',
+            'Đêm an lành • Thư giãn và nghỉ ngơi nha',
           ],
           tet_greet_m: [
             'Chúc mừng năm mới • Xuân rộn ràng',
@@ -7008,13 +7013,13 @@
             syncChrome();
             renderView();
             const justOpenedQueue = UI.queueOpen && !UI.prevQueueOpen;
-        UI.prevQueueOpen = UI.queueOpen;
-        if (UI.queueOpen) {
-          renderQueue();
-          if (justOpenedQueue) {
-            requestAnimationFrame(scrollQueueToCurrent);
-          }
-        }
+            UI.prevQueueOpen = UI.queueOpen;
+            if (UI.queueOpen) {
+              renderQueue();
+              if (justOpenedQueue) {
+                requestAnimationFrame(scrollQueueToCurrent);
+              }
+            }
             if (UI.nowPlayingOpen) renderNowPlayingLyrics();
           } else if (msg.event === 'tick') {
             S.position_s = msg.position_s;
