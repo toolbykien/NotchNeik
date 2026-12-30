@@ -115,6 +115,12 @@ pub enum HubUiCmd {
     RemoveQueueIndex {
         index: usize,
     },
+    PlayPastIndex {
+        index: usize,
+    },
+    RemovePastIndex {
+        index: usize,
+    },
     ReorderQueue {
         from: usize,
         to: usize,
@@ -231,6 +237,7 @@ struct HubSnapshot<'a> {
     shuffle: bool,
     repeat: RepeatMode,
     autoplay: bool,
+    past_queue: Vec<HubTrack>,
     queue: Vec<HubTrack>,
     recommendations: Vec<RecommendedTrack>,
     recommendations_loading: bool,
@@ -1608,27 +1615,46 @@ impl HubWorker {
             }
             HubUiCmd::PlayTrack { track, context_queue } => {
                 self.consecutive_skip_fails = 0;
-                if let Some(cur) = self.current.take() {
+                if let Some(mut ctx) = context_queue {
+                    if let Some(pos) = ctx.iter().position(|t| t.id == track.id) {
+                        let mut next_q = ctx.split_off(pos + 1);
+                        let mut prev_q = ctx;
+                        prev_q.pop(); // bỏ chính `track` ở cuối `prev_q`
+                        for t in &mut prev_q {
+                            self.decorate_track(t);
+                        }
+                        for q in &mut next_q {
+                            self.decorate_track(q);
+                        }
+                        if self.lib.shuffle && next_q.len() > 1 {
+                            self.shuffle_vec(&mut next_q);
+                        }
+                        self.past_stack = prev_q;
+                        self.queue = next_q;
+                    } else {
+                        if let Some(cur) = self.current.take() {
+                            if cur.id != track.id {
+                                self.past_stack.push(cur);
+                                if self.past_stack.len() > 200 {
+                                    self.past_stack.remove(0);
+                                }
+                            }
+                        }
+                        for q in &mut ctx {
+                            self.decorate_track(q);
+                        }
+                        if self.lib.shuffle && ctx.len() > 1 {
+                            self.shuffle_vec(&mut ctx);
+                        }
+                        self.queue = ctx;
+                    }
+                } else if let Some(cur) = self.current.take() {
                     if cur.id != track.id {
                         self.past_stack.push(cur);
-                        if self.past_stack.len() > 50 {
+                        if self.past_stack.len() > 200 {
                             self.past_stack.remove(0);
                         }
                     }
-                }
-                if let Some(mut ctx) = context_queue {
-                    let mut next_q = if let Some(pos) = ctx.iter().position(|t| t.id == track.id) {
-                        ctx.split_off(pos + 1)
-                    } else {
-                        ctx
-                    };
-                    for q in &mut next_q {
-                        self.decorate_track(q);
-                    }
-                    if self.lib.shuffle && next_q.len() > 1 {
-                        self.shuffle_vec(&mut next_q);
-                    }
-                    self.queue = next_q;
                 }
                 self.begin_play_track(track, true);
             }
@@ -1726,19 +1752,40 @@ impl HubWorker {
                     if let Some(cur) = self.current.take() {
                         self.past_stack.push(cur);
                     }
-                    let next_track = self.queue.remove(index);
                     if index > 0 {
                         let skipped: Vec<HubTrack> = self.queue.drain(0..index).collect();
-                        if self.lib.repeat == RepeatMode::All {
-                            self.queue.extend(skipped);
-                        }
+                        self.past_stack.extend(skipped);
                     }
+                    if self.past_stack.len() > 200 {
+                        let excess = self.past_stack.len() - 200;
+                        self.past_stack.drain(0..excess);
+                    }
+                    let next_track = self.queue.remove(0);
                     self.begin_play_track(next_track, false);
                 }
             }
             HubUiCmd::RemoveQueueIndex { index } => {
                 if index < self.queue.len() {
                     self.queue.remove(index);
+                    self.publish_notch_session();
+                    self.push_full_state();
+                }
+            }
+            HubUiCmd::PlayPastIndex { index } => {
+                if index < self.past_stack.len() {
+                    let mut tail = self.past_stack.split_off(index);
+                    let target = tail.remove(0);
+                    if let Some(cur) = self.current.take() {
+                        tail.push(cur);
+                    }
+                    tail.append(&mut self.queue);
+                    self.queue = tail;
+                    self.begin_play_track(target, false);
+                }
+            }
+            HubUiCmd::RemovePastIndex { index } => {
+                if index < self.past_stack.len() {
+                    self.past_stack.remove(index);
                     self.publish_notch_session();
                     self.push_full_state();
                 }
@@ -1752,6 +1799,7 @@ impl HubWorker {
                 }
             }
             HubUiCmd::ClearQueue => {
+                self.past_stack.clear();
                 self.queue.clear();
                 self.publish_notch_session();
                 self.push_full_state();
@@ -2163,19 +2211,25 @@ impl HubWorker {
         }
 
         let prev_cur = self.current.take();
+        let mut pushed_cur = false;
         if let Some(ref c) = prev_cur {
             self.past_stack.push(c.clone());
-            if self.past_stack.len() > 50 {
+            pushed_cur = true;
+            if self.past_stack.len() > 200 {
                 self.past_stack.remove(0);
-            }
-            if self.lib.repeat == RepeatMode::All {
-                self.queue.push(c.clone());
             }
         }
 
         if !self.queue.is_empty() {
             let next = self.queue.remove(0);
             self.begin_play_track(next, false);
+            return;
+        }
+
+        if self.lib.repeat == RepeatMode::All && !self.past_stack.is_empty() {
+            let first = self.past_stack.remove(0);
+            self.queue = std::mem::take(&mut self.past_stack);
+            self.begin_play_track(first, false);
             return;
         }
 
@@ -2202,6 +2256,9 @@ impl HubWorker {
             }
         }
 
+        if pushed_cur {
+            self.past_stack.pop();
+        }
         self.current = prev_cur;
         self.playing = false;
         self.loading = false;
@@ -2363,6 +2420,10 @@ impl HubWorker {
             }
             (c, self.playing, self.loading, self.position_s, self.duration_s)
         };
+        let mut past_queue = self.past_stack.clone();
+        for t in &mut past_queue {
+            self.decorate_track(t);
+        }
         let mut queue = self.queue.clone();
         for t in &mut queue {
             self.decorate_track(t);
@@ -2442,6 +2503,7 @@ impl HubWorker {
             shuffle: self.lib.shuffle,
             repeat: self.lib.repeat,
             autoplay: self.lib.autoplay,
+            past_queue,
             queue,
             recommendations,
             recommendations_loading: self.recommendations_loading,

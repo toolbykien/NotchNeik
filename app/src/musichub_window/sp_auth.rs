@@ -248,8 +248,14 @@ impl SpLoginWindow {
     pub fn attach_webview(&mut self, controller: ICoreWebView2Controller, webview: ICoreWebView2) {
         unsafe {
             if let Ok(settings) = webview.Settings() {
+                let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                let _ = settings.SetAreDevToolsEnabled(false);
                 let _ = settings.SetIsStatusBarEnabled(false);
+                let _ = settings.SetIsZoomControlEnabled(false);
                 let _ = settings.SetIsWebMessageEnabled(true);
+                if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
+                    let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+                }
             }
             let nav_hwnd = self.hwnd;
             let completed = Arc::new(AtomicBool::new(false));

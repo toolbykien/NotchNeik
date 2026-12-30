@@ -2035,10 +2035,10 @@
     .qp-body {
       flex: 1;
       overflow-y: auto;
-      padding: 14px 12px 26px 14px;
+      padding: 10px 12px 24px 14px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 8px;
     }
 
     .now-pill-card {
@@ -2077,6 +2077,21 @@
     .q-item {
       position: relative;
       touch-action: none;
+    }
+
+    .q-past-item {
+      opacity: 0.7;
+      transition: opacity 0.16s ease, background 0.16s ease;
+    }
+
+    .q-past-item:hover {
+      opacity: 1;
+    }
+
+    .qd-split {
+      height: 1px;
+      margin: 2px 4px;
+      background: linear-gradient(90deg, transparent, var(--line-2), transparent);
     }
 
     .q-grip {
@@ -3547,6 +3562,37 @@
       font-size: 13px;
     }
 
+    /* Chạy ngang (marquee) cho tên bài hát dài khi hover 2s trên toàn Music Hub */
+    .mq-active {
+      text-overflow: clip !important;
+      overflow: hidden !important;
+      white-space: nowrap !important;
+      display: block !important;
+      -webkit-line-clamp: unset !important;
+      line-clamp: unset !important;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%);
+    }
+
+    .mq-track {
+      display: inline-block;
+      white-space: nowrap;
+      will-change: transform;
+      animation: mqSlide var(--mq-dur, 6s) linear infinite;
+    }
+
+    @keyframes mqSlide {
+      0%, 10% {
+        transform: translate3d(0, 0, 0);
+      }
+      78%, 90% {
+        transform: translate3d(var(--mq-dist, 0px), 0, 0);
+      }
+      100% {
+        transform: translate3d(0, 0, 0);
+      }
+    }
+
     /* Hộp thoại xác nhận (Xoá playlist, ...) */
     .confirm-backdrop {
       position: fixed;
@@ -4263,6 +4309,8 @@
           f_playlists: 'Playlist',
           f_local: 'Trên máy',
           up_next: 'Tiếp theo',
+          played_sec: 'Đã phát',
+          now_playing_sec: 'Đang phát',
           clear_all: 'Xoá hết',
           reco_sec: 'NotchNeik gợi ý tiếp theo',
           refresh: 'Chọn lại',
@@ -4388,6 +4436,8 @@
           f_playlists: 'Playlists',
           f_local: 'Local',
           up_next: 'Up next',
+          played_sec: 'Played',
+          now_playing_sec: 'Now playing',
           clear_all: 'Clear',
           reco_sec: 'NotchNeik suggestions',
           refresh: 'Refresh',
@@ -4471,6 +4521,7 @@
         shuffle: false,
         repeat: 'off',
         autoplay: false,
+        past_queue: [],
         queue: [],
         recommendations: [],
         recent: [],
@@ -4507,6 +4558,7 @@
         spArtRequested: new Set(),
         sidebarOpen: false,
         queueOpen: false,
+        prevQueueOpen: false,
         nowPlayingOpen: false,
         searchQuery: '',
         searchFilter: 'songs',
@@ -4643,7 +4695,14 @@
         $('btnNpQueue').classList.toggle('on', UI.queueOpen);
         $('btnPillNowPlaying').classList.toggle('on', UI.nowPlayingOpen);
         $('nowPlayingPage').classList.toggle('open', UI.nowPlayingOpen);
-        if (UI.queueOpen) renderQueue();
+        const justOpenedQueue = UI.queueOpen && !UI.prevQueueOpen;
+        UI.prevQueueOpen = UI.queueOpen;
+        if (UI.queueOpen) {
+          renderQueue();
+          if (justOpenedQueue) {
+            requestAnimationFrame(scrollQueueToCurrent);
+          }
+        }
         if (UI.nowPlayingOpen) {
           renderNowPlayingMeta();
           renderNowPlayingLyrics();
@@ -4710,7 +4769,7 @@
         btnTopSearch.classList.toggle('active', showHomeBtn);
         document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = tr(el.dataset.i18n); });
 
-        const qCount = S.queue.length;
+        const qCount = (S.past_queue ? S.past_queue.length : 0) + (S.current ? 1 : 0) + S.queue.length;
         const qBadge = $('queueCountBadge');
         qBadge.style.display = qCount > 0 ? 'inline-flex' : 'none';
         qBadge.textContent = qCount > 99 ? '99+' : String(qCount);
@@ -5985,9 +6044,10 @@
       function scheduleLazyQueueSpotifyArts() {
         clearTimeout(lazyQueueArtTimer);
         lazyQueueArtTimer = setTimeout(() => {
-          if (!UI.queueOpen || !S.queue.length) return;
+          const allQ = [...(S.past_queue || []), ...S.queue];
+          if (!UI.queueOpen || !allQ.length) return;
           const thumbCounts = new Map();
-          for (const t of S.queue) {
+          for (const t of allQ) {
             if (t.source === 'spotify' && t.thumbnail_url) {
               thumbCounts.set(t.thumbnail_url, (thumbCounts.get(t.thumbnail_url) || 0) + 1);
             }
@@ -5995,7 +6055,7 @@
           const qb = $('queueBody');
           if (!qb) return;
           const qbRect = qb.getBoundingClientRect();
-          const rows = qb.querySelectorAll('.q-item[data-sp-vid]');
+          const rows = qb.querySelectorAll('[data-sp-vid]');
           const batch = [];
           for (const row of rows) {
             if (batch.length >= 10) break;
@@ -6016,11 +6076,28 @@
         }, 180);
       }
 
-      // ==================== CỘT DANH SÁCH PHÁT (CHỈ HÀNG ĐỢI & GỢI Ý) ====================
+      function scrollQueueToCurrent() {
+        const qb = $('queueBody');
+        const nowEl = $('qNowCard');
+        if (!qb || !nowEl) return;
+        const pastRows = qb.querySelectorAll('.q-past-item');
+        if (pastRows.length >= 2) {
+          // Luôn để lộ 2 bài đã phát gần nhất phía trên → bài đang phát nằm đúng vị trí thứ 3.
+          const anchor = pastRows[pastRows.length - 2];
+          qb.scrollTop = Math.max(0, anchor.offsetTop - qb.offsetTop - 8);
+        } else {
+          qb.scrollTop = 0;
+        }
+        if (UI.queueOpen) scheduleLazyQueueSpotifyArts();
+      }
+
+      // ==================== CỘT DANH SÁCH PHÁT (TOÀN BỘ DANH SÁCH & GỢI Ý) ====================
       function renderQueue() {
+        const past = S.past_queue || [];
         const qSig = [
           S.lang,
           S.current ? `${S.current.id}:${S.playing}:${S.current.thumbnail_url}` : 'none',
+          past.map((t) => `${t.id}:${t.thumbnail_url}`).join(','),
           S.queue.map((t) => `${t.id}:${t.thumbnail_url}`).join(','),
           S.recommendations.map((r) => `${r.track.id}:${r.reason}`).join(','),
         ].join('|');
@@ -6029,12 +6106,15 @@
           return;
         }
         UI.queueSig = qSig;
+        remember(past);
         remember(S.queue);
         remember(S.recommendations.map((r) => r.track));
 
         const cur = S.current;
-        const nowHtml = cur
-          ? `<div class="now-pill-card" data-act="toggle-cur" style="cursor:pointer" title="Bấm để tạm dừng / phát tiếp">
+        const canClear = past.length > 0 || S.queue.length > 0;
+
+        const nowRowHtml = cur
+          ? `<div class="now-pill-card" id="qNowCard" data-act="toggle-cur" style="cursor:pointer;margin-top:2px" title="Bấm để tạm dừng / phát tiếp">
           <div class="t-thumb" style="width:40px;height:40px">${coverHtml(cur)}</div>
           <div class="t-meta">
             <div class="t-title" style="font-size:13px">${esc(cur.title)}</div>
@@ -6043,11 +6123,39 @@
           <span class="bars ${S.playing ? 'playing' : ''}" style="color:var(--accent)"><i></i><i></i><i></i></span>
         </div>` : '';
 
+        // Bài đang phát nằm cuối cùng của nhóm Đã phát.
+        const playedHtml = (past.length || cur)
+          ? `<div>
+          ${past.length ? `<div class="qd-subhead">
+            <span>${esc(tr('played_sec'))}, ${past.length} ${esc(tr('songs_unit'))}</span>
+            ${canClear && !S.queue.length ? `<button class="sec-more" data-act="clear-q">${esc(tr('clear_all'))}</button>` : ''}
+          </div>` : ''}
+          <div class="t-list">
+            ${past.map((t, i) => {
+            const spAttr = (t.source === 'spotify' && t.video_id && !t.video_id.startsWith('cat:'))
+              ? ` data-sp-vid="${esc(t.video_id)}"` : '';
+            return `
+              <div class="t-row q-past-item" data-tid="${esc(t.id)}"${spAttr} data-act="play-past" data-pidx="${i}">
+                <div class="t-thumb" style="width:38px;height:38px">${coverHtml(t)}</div>
+                <div class="t-meta">
+                  <div class="t-title" style="font-size:12.6px">${esc(t.title)}</div>
+                  <div class="t-sub" style="font-size:11.3px">${esc(t.artist)}</div>
+                </div>
+                <button class="ic-btn" data-act="rm-past" data-pidx="${i}" style="width:24px;height:24px" title="Xoá">×</button>
+              </div>
+            `;
+          }).join('')}
+            ${nowRowHtml}
+          </div>
+        </div>` : '';
+
+        const splitHtml = (playedHtml && S.queue.length) ? `<div class="qd-split"></div>` : '';
+
         const upHtml = S.queue.length
           ? `<div>
           <div class="qd-subhead">
             <span>${esc(tr('up_next'))}, ${S.queue.length} ${esc(tr('songs_unit'))}</span>
-            <button class="sec-more" data-act="clear-q">${esc(tr('clear_all'))}</button>
+            ${canClear ? `<button class="sec-more" data-act="clear-q">${esc(tr('clear_all'))}</button>` : ''}
           </div>
           <div class="t-list" id="qUpList">
             ${S.queue.map((t, i) => {
@@ -6070,6 +6178,8 @@
           </div>
         </div>` : '';
 
+        const listHtml = playedHtml + splitHtml + upHtml;
+
         const recoHtml = `<div>
       <div class="qd-subhead">
         <span class="qd-brand-sub">${NN_MARK_MINI}<span>${esc(tr('reco_sec'))}</span></span>
@@ -6088,10 +6198,10 @@
       </div>
     </div>`;
 
-        const divHtml = (upHtml || nowHtml) ? `<div class="qd-divider"></div>` : '';
+        const divHtml = listHtml ? `<div class="qd-divider"></div>` : '';
         const qb = $('queueBody');
         const prevScroll = qb.scrollTop;
-        qb.innerHTML = nowHtml + upHtml + divHtml + recoHtml;
+        qb.innerHTML = listHtml + divHtml + recoHtml;
         qb.scrollTop = prevScroll;
         if (UI.queueOpen) scheduleLazyQueueSpotifyArts();
       }
@@ -6588,6 +6698,8 @@
           else if (act === 'refresh-reco') post({ type: 'refresh_recommendations' });
           else if (act === 'rm-q') post({ type: 'remove_queue_index', index: Number(actEl.dataset.qidx) });
           else if (act === 'play-q') post({ type: 'play_queue_index', index: Number(actEl.dataset.qidx) });
+          else if (act === 'rm-past') post({ type: 'remove_past_index', index: Number(actEl.dataset.pidx) });
+          else if (act === 'play-past') post({ type: 'play_past_index', index: Number(actEl.dataset.pidx) });
           else if (act === 'play-reco') {
             const idx = Number(actEl.dataset.ridx);
             const item = S.recommendations[idx];
@@ -6895,7 +7007,14 @@
             }
             syncChrome();
             renderView();
-            if (UI.queueOpen) renderQueue();
+            const justOpenedQueue = UI.queueOpen && !UI.prevQueueOpen;
+        UI.prevQueueOpen = UI.queueOpen;
+        if (UI.queueOpen) {
+          renderQueue();
+          if (justOpenedQueue) {
+            requestAnimationFrame(scrollQueueToCurrent);
+          }
+        }
             if (UI.nowPlayingOpen) renderNowPlayingLyrics();
           } else if (msg.event === 'tick') {
             S.position_s = msg.position_s;
@@ -6942,6 +7061,108 @@
           }
         });
       }
+
+      // ==================== CHẠY NGANG TÊN BÀI HÁT DÀI KHI HOVER 2 GIÂY ====================
+      (function initHoverMarquee() {
+        let hoverTimer = null;
+        let activeTrigger = null;
+        let activeTitle = null;
+        let origText = null;
+
+        function resolveTarget(node) {
+          if (!(node instanceof Element)) return null;
+          const direct = node.closest('.sq-title, .t-title, .cf-title, .pill-title, .np-title');
+          const card = node.closest('.sq-card, .t-row, .now-pill-card, .cf-card, .now-pill');
+          let trigger = card || direct;
+          let titleEl = direct || (card && card.querySelector('.sq-title, .t-title, .cf-title, .pill-title'));
+          if (!trigger || !titleEl) return null;
+          // Với `.t-title` dạng flex có `<span>tên bài</span>` kèm badge, chỉ chạy ngang trên span đầu tiên.
+          if (titleEl.classList.contains('t-title')) {
+            const firstSpan = titleEl.querySelector(':scope > span:first-child');
+            if (firstSpan && !firstSpan.classList.contains('mq-track')) {
+              titleEl = firstSpan;
+            } else if (titleEl.children.length > 0 && !titleEl.querySelector(':scope > .mq-track')) {
+              return null;
+            }
+          }
+          return { trigger, titleEl };
+        }
+
+        function stopMarquee() {
+          if (hoverTimer) {
+            clearTimeout(hoverTimer);
+            hoverTimer = null;
+          }
+          if (activeTitle) {
+            if (activeTitle.isConnected && activeTitle.classList.contains('mq-active')) {
+              activeTitle.classList.remove('mq-active');
+              if (origText !== null) activeTitle.textContent = origText;
+            }
+            activeTitle = null;
+            origText = null;
+          }
+          activeTrigger = null;
+        }
+
+        function startMarquee(titleEl) {
+          if (!titleEl || !titleEl.isConnected) return;
+          const text = titleEl.textContent || '';
+          if (!text.trim()) return;
+          const isClamped = titleEl.classList.contains('cf-title');
+          const clipped = isClamped
+            ? (titleEl.scrollHeight > titleEl.clientHeight + 2 || titleEl.scrollWidth > titleEl.clientWidth + 2)
+            : (titleEl.scrollWidth > titleEl.clientWidth + 2);
+          if (!clipped) return;
+
+          origText = text;
+          activeTitle = titleEl;
+          titleEl.classList.add('mq-active');
+          titleEl.textContent = '';
+          const span = document.createElement('span');
+          span.className = 'mq-track';
+          span.textContent = text;
+          titleEl.appendChild(span);
+
+          const dist = Math.ceil(span.scrollWidth - titleEl.clientWidth) + 14;
+          if (dist <= 4) {
+            stopMarquee();
+            return;
+          }
+          const dur = Math.max(3.6, Math.min(18, (dist / 36) + 2.0));
+          span.style.setProperty('--mq-dist', `-${dist}px`);
+          span.style.setProperty('--mq-dur', `${dur.toFixed(2)}s`);
+        }
+
+        document.addEventListener('mouseover', (e) => {
+          const hit = resolveTarget(e.target);
+          if (!hit) {
+            if (activeTrigger && !(e.target instanceof Node && activeTrigger.contains(e.target))) {
+              stopMarquee();
+            }
+            return;
+          }
+          if (hit.trigger === activeTrigger) return;
+          stopMarquee();
+          activeTrigger = hit.trigger;
+          const targetTitle = hit.titleEl;
+          hoverTimer = setTimeout(() => {
+            hoverTimer = null;
+            if (activeTrigger === hit.trigger && hit.trigger.isConnected) {
+              startMarquee(targetTitle);
+            }
+          }, 2000);
+        });
+
+        document.addEventListener('mouseout', (e) => {
+          if (!activeTrigger) return;
+          const rel = e.relatedTarget;
+          if (rel instanceof Node && activeTrigger.contains(rel)) return;
+          stopMarquee();
+        });
+
+        document.addEventListener('pointerdown', stopMarquee, true);
+        window.addEventListener('blur', stopMarquee);
+      })();
 
       bindEvents();
       drawNowPlayingAmbient('');
