@@ -743,22 +743,21 @@
     .view-stage {
       width: 100%;
       min-height: 100%;
-      will-change: transform, opacity;
     }
 
     .view-stage.anim-enter {
-      animation: viewSlideIn 0.28s var(--ease) both;
+      animation: viewSlideIn 0.24s var(--ease);
     }
 
     @keyframes viewSlideIn {
       from {
         opacity: 0;
-        transform: translate3d(0, 14px, 0) scale(0.992);
+        transform: translateY(10px);
       }
 
       to {
         opacity: 1;
-        transform: translate3d(0, 0, 0) scale(1);
+        transform: none;
       }
     }
 
@@ -770,6 +769,15 @@
       align-items: flex-end;
       justify-content: space-between;
       gap: 16px;
+    }
+
+    .home-hero.has-cf-top {
+      min-height: auto;
+      padding: 8px clamp(18px, 3.6cqi, 36px) 12px clamp(18px, 3.6cqi, 36px);
+    }
+
+    .home-hero.has-cf-top .hero-sub {
+      margin-bottom: 0;
     }
 
     .hero-left {
@@ -890,6 +898,45 @@
       flex-wrap: wrap;
     }
 
+    .chip-row.mood-rail {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      padding: 2px 2px 4px 2px;
+    }
+
+    .chip-row.mood-rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    .chip-row.mood-rail.is-dragging {
+      cursor: grabbing;
+    }
+
+    .chip-row.mood-rail .chip {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .chip-row.mood-rail.fade-right {
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+      mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+    }
+
+    .chip-row.mood-rail.fade-left {
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 100%);
+    }
+
+    .chip-row.mood-rail.fade-both {
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+    }
+
     .chip {
       height: 31px;
       padding: 0 14px;
@@ -996,9 +1043,14 @@
       transition: opacity 0.18s, transform 0.18s var(--ease);
     }
 
-    .sq-card:hover .sq-play-fab {
+    .sq-card:hover .sq-play-fab,
+    .sq-card.is-current .sq-play-fab {
       opacity: 1;
       transform: translateY(0);
+    }
+
+    .sq-card.is-current .eq-ov {
+      display: none;
     }
 
     .sq-title {
@@ -1246,6 +1298,329 @@
       padding: 3px 8px;
       font-size: 10.5px;
       border-radius: 7px;
+    }
+
+    /* 3D Coverflow Nghe gần đây trên đầu Trang chủ */
+    .cf-top-sec {
+      padding: 10px clamp(18px, 3.6cqi, 36px) 2px clamp(18px, 3.6cqi, 36px);
+    }
+
+    .cf-top-sec .sec-head {
+      position: relative;
+      z-index: 2;
+      margin-bottom: 4px;
+    }
+
+    .cf-stage {
+      position: relative;
+      width: 100%;
+      height: 346px;
+      margin: -26px 0 -28px 0;
+      overflow-x: clip;
+      overflow-y: visible;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: pan-y;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 2.5%, #000 97.5%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 2.5%, #000 97.5%, transparent 100%);
+    }
+
+    .cf-stage.is-dragging {
+      cursor: grabbing;
+    }
+
+    .cf-stage.is-reflowing .cf-card {
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+
+    .cf-card.is-removing {
+      pointer-events: none !important;
+      transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease !important;
+      opacity: 0 !important;
+    }
+
+    .t-row.is-removing {
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(-18px) scale(0.98);
+      max-height: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      margin: 0 !important;
+      overflow: hidden;
+      transition: opacity 0.2s ease, transform 0.24s var(--ease), max-height 0.26s var(--ease), padding 0.26s var(--ease);
+    }
+
+    .cf-card {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 270px;
+      height: 270px;
+      margin-left: -135px;
+      margin-top: -135px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.50);
+      cursor: pointer;
+    }
+
+    html[data-theme="light"] .cf-card {
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 10px 22px rgba(15, 23, 42, 0.18);
+    }
+
+    .cf-card.is-center,
+    .cf-card.is-center.is-current {
+      background: var(--surface);
+      border: 1.5px solid rgba(255, 255, 255, 0.34);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.54);
+    }
+
+    html[data-theme="light"] .cf-card.is-center,
+    html[data-theme="light"] .cf-card.is-center.is-current {
+      background: var(--surface);
+      border: 1.5px solid rgba(15, 23, 42, 0.16);
+      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.22);
+    }
+
+    .cf-card.is-current,
+    .cf-card.is-center.is-current {
+      border: 3.5px solid rgba(56, 189, 248, 0.96);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.54), 0 0 0 1px rgba(56, 189, 248, 0.35), 0 0 20px rgba(56, 189, 248, 0.36);
+    }
+
+    html[data-theme="light"] .cf-card.is-current,
+    html[data-theme="light"] .cf-card.is-center.is-current {
+      border: 3.5px solid #0284c7;
+      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.20), 0 0 0 2px rgba(2, 132, 199, 0.22), 0 0 18px rgba(56, 189, 248, 0.30);
+    }
+
+    .cf-card.is-current.is-playing {
+      animation: cfNowGlow 2.4s ease-in-out infinite;
+    }
+
+    @keyframes cfNowGlow {
+
+      0%,
+      100% {
+        box-shadow: 0 12px 26px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(56, 189, 248, 0.32), 0 0 16px rgba(56, 189, 248, 0.30);
+      }
+
+      50% {
+        box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56), 0 0 0 1.5px rgba(125, 211, 252, 0.58), 0 0 24px rgba(56, 189, 248, 0.52);
+      }
+    }
+
+    html[data-theme="light"] .cf-card.is-current.is-playing {
+      animation: cfNowGlowLight 2.4s ease-in-out infinite;
+    }
+
+    @keyframes cfNowGlowLight {
+
+      0%,
+      100% {
+        box-shadow: 0 12px 26px rgba(15, 23, 42, 0.18), 0 0 0 2px rgba(2, 132, 199, 0.20), 0 0 14px rgba(56, 189, 248, 0.24);
+      }
+
+      50% {
+        box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22), 0 0 0 2.5px rgba(2, 132, 199, 0.38), 0 0 22px rgba(56, 189, 248, 0.42);
+      }
+    }
+
+    .cf-now-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 4;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: rgba(7, 13, 24, 0.80);
+      border: 1px solid rgba(56, 189, 248, 0.68);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #7dd3fc;
+      font-size: 10.2px;
+      font-weight: 740;
+      letter-spacing: 0.01em;
+      display: none;
+      align-items: center;
+      gap: 5.5px;
+      pointer-events: none;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+    }
+
+    .cf-now-badge .bars {
+      height: 11px;
+      gap: 2px;
+      color: #38bdf8;
+    }
+
+    .cf-now-badge .bars i {
+      width: 2.2px;
+      height: 10px;
+    }
+
+    .cf-card.is-current .cf-now-badge {
+      display: inline-flex;
+    }
+
+    .cf-card img,
+    .cf-card .art-fb {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+
+    .cf-dim {
+      position: absolute;
+      inset: 0;
+      background: #04070e;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .cf-card.is-current.is-center .cf-dim {
+      opacity: 0 !important;
+    }
+
+    .cf-card .src-art-badge {
+      top: 12px;
+      left: 12px;
+      padding: 3px 8.5px;
+      font-size: 10px;
+      border-radius: 7px;
+      z-index: 4;
+    }
+
+    .cf-scrim {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 38%;
+      background: linear-gradient(180deg, transparent 0%, rgba(4, 7, 14, 0.42) 48%, rgba(4, 7, 14, 0.84) 100%);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .cf-foot {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 14px 15px 14px 15px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .cf-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .cf-title {
+      font-size: 15px;
+      font-weight: 780;
+      color: #ffffff;
+      line-height: 1.24;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .cf-artist {
+      margin-top: 3px;
+      font-size: 12.2px;
+      font-weight: 540;
+      color: rgba(255, 255, 255, 0.84);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+    }
+
+    .cf-play {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.64);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #ffffff;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+      pointer-events: none;
+      cursor: pointer;
+      opacity: 0;
+      transform: scale(0.88);
+      transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), background 0.16s;
+    }
+
+    .cf-card.is-center .cf-play {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .cf-card.is-center .cf-play:hover {
+      transform: scale(1.08);
+    }
+
+    .cf-card.is-current .cf-play {
+      background: linear-gradient(135deg, #38bdf8 0%, #22d3ee 100%);
+      border-color: rgba(255, 255, 255, 0.72);
+      color: #04101d;
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.24), 0 6px 16px rgba(0, 0, 0, 0.42);
+    }
+
+    @media (max-width: 680px) {
+      .cf-card .src-art-badge {
+        top: 10px;
+        left: 10px;
+        padding: 2px 6.5px;
+        font-size: 9px;
+      }
+
+      .cf-now-badge {
+        top: 10px;
+        right: 10px;
+        height: 20px;
+        padding: 0 7px;
+        font-size: 9.2px;
+        gap: 4px;
+      }
+
+      .cf-stage {
+        height: 274px;
+        margin: -22px 0 -24px 0;
+      }
+
+      .cf-card {
+        width: 216px;
+        height: 216px;
+        margin-left: -108px;
+        margin-top: -108px;
+        border-radius: 16px;
+      }
     }
 
     .zingchart-title {
@@ -3031,6 +3406,7 @@
       position: fixed;
       z-index: 520;
       min-width: 210px;
+      max-width: 256px;
       padding: 6px;
       border-radius: 13px;
       background: var(--bg-panel);
@@ -3039,6 +3415,7 @@
       display: none;
       flex-direction: column;
       gap: 2px;
+      overflow: visible;
     }
 
     .ctx-menu.open {
@@ -3061,6 +3438,81 @@
       height: 1px;
       background: var(--border);
       margin: 4px 4px;
+    }
+
+    .ctx-subwrap {
+      position: relative;
+    }
+
+    .ctx-sub-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ctx-sub-chev {
+      font-size: 13px;
+      color: var(--text-3);
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .ctx-subpop {
+      position: absolute;
+      top: -6px;
+      left: calc(100% + 6px);
+      min-width: 204px;
+      max-width: 248px;
+      max-height: min(280px, 60vh);
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 13px;
+      background: var(--bg-panel);
+      border: 1px solid var(--pill-border);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 530;
+      scrollbar-width: none;
+    }
+
+    .ctx-subpop::-webkit-scrollbar {
+      display: none;
+    }
+
+    .ctx-subpop.flip-left {
+      left: auto;
+      right: calc(100% + 6px);
+    }
+
+    .ctx-subwrap:hover > .ctx-subpop,
+    .ctx-subwrap.open > .ctx-subpop {
+      display: flex;
+    }
+
+    .ctx-subpop .ctx-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .ctx-pl-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ctx-pl-cnt {
+      font-size: 11px;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
 
     .toast {
@@ -3225,8 +3677,8 @@
           </svg>
         </button>
         <button class="pill-btn" id="btnTopSearch" title="Tìm kiếm (Ctrl+K)">
-          <svg id="icoTopSearch" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
+          <svg id="icoTopSearch" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
@@ -3713,11 +4165,26 @@
       const NN_MARK_MINI = `<svg width="14" height="14" viewBox="0 0 512 512" style="flex-shrink:0"><rect x="136" y="68" width="240" height="56" rx="28" fill="none" stroke="#38BDF8" stroke-width="24"/><rect x="116" y="168" width="68" height="272" rx="34" fill="#22D3EE"/><rect x="328" y="168" width="68" height="272" rx="34" fill="#A855F7"/><path d="M150 202 L362 406" stroke="#6366F1" stroke-width="68" stroke-linecap="round"/></svg>`;
 
       const MOODS = [
+        { id: 'vpop', vi: 'V-Pop Thịnh Hành', en: 'V-Pop Hits', q: 'nhạc trẻ vpop hot hiện nay' },
         { id: 'chill_vn', vi: 'Chill Việt', en: 'V-Chill', q: 'nhạc indie chill việt hay nhất' },
         { id: 'lofi', vi: 'Lofi Tập Trung', en: 'Focus Lofi', q: 'lofi hip hop chill beats study' },
         { id: 'acoustic', vi: 'Acoustic Mộc', en: 'Acoustic', q: 'nhạc acoustic nhẹ nhàng sâu lắng' },
-        { id: 'vpop', vi: 'V-Pop Thịnh Hành', en: 'V-Pop Hits', q: 'nhạc trẻ vpop hot hiện nay' },
-        { id: 'usuk', vi: 'US-UK Pop', en: 'US-UK Hits', q: 'top pop chill hits english' },
+        { id: 'ballad', vi: 'Ballad Sâu Lắng', en: 'Ballads', q: 'nhạc ballad việt buồn da diết hay nhất' },
+        { id: 'rap_vn', vi: 'Rap / Hip-Hop', en: 'Rap & Hip-Hop', q: 'rap việt hip hop thịnh hành' },
+        { id: 'rnb_indie', vi: 'R&B / Indie', en: 'R&B & Indie', q: 'nhạc r&b indie việt hay nhất' },
+        { id: 'usuk', vi: 'US-UK Pop', en: 'US-UK Hits', q: 'top pop hits english popular songs' },
+        { id: 'kpop', vi: 'K-Pop', en: 'K-Pop Hits', q: 'top kpop hits popular songs' },
+        { id: 'cpop', vi: 'C-Pop / Nhạc Hoa', en: 'C-Pop Hits', q: 'nhạc hoa cpop douyin hot hay nhất' },
+        { id: 'jpop', vi: 'J-Pop / Anime', en: 'J-Pop & Anime', q: 'top jpop anime songs hits' },
+        { id: 'edm', vi: 'EDM / Sôi Động', en: 'EDM & Dance', q: 'edm dance remix sôi động hot nhất' },
+        { id: 'remix_vn', vi: 'Vinahouse / Remix', en: 'Vinahouse & Remix', q: 'nhạc trẻ remix vinahouse hay nhất' },
+        { id: 'rock', vi: 'Rock / Alternative', en: 'Rock & Alt', q: 'top rock alternative hits' },
+        { id: 'jazz', vi: 'Jazz / Café', en: 'Jazz & Café', q: 'smooth jazz cafe relaxing music' },
+        { id: 'ost', vi: 'Nhạc Phim / OST', en: 'Soundtracks', q: 'nhạc phim ost hay nhất' },
+        { id: 'bolero', vi: 'Trữ Tình / Bolero', en: 'Bolero', q: 'nhạc trữ tình bolero chọn lọc hay nhất' },
+        { id: 'classic_vn', vi: 'Nhạc Trịnh / Xưa', en: 'Classics', q: 'nhạc trịnh nhạc xưa bất hủ hay nhất' },
+        { id: 'workout', vi: 'Tập Gym / Năng Lượng', en: 'Workout', q: 'workout gym motivation music hits' },
+        { id: 'piano', vi: 'Không Lời / Piano', en: 'Instrumental', q: 'relaxing piano instrumental music' },
         { id: 'night', vi: 'Đêm Sâu Lắng', en: 'Late Night', q: 'nhạc đêm khuya buồn nhẹ nhàng' },
       ];
 
@@ -3782,6 +4249,8 @@
           explore: 'Phát khám phá',
           open_np: 'Mở Now Playing',
           recent_sec: 'Nghe gần đây',
+          cf_now_playing: 'Đang phát',
+          cf_paused: 'Tạm dừng',
           discover_sec: 'Gợi ý hôm nay',
           see_all: 'Xem hết',
           see_more: 'Xem thêm',
@@ -3821,6 +4290,7 @@
           m_like: 'Thêm vào Bài đã thích',
           m_unlike: 'Bỏ khỏi Bài đã thích',
           m_add_pl: 'Thêm vào',
+          m_add_to_pl: 'Thêm vào playlist',
           m_rm_pl: 'Gỡ khỏi playlist này',
           m_rm_recent: 'Xoá khỏi gần đây',
           m_ext_yt: 'Mở trên YouTube Music',
@@ -3904,6 +4374,8 @@
           explore: 'Start listening',
           open_np: 'Now Playing',
           recent_sec: 'Recently played',
+          cf_now_playing: 'Playing',
+          cf_paused: 'Paused',
           discover_sec: 'Picked for today',
           see_all: 'See all',
           see_more: 'Show more',
@@ -3943,6 +4415,7 @@
           m_like: 'Save to Liked Songs',
           m_unlike: 'Remove from Liked Songs',
           m_add_pl: 'Add to',
+          m_add_to_pl: 'Add to playlist',
           m_rm_pl: 'Remove from playlist',
           m_rm_recent: 'Remove from recently played',
           m_ext_yt: 'Open on YouTube Music',
@@ -4002,7 +4475,7 @@
         recent: [],
         has_real_history: false,
         most_played: [],
-        active_mood: 'chill_vn',
+        active_mood: 'vpop',
         mood_loading: false,
         home_discovery: [],
         zing_chart: [],
@@ -4091,14 +4564,52 @@
         return '';
       }
 
+      function hiResThumbUrl(raw) {
+        if (!raw) return '';
+        let u = raw.trim();
+        if (!u) return '';
+        // YouTube / Google: nâng từ w120/w544 lên w800 nét cho màn hình HiDPI
+        if (u.includes('googleusercontent.com/')) {
+          u = u.replace(/=(?:w\d+-h\d+|s\d+)[^/?#]*$/i, '=w800-h800-l90-rj');
+          return u;
+        }
+        // YouTube static thumbnail
+        if (u.includes('i.ytimg.com/vi/')) {
+          return u.replace(/\/(?:mqdefault|default)\.jpg(?=$|\?)/i, '/hqdefault.jpg');
+        }
+        // Zing MP3: nâng từ w240_r1x1_jpeg lên ảnh gốc HD trên photo-zmp3.zmdcdn.me
+        const zCover = u.match(/^https?:\/\/photo-resize-zmp3\.zmdcdn\.me\/w\d+_r1x1_jpeg\/cover\/(.+)$/i);
+        if (zCover) {
+          return `https://photo-zmp3.zmdcdn.me/cover/${zCover[1]}`;
+        }
+        if (u.includes('photo-resize-zmp3.zmdcdn.me/')) {
+          return u.replace(/\/w(?:94|165|240|320)_r1x1_jpeg\//i, '/w480_r1x1_jpeg/');
+        }
+        // Spotify: nâng từ 300x300 (1e02) / 64x64 (4851) lên 640x640 (b273)
+        if (u.includes('spotifycdn.com/image/') || u.includes('scdn.co/image/')) {
+          return u.replace(/ab67616d0000(?:1e02|4851)/i, 'ab67616d0000b273');
+        }
+        // SoundCloud: nâng lên bản 500x500
+        if (u.includes('sndcdn.com/')) {
+          return u.replace(/-(?:large|t300x300)\./i, '-t500x500.');
+        }
+        // Apple Music: nâng lên 600x600
+        if (u.includes('mzstatic.com/')) {
+          return u.replace(/\/\d+x\d+bb\.(jpg|jpeg|webp|png)$/i, '/600x600bb.$1');
+        }
+        return u;
+      }
+
       function coverHtml(item, withEq = false, fullBadge = false) {
-        const url = item && item.thumbnail_url ? item.thumbnail_url.trim() : '';
+        const rawUrl = item && item.thumbnail_url ? item.thumbnail_url.trim() : '';
+        const url = hiResThumbUrl(rawUrl);
         const [c1, c2] = GRADS[seed(item ? (item.id || item.browse_id) : '') % GRADS.length];
         const badge = item && item.source ? sourceBadgeHtml(item.source, fullBadge) : '';
         const eq = withEq ? `<div class="eq-ov"><span class="bars ${S.playing ? 'playing' : ''}"><i></i><i></i><i></i></span></div>` : '';
         const ph = `<div class="art-ph" style="background:linear-gradient(135deg,${c1},${c2})"><svg width="46%" height="46%" viewBox="0 0 512 512"><rect x="136" y="68" width="240" height="56" rx="28" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="22"/><rect x="116" y="168" width="68" height="272" rx="34" fill="rgba(255,255,255,0.9)"/><rect x="328" y="168" width="68" height="272" rx="34" fill="rgba(255,255,255,0.9)"/><path d="M150 202 L362 406" stroke="rgba(255,255,255,0.95)" stroke-width="68" stroke-linecap="round"/></svg></div>`;
         if (!url) return ph + badge + eq;
-        return `<img class="art-img" src="${esc(url)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` +
+        const fbAttr = url !== rawUrl ? ` data-fb="${esc(rawUrl)}"` : '';
+        return `<img class="art-img" src="${esc(url)}"${fbAttr} loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="if(this.dataset.fb){var u=this.dataset.fb;this.removeAttribute('data-fb');this.src=u;return;}this.style.display='none';this.nextElementSibling.style.display='flex'">` +
           `<div class="art-ph" style="display:none;background:linear-gradient(135deg,${c1},${c2})"><svg width="46%" height="46%" viewBox="0 0 512 512"><rect x="136" y="68" width="240" height="56" rx="28" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="22"/><rect x="116" y="168" width="68" height="272" rx="34" fill="rgba(255,255,255,0.9)"/><rect x="328" y="168" width="68" height="272" rx="34" fill="rgba(255,255,255,0.9)"/><path d="M150 202 L362 406" stroke="rgba(255,255,255,0.95)" stroke-width="68" stroke-linecap="round"/></svg></div>` + badge + eq;
       }
 
@@ -4143,10 +4654,11 @@
         st.classList.remove('anim-enter');
         void st.offsetWidth;
         st.classList.add('anim-enter');
+        st.addEventListener('animationend', () => st.classList.remove('anim-enter'), { once: true });
         $('mainViewport').scrollTop = 0;
       }
 
-      const TOP_TABS = new Set(['home', 'search', 'liked', 'recent', 'local']);
+      const TOP_TABS = new Set(['home', 'search', 'liked', 'local']);
 
       function goView(v, push = true) {
         const changed = UI.view !== v || v === 'playlist' || v === 'browse';
@@ -4181,7 +4693,7 @@
         $('shell').classList.toggle('subpage', UI.view !== 'home');
         const btnBack = $('btnBack');
         if (btnBack) {
-          btnBack.style.display = (!TOP_TABS.has(UI.view) && UI.hist.length > 0) ? 'inline-flex' : 'none';
+          btnBack.style.display = (!TOP_TABS.has(UI.view) && (UI.hist.length > 0 || UI.view === 'recent')) ? 'inline-flex' : 'none';
         }
         const inSearch = UI.view === 'search';
         $('lblTopSearch').textContent = inSearch ? tr('nav_home') : tr('search_btn');
@@ -4392,10 +4904,15 @@
           const tid = el.dataset.tid;
           const isCur = tid === curId;
           el.classList.toggle('is-current', isCur);
+          el.classList.toggle('is-playing', isCur && S.playing);
           const bars = el.querySelector('.bars');
           if (bars) bars.classList.toggle('playing', isCur && S.playing);
           const fab = el.querySelector('.sq-play-fab');
           if (fab) fab.innerHTML = isCur && S.playing ? svgPause(14) : svgPlay(14);
+          const cfPlay = el.querySelector('.cf-play');
+          if (cfPlay) cfPlay.innerHTML = isCur && S.playing ? svgPause(15) : svgPlay(15);
+          const cfLbl = el.querySelector('.cf-now-lbl');
+          if (cfLbl && isCur) cfLbl.textContent = tr(S.playing ? 'cf_now_playing' : 'cf_paused');
           const lkBtn = el.querySelector('.act-like');
           if (lkBtn) {
             const on = likedSet.has(tid);
@@ -4456,6 +4973,542 @@
         return Math.max(4, Math.min(12, cols));
       }
 
+      function openNowPlayingView() {
+        UI.sidebarOpen = false;
+        UI.nowPlayingOpen = true;
+        syncOverlays();
+      }
+
+      // ==================== 3D COVERFLOW CHO NGHE GẦN ĐÂY ====================
+      const CF = {
+        list: [],
+        orderIds: [],
+        pos: 0,
+        target: 0,
+        raf: 0,
+        dragging: false,
+        dragMoved: false,
+        startX: 0,
+        startPos: 0,
+        lastX: 0,
+        lastT: 0,
+        vel: 0,
+        pressedEl: null,
+        suppressClickUntil: 0,
+        lastCurId: '',
+        pendingTrackId: '',
+        pendingUntil: 0,
+        mounted: false,
+        returnTimer: 0,
+        animVel: 0,
+        lastFrameT: 0,
+        motionTilt: 0,
+        reflowTimer: 0,
+        reflowUntil: 0,
+        deferRenderTimer: 0,
+      };
+
+      function animateRemoveRecent(trackId) {
+        if (!trackId) return;
+        const stage = $('recentCoverflow');
+        if (UI.view === 'home' && stage) {
+          const rmIdx = CF.list.findIndex((t) => t.id === trackId);
+          const rmEl = rmIdx >= 0 ? stage.querySelector(`.cf-card[data-cf-idx="${rmIdx}"]`) : null;
+          if (rmEl) {
+            if (CF.raf) { cancelAnimationFrame(CF.raf); CF.raf = 0; }
+            clearCoverflowReturn();
+            CF.animVel = 0;
+            CF.motionTilt = 0;
+            CF.reflowUntil = performance.now() + 660;
+            if (CF.deferRenderTimer) { clearTimeout(CF.deferRenderTimer); CF.deferRenderTimer = 0; }
+            rmEl.classList.add('is-removing');
+            const curTf = rmEl.style.transform;
+            rmEl.style.transform = curTf && curTf !== 'none'
+              ? `${curTf} translateY(-24px) scale(0.72)`
+              : 'translateY(-24px) scale(0.72)';
+            post({ type: 'remove_recent', track_id: trackId });
+            setTimeout(() => {
+              const st = $('recentCoverflow');
+              if (rmEl.parentNode) rmEl.parentNode.removeChild(rmEl);
+              CF.list.splice(rmIdx, 1);
+              CF.orderIds = CF.orderIds.filter((id) => id !== trackId);
+              if (!st || !CF.list.length) {
+                S.recent = S.recent.filter((t) => t.id !== trackId);
+                CF.reflowUntil = 0;
+                UI.viewSig = '';
+                renderView();
+                return;
+              }
+              const remaining = st.querySelectorAll('.cf-card');
+              remaining.forEach((el, idx) => { el.dataset.cfIdx = String(idx); });
+              const n = CF.list.length;
+              if (rmIdx < CF.pos) CF.pos -= 1;
+              if (rmIdx < CF.target) CF.target -= 1;
+              if (n >= 3) {
+                CF.pos = ((CF.pos % n) + n) % n;
+                CF.target = ((Math.round(CF.target) % n) + n) % n;
+              } else {
+                CF.pos = Math.max(0, Math.min(n - 1, CF.pos));
+                CF.target = Math.max(0, Math.min(n - 1, Math.round(CF.target)));
+              }
+              st.classList.add('is-reflowing');
+              layoutCoverflow();
+              resumeCoverflowReturnIfNeeded();
+              if (CF.reflowTimer) clearTimeout(CF.reflowTimer);
+              CF.reflowTimer = setTimeout(() => {
+                CF.reflowTimer = 0;
+                const s2 = $('recentCoverflow');
+                if (s2) s2.classList.remove('is-reflowing');
+              }, 400);
+              setTimeout(() => {
+                S.recent = S.recent.filter((t) => t.id !== trackId);
+                CF.reflowUntil = 0;
+                UI.viewSig = '';
+                if (UI.view === 'home') renderView();
+              }, 410);
+            }, 220);
+            return;
+          }
+        }
+        if (UI.view === 'recent') {
+          const rows = Array.from($('viewStage').querySelectorAll('.t-row'));
+          const row = rows.find((el) => el.dataset.tid === trackId);
+          if (row) {
+            row.style.maxHeight = `${row.offsetHeight}px`;
+            void row.offsetHeight;
+            row.classList.add('is-removing');
+            setTimeout(() => {
+              post({ type: 'remove_recent', track_id: trackId });
+            }, 240);
+            return;
+          }
+        }
+        post({ type: 'remove_recent', track_id: trackId });
+      }
+
+      function clearCoverflowReturn() {
+        if (CF.returnTimer) {
+          clearTimeout(CF.returnTimer);
+          CF.returnTimer = 0;
+        }
+      }
+
+      function isCtxMenuOpen() {
+        const m = $('ctxMenu');
+        return Boolean(m && m.classList.contains('open'));
+      }
+
+      function resumeCoverflowReturnIfNeeded() {
+        if (CF.dragging || UI.view !== 'home' || !S.current || !CF.list.length) return;
+        const curIdx = CF.list.findIndex((t) => t.id === S.current.id);
+        if (curIdx >= 0 && Math.abs(cfWrappedDelta(curIdx, CF.pos, CF.list.length)) > 0.25) {
+          scheduleCoverflowReturn();
+        }
+      }
+
+      function scheduleCoverflowReturn() {
+        clearCoverflowReturn();
+        CF.returnTimer = setTimeout(() => {
+          CF.returnTimer = 0;
+          if (CF.dragging || isCtxMenuOpen() || UI.view !== 'home' || !S.current || !CF.list.length) return;
+          const curIdx = CF.list.findIndex((t) => t.id === S.current.id);
+          if (curIdx >= 0) {
+            animateCoverflowTo(curIdx, false);
+          }
+        }, 5000);
+      }
+
+      function buildStableCoverflowList(rawRecent, cur) {
+        const hubCur = cur && cur.source !== 'external' ? cur : null;
+        const pool = rawRecent.filter((t) => t && t.source !== 'external').slice(0, 50);
+        if (hubCur && !pool.some((t) => t.id === hubCur.id)) {
+          if (pool.length >= 50) pool.pop();
+          pool.unshift(hubCur);
+        }
+        if (!pool.length) {
+          CF.orderIds = [];
+          return [];
+        }
+        const poolMap = new Map(pool.map((t) => [t.id, t]));
+        if (!CF.orderIds.length) {
+          CF.orderIds = pool.map((t) => t.id);
+        } else {
+          const kept = CF.orderIds.filter((id) => poolMap.has(id));
+          const keptSet = new Set(kept);
+          const added = pool.map((t) => t.id).filter((id) => !keptSet.has(id));
+          if (added.length) {
+            const activeIdx = hubCur ? kept.indexOf(hubCur.id) : -1;
+            if (activeIdx >= 0) kept.splice(activeIdx + 1, 0, ...added);
+            else kept.unshift(...added);
+          }
+          CF.orderIds = kept.slice(0, 50);
+        }
+        return CF.orderIds.map((id) => poolMap.get(id)).filter(Boolean);
+      }
+
+      function cfWrappedDelta(idx, pos, n) {
+        let d = idx - pos;
+        if (n >= 3) {
+          d = ((d % n) + n) % n;
+          if (d > n / 2) d -= n;
+        }
+        return d;
+      }
+
+      function pickCoverflowCardAt(clientX, clientY) {
+        const stage = $('recentCoverflow');
+        if (!stage) return null;
+        const cards = stage.querySelectorAll('.cf-card');
+        let best = null;
+        let bestZ = -Infinity;
+        let bestDist = Infinity;
+        for (const el of cards) {
+          if (el.style.display === 'none' || el.style.pointerEvents === 'none') continue;
+          if (parseFloat(el.style.opacity || '1') <= 0.05) continue;
+          const rc = el.getBoundingClientRect();
+          if (clientX < rc.left || clientX > rc.right || clientY < rc.top || clientY > rc.bottom) continue;
+          const z = parseInt(el.style.zIndex || '0', 10) || 0;
+          const cx = rc.left + rc.width * 0.5;
+          const cy = rc.top + rc.height * 0.5;
+          const dist = Math.hypot(clientX - cx, clientY - cy);
+          if (z > bestZ || (z === bestZ && dist < bestDist)) {
+            bestZ = z;
+            bestDist = dist;
+            best = el;
+          }
+        }
+        return best;
+      }
+
+      function layoutCoverflow() {
+        const stage = $('recentCoverflow');
+        if (!stage) return;
+        const cards = stage.querySelectorAll('.cf-card');
+        const n = cards.length;
+        if (!n) return;
+        const sw = stage.clientWidth || 960;
+        const step1 = Math.min(168, Math.max(114, sw * 0.165));
+        const step2 = Math.min(82, Math.max(54, sw * 0.078));
+        const curId = S.current ? S.current.id : '';
+        let closestIdx = 0;
+        let closestAbs = Infinity;
+
+        for (let i = 0; i < n; i++) {
+          const d = cfWrappedDelta(i, CF.pos, n);
+          const abs = Math.abs(d);
+          if (abs < closestAbs) {
+            closestAbs = abs;
+            closestIdx = i;
+          }
+          const el = cards[i];
+          if (abs > 8.2) {
+            el.style.display = 'none';
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            el.classList.remove('is-center');
+            continue;
+          }
+          if (el.style.display === 'none') el.style.display = '';
+          const isResting = !CF.dragging && !CF.raf;
+          const sign = d < 0 ? -1 : (d > 0 ? 1 : 0);
+          const rawTx = sign * (abs <= 1 ? abs * step1 : step1 + (abs - 1) * step2);
+          const tx = isResting ? Math.round(rawTx) : rawTx;
+          const isCur = Boolean(curId && el.dataset.tid === curId);
+          const centerScale = isCur ? 1.0 : 0.96;
+          const scale = abs < 1
+            ? centerScale + (0.68 - centerScale) * abs
+            : Math.max(0.45, 0.68 - (abs - 1) * 0.040);
+          const ty = Math.min(14, Math.pow(abs, 1.15) * 6.5);
+          const baseRotY = -sign * Math.min(52, Math.pow(abs, 0.82) * 28);
+          const dynSwing = isResting ? 0 : CF.motionTilt * 9.5;
+          const rotY = Math.max(-62, Math.min(62, baseRotY + dynSwing));
+          const rotZ = isResting ? 0 : -CF.motionTilt * 1.35;
+          const zIdx = 200 - Math.round(abs * 20);
+          const opacity = abs > 7.2 ? Math.max(0, 1 - (abs - 7.2)) : 1;
+
+          // Khi thẻ đang phát đứng yên ở giữa: bỏ hoàn toàn transform 3D để Chromium vẽ sắc nét như Now Playing
+          if (isResting && abs < 0.008 && isCur) {
+            el.style.transform = 'none';
+          } else {
+            el.style.transform = `perspective(820px) translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+          }
+          el.style.zIndex = String(zIdx);
+          el.style.opacity = opacity.toFixed(3);
+          el.style.pointerEvents = 'auto';
+
+          const dimEl = el.querySelector('.cf-dim');
+          if (dimEl) {
+            if (abs < 0.08) {
+              dimEl.style.opacity = '0';
+            } else if (isCur) {
+              dimEl.style.opacity = Math.min(0.28, 0.08 + abs * 0.06).toFixed(3);
+            } else {
+              dimEl.style.opacity = Math.min(0.60, 0.16 + abs * 0.105).toFixed(3);
+            }
+          }
+        }
+        for (let i = 0; i < n; i++) {
+          cards[i].classList.toggle('is-center', i === closestIdx && closestAbs < 0.55);
+        }
+      }
+
+      function tickCoverflow(now = performance.now()) {
+        CF.raf = 0;
+        const stage = $('recentCoverflow');
+        if (!stage) return;
+        const dt = Math.min(0.04, Math.max(0.008, (now - (CF.lastFrameT || now - 16)) / 1000));
+        CF.lastFrameT = now;
+        if (!CF.dragging) {
+          const n = CF.list.length;
+          const diff = n >= 3 ? cfWrappedDelta(CF.target, CF.pos, n) : (CF.target - CF.pos);
+          if (Math.abs(diff) < 0.0025 && Math.abs(CF.animVel) < 0.015) {
+            CF.pos = n >= 3 ? (((CF.target % n) + n) % n) : CF.target;
+            CF.animVel = 0;
+            CF.motionTilt = 0;
+            CF.lastFrameT = 0;
+            layoutCoverflow();
+            return;
+          }
+          const acc = diff * 145 - CF.animVel * 19;
+          CF.animVel += acc * dt;
+          CF.pos += CF.animVel * dt;
+          if (n >= 3) CF.pos = ((CF.pos % n) + n) % n;
+          CF.motionTilt += (Math.max(-1.6, Math.min(1.6, CF.animVel * 0.16)) - CF.motionTilt) * 0.25;
+          layoutCoverflow();
+          CF.raf = requestAnimationFrame(tickCoverflow);
+        } else {
+          layoutCoverflow();
+        }
+      }
+
+      function animateCoverflowTo(idx, immediate = false) {
+        const n = CF.list.length;
+        if (!n) return;
+        const clamped = n >= 3 ? (((idx % n) + n) % n) : Math.max(0, Math.min(n - 1, idx));
+        CF.target = clamped;
+        if (immediate) {
+          CF.pos = clamped;
+          CF.animVel = 0;
+          CF.motionTilt = 0;
+          CF.lastFrameT = 0;
+          if (CF.raf) { cancelAnimationFrame(CF.raf); CF.raf = 0; }
+          layoutCoverflow();
+        } else if (!CF.raf) {
+          CF.lastFrameT = performance.now();
+          CF.raf = requestAnimationFrame(tickCoverflow);
+        }
+      }
+
+      function mountCoverflow(list, curId) {
+        const stage = $('recentCoverflow');
+        CF.list = list;
+        if (!stage || !list.length) return;
+
+        if (CF.pendingTrackId) {
+          if (curId === CF.pendingTrackId || performance.now() >= CF.pendingUntil) {
+            CF.pendingTrackId = '';
+          }
+        }
+        const effectiveCurId = CF.pendingTrackId || curId || '';
+        const curIdx = effectiveCurId ? list.findIndex((t) => t.id === effectiveCurId) : -1;
+        const desiredIdx = curIdx >= 0 ? curIdx : 0;
+        const curChanged = effectiveCurId !== CF.lastCurId;
+        CF.lastCurId = effectiveCurId;
+
+        if (!CF.mounted || CF.pos >= list.length || CF.pos < 0) {
+          CF.mounted = true;
+          clearCoverflowReturn();
+          animateCoverflowTo(desiredIdx, true);
+        } else if (curChanged) {
+          clearCoverflowReturn();
+          animateCoverflowTo(desiredIdx, false);
+        } else {
+          if (!CF.dragging && !CF.returnTimer && curIdx >= 0 && Math.round(CF.target) !== curIdx) {
+            animateCoverflowTo(curIdx, false);
+          } else if (!CF.dragging && !CF.raf && Math.abs(cfWrappedDelta(CF.target, CF.pos, list.length)) > 0.002) {
+            CF.raf = requestAnimationFrame(tickCoverflow);
+          }
+          layoutCoverflow();
+        }
+
+        stage.onmousedown = (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          clearCoverflowReturn();
+          CF.dragging = true;
+          CF.dragMoved = false;
+          CF.startX = e.clientX;
+          CF.lastX = e.clientX;
+          CF.lastT = performance.now();
+          CF.startPos = CF.pos;
+          CF.vel = 0;
+          CF.pressedEl = pickCoverflowCardAt(e.clientX, e.clientY);
+        };
+
+        stage.onwheel = (e) => {
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+          if (!delta) return;
+          e.preventDefault();
+          const step = delta > 0 ? 1 : -1;
+          animateCoverflowTo(Math.round(CF.target) + step, false);
+          scheduleCoverflowReturn();
+        };
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        if (!CF.dragging) return;
+        const dx = e.clientX - CF.startX;
+        if (!CF.dragMoved) {
+          if (Math.abs(dx) <= 6) return;
+          CF.dragMoved = true;
+          if (CF.raf) { cancelAnimationFrame(CF.raf); CF.raf = 0; }
+          const stage = $('recentCoverflow');
+          if (stage) stage.classList.add('is-dragging');
+        }
+        const n = CF.list.length;
+        if (!n) return;
+        const now = performance.now();
+        const dt = Math.max(8, now - CF.lastT);
+        CF.vel = (e.clientX - CF.lastX) / dt;
+        CF.lastX = e.clientX;
+        CF.lastT = now;
+
+        const dragTilt = Math.max(-1.5, Math.min(1.5, -CF.vel * 0.65));
+        CF.motionTilt += (dragTilt - CF.motionTilt) * 0.35;
+
+        let next = CF.startPos - dx / 168;
+        if (n >= 3) {
+          next = ((next % n) + n) % n;
+        } else {
+          next = Math.max(-0.35, Math.min(n - 0.65, next));
+        }
+        CF.pos = next;
+        layoutCoverflow();
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (!CF.dragging) return;
+        CF.dragging = false;
+        const stage = $('recentCoverflow');
+        if (stage) stage.classList.remove('is-dragging');
+        CF.suppressClickUntil = performance.now() + 260;
+        const n = CF.list.length;
+        if (!n) {
+          CF.pressedEl = null;
+          return;
+        }
+        if (!CF.dragMoved) {
+          const cardEl = pickCoverflowCardAt(e.clientX, e.clientY) || CF.pressedEl;
+          CF.pressedEl = null;
+          if (cardEl) {
+            const idx = Number(cardEl.dataset.cfIdx);
+            const track = (Number.isFinite(idx) && CF.list[idx]) || trackPool.get(cardEl.dataset.tid);
+            if (track) {
+              if (S.current && S.current.id === track.id) {
+                const playEl = cardEl.querySelector('.cf-play');
+                let hitPlayBtn = false;
+                if (playEl) {
+                  const pr = playEl.getBoundingClientRect();
+                  hitPlayBtn = e.clientX >= pr.left - 4 && e.clientX <= pr.right + 4 && e.clientY >= pr.top - 4 && e.clientY <= pr.bottom + 4;
+                }
+                if (hitPlayBtn) {
+                  post({ type: 'toggle_play' });
+                  if (Number.isFinite(idx) && Math.abs(cfWrappedDelta(idx, CF.pos, n)) > 0.25) {
+                    scheduleCoverflowReturn();
+                  }
+                } else {
+                  clearCoverflowReturn();
+                  openNowPlayingView();
+                }
+              } else {
+                clearCoverflowReturn();
+                CF.pendingTrackId = track.id;
+                CF.pendingUntil = performance.now() + 2500;
+                if (Number.isFinite(idx)) animateCoverflowTo(idx, false);
+                const q = Number.isFinite(idx)
+                  ? [...CF.list.slice(idx), ...CF.list.slice(0, idx)]
+                  : CF.list;
+                post({ type: 'play_track', track, context_queue: q });
+              }
+            }
+          }
+          return;
+        }
+        CF.pressedEl = null;
+        const flick = Math.max(-5, Math.min(5, Math.round(-CF.vel * 3.8)));
+        const snap = Math.round(CF.pos + flick * 0.85);
+        CF.animVel = Math.max(-14, Math.min(14, -CF.vel * 7.5));
+        animateCoverflowTo(snap, false);
+        scheduleCoverflowReturn();
+      });
+
+      const MR = {
+        dragging: false,
+        moved: false,
+        startX: 0,
+        startScroll: 0,
+        scrollLeft: 0,
+        suppressClickUntil: 0,
+      };
+
+      function syncMoodRailFades(el) {
+        if (!el) return;
+        const max = Math.max(0, el.scrollWidth - el.clientWidth);
+        const l = el.scrollLeft > 4;
+        const r = el.scrollLeft < max - 4;
+        el.classList.toggle('fade-left', l && !r);
+        el.classList.toggle('fade-right', r && !l);
+        el.classList.toggle('fade-both', l && r);
+      }
+
+      function mountMoodRail() {
+        const el = $('moodRail');
+        if (!el) return;
+        el.scrollLeft = MR.scrollLeft;
+        syncMoodRailFades(el);
+        el.onscroll = () => {
+          MR.scrollLeft = el.scrollLeft;
+          syncMoodRailFades(el);
+        };
+        el.onmousedown = (e) => {
+          if (e.button !== 0) return;
+          MR.dragging = true;
+          MR.moved = false;
+          MR.startX = e.clientX;
+          MR.startScroll = el.scrollLeft;
+        };
+        el.onwheel = (e) => {
+          const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+          if (!d) return;
+          e.preventDefault();
+          el.scrollLeft += d;
+        };
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        if (!MR.dragging) return;
+        const el = $('moodRail');
+        if (!el) { MR.dragging = false; return; }
+        const dx = e.clientX - MR.startX;
+        if (!MR.moved) {
+          if (Math.abs(dx) <= 5) return;
+          MR.moved = true;
+          el.classList.add('is-dragging');
+        }
+        el.scrollLeft = MR.startScroll - dx;
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (!MR.dragging) return;
+        MR.dragging = false;
+        const el = $('moodRail');
+        if (el) el.classList.remove('is-dragging');
+        if (MR.moved) {
+          MR.suppressClickUntil = performance.now() + 180;
+          MR.moved = false;
+        }
+      });
+
       function renderView() {
         const host = $('viewStage');
 
@@ -4464,22 +5517,37 @@
           const moodLabel = S.lang === 'en' ? moodObj.en : moodObj.vi;
           const rowCap = homeRowCap();
           const moodCards = S.home_discovery.slice(0, rowCap);
-          const recentCards = S.has_real_history ? S.recent.slice(0, rowCap) : [];
+          const cur = S.current;
+          const hubCurId = cur && cur.source !== 'external' ? cur.id : '';
+          const recentCards = buildStableCoverflowList(S.has_real_history ? S.recent : [], cur);
+          if (performance.now() < CF.reflowUntil && recentCards.length > 0) {
+            if (!CF.deferRenderTimer) {
+              const wait = Math.max(20, CF.reflowUntil - performance.now() + 16);
+              CF.deferRenderTimer = setTimeout(() => {
+                CF.deferRenderTimer = 0;
+                if (UI.view === 'home') renderView();
+              }, wait);
+            }
+            return;
+          }
           const top10 = S.most_played.slice(0, 10);
           const zcShown = S.zing_chart.slice(0, UI.zingLimit);
           const spCharts = Array.isArray(S.spotify_charts) ? S.spotify_charts : [];
-          const cur = S.current;
           const sig = [
             'home', S.lang, S.tet_theme, S.active_mood, S.mood_loading, UI.heroSlide, UI.zingLimit, rowCap,
             cur ? `${cur.id}:${S.playing}` : 'none',
             moodCards.map((t) => t.id).join(','),
-            recentCards.map((t) => t.id).join(','),
+            recentCards.map((t) => `${t.id}:${t.thumbnail_url}`).join(','),
             top10.map((x) => `${x.track.id}:${x.play_count}`).join(','),
             zcShown.map((t) => t.id).join(','),
             S.zing_chart.length,
             spCharts.map((c) => `${c.id}:${c.tracks.length}:${UI.spLimits[c.id] || 10}:${c.tracks.slice(0, UI.spLimits[c.id] || 10).map((t) => t.thumbnail_url).join(',')}`).join(';'),
           ].join('|');
-          if (sig === UI.viewSig) { patchLiveBadges(); return; }
+          if (sig === UI.viewSig) {
+            patchLiveBadges();
+            if (recentCards.length) mountCoverflow(recentCards, hubCurId);
+            return;
+          }
           UI.viewSig = sig;
           ctxList = recentCards.length ? recentCards : S.home_discovery;
           remember(moodCards);
@@ -4499,31 +5567,60 @@
       `;
           }).join('');
 
+          const renderCoverflowCards = (list) => list.map((t, i) => {
+            const isCur = cur && cur.id === t.id;
+            return `
+        <div class="cf-card ${isCur ? 'is-current' : ''} ${isCur && S.playing ? 'is-playing' : ''}" data-tid="${esc(t.id)}" data-cf-idx="${i}" data-act="cf-pick">
+          ${coverHtml(t, false, true)}
+          <div class="cf-dim"></div>
+          <div class="cf-scrim"></div>
+          <div class="cf-now-badge">
+            <span class="bars ${isCur && S.playing ? 'playing' : ''}"><i></i><i></i><i></i></span>
+            <span class="cf-now-lbl">${esc(tr(S.playing ? 'cf_now_playing' : 'cf_paused'))}</span>
+          </div>
+          <div class="cf-foot">
+            <div class="cf-meta">
+              <div class="cf-title">${esc(t.title)}</div>
+              <div class="cf-artist">${esc(t.artist)}</div>
+            </div>
+            <div class="cf-play">${isCur && S.playing ? svgPause(15) : svgPlay(15)}</div>
+          </div>
+        </div>
+      `;
+          }).join('');
+
           const sl = {
             h1: greetingText(),
             sub: cur ? ((S.playing ? tr('playing_pre') : tr('paused_pre')) + cur.title) : tr('ready_sub'),
-            btnIcon: cur ? (S.playing ? svgPause(14) : svgPlay(14)) : svgPlay(14),
-            btnLabel: cur ? (S.playing ? tr('pause') : tr('resume')) : tr('explore'),
-            act: cur ? 'hero-toggle' : 'hero-explore',
           };
           const left5 = top10.slice(0, 5);
           const right5 = top10.slice(5, 10);
 
           host.innerHTML = `
-        <section class="home-hero">
+        ${recentCards.length ? `
+        <section class="cf-top-sec" data-ctx-scope="recent">
+          <div class="sec-head">
+            <div class="sec-title-wrap">
+              <h2 class="sec-title">${esc(tr('recent_sec'))}</h2>
+              <button class="sec-more" data-act="goto-recent">${esc(tr('see_all'))}</button>
+            </div>
+          </div>
+          <div class="cf-stage" id="recentCoverflow" data-recent-scope="1">
+            ${renderCoverflowCards(recentCards)}
+          </div>
+        </section>` : ''}
+
+        <section class="home-hero ${recentCards.length ? 'has-cf-top' : ''}">
           <div class="hero-left">
             <h1 class="hero-h1">${esc(sl.h1)}</h1>
             <div class="hero-sub">${esc(sl.sub)}</div>
-            <div class="hero-actions">
-              <button class="cta-pill" data-act="${sl.act}">${sl.btnIcon}<span>${esc(sl.btnLabel)}</span></button>
-              ${cur ? `<button class="ghost-pill" data-act="open-np">${esc(tr('open_np'))}</button>` : ''}
-            </div>
           </div>
         </section>
 
         <div class="home-body">
+
           <section data-ctx-scope="mood">
-            <div class="chip-row" style="margin-bottom:14px">
+            <div class="chip-row mood-rail" id="moodRail" style="margin-bottom:14px">
               ${MOODS.map((m) => `<button class="chip ${S.active_mood === m.id ? 'active' : ''}" data-act="mood" data-mood="${m.id}">${esc(S.lang === 'en' ? m.en : m.vi)}</button>`).join('')}
             </div>
             <div class="sec-head" style="align-items:center">
@@ -4539,17 +5636,6 @@
                 ? `<div class="cards-grid">${renderCardGrid(moodCards)}</div>`
                 : `<div class="empty-box">${esc(tr('empty'))}</div>`)}
           </section>
-
-          ${recentCards.length ? `
-          <section>
-            <div class="sec-head">
-              <div class="sec-title-wrap">
-                <h2 class="sec-title">${esc(tr('recent_sec'))}</h2>
-                <button class="sec-more" data-act="goto-recent">${esc(tr('see_all'))}</button>
-              </div>
-            </div>
-            <div class="cards-grid" data-recent-scope="1">${renderCardGrid(recentCards)}</div>
-          </section>` : ''}
 
           <section>
             <div class="sec-head"><h2 class="sec-title">${esc(tr('top_sec'))}</h2></div>
@@ -4612,8 +5698,12 @@
             })()}
         </div>
       `;
+          if (recentCards.length) mountCoverflow(recentCards, hubCurId);
+          mountMoodRail();
           return;
         }
+
+        CF.mounted = false;
 
         if (UI.view === 'search') {
           const filters = [
@@ -5136,8 +6226,18 @@
         if (!track) return;
         const menu = $('ctxMenu');
         const lk = isLiked(track.id);
-        const pls = S.playlists.filter((p) => p.id !== plScope)
-          .map((p) => `<button class="ctx-btn" data-m="add-pl" data-pl="${esc(p.id)}">+ ${esc(tr('m_add_pl'))} "${esc(p.name)}"</button>`).join('');
+        const availPls = S.playlists.filter((p) => p.id !== plScope);
+        const plSubHtml = availPls.length ? `
+      <div class="ctx-div"></div>
+      <div class="ctx-subwrap" id="ctxPlSub">
+        <button class="ctx-btn ctx-sub-trigger" type="button" data-m="sub-pl">
+          <span>${esc(tr('m_add_to_pl'))}</span>
+          <span class="ctx-sub-chev">▸</span>
+        </button>
+        <div class="ctx-subpop" id="ctxPlSubPop">
+          ${availPls.map((p) => `<button class="ctx-btn" data-m="add-pl" data-pl="${esc(p.id)}" title="${esc(p.name)}"><span class="ctx-pl-name">${esc(p.name)}</span><span class="ctx-pl-cnt">${(p.tracks || []).length}</span></button>`).join('')}
+        </div>
+      </div>` : '';
         const extLbl = track.source === 'local'
           ? tr('m_ext_loc')
           : track.source === 'zing_mp3'
@@ -5157,26 +6257,53 @@
       <button class="ctx-btn" data-m="like">${esc(lk ? tr('m_unlike') : tr('m_like'))}</button>
       ${isRecent ? `<button class="ctx-btn" data-m="rm-recent">${esc(tr('m_rm_recent'))}</button>` : ''}
       ${plScope ? `<button class="ctx-btn" data-m="rm-pl">${esc(tr('m_rm_pl'))}</button>` : ''}
-      ${pls ? `<div class="ctx-div"></div>${pls}` : ''}
+      ${plSubHtml}
       <div class="ctx-div"></div>
       <button class="ctx-btn" data-m="ext">${esc(extLbl)}</button>
     `;
         menu.classList.add('open');
-        const mw = 216, mh = menu.offsetHeight || 190;
+        clearCoverflowReturn();
+        const mw = menu.offsetWidth || 224, mh = menu.offsetHeight || 190;
         menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - mw - 10))}px`;
         menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - mh - 10))}px`;
+        const plSub = $('ctxPlSub');
+        const plPop = $('ctxPlSubPop');
+        const positionSubPop = () => {
+          if (!plSub || !plPop) return;
+          const mr = menu.getBoundingClientRect();
+          plPop.classList.toggle('flip-left', mr.right + 252 > window.innerWidth);
+          plPop.style.top = '-6px';
+          requestAnimationFrame(() => {
+            const sr = plPop.getBoundingClientRect();
+            const over = sr.bottom - (window.innerHeight - 10);
+            if (over > 0) {
+              plPop.style.top = `${Math.max(-(mr.top - 10), -6 - over)}px`;
+            }
+          });
+        };
+        if (plSub) {
+          plSub.addEventListener('mouseenter', positionSubPop);
+        }
         menu.onclick = (e) => {
           const b = e.target.closest('[data-m]');
           if (!b) return;
           const m = b.dataset.m;
+          if (m === 'sub-pl') {
+            if (plSub) {
+              plSub.classList.toggle('open');
+              if (plSub.classList.contains('open')) positionSubPop();
+            }
+            return;
+          }
           if (m === 'next') post({ type: 'enqueue', track, play_next: true });
           else if (m === 'queue') post({ type: 'enqueue', track, play_next: false });
           else if (m === 'like') post({ type: 'toggle_like', track });
-          else if (m === 'rm-recent') post({ type: 'remove_recent', track_id: track.id });
+          else if (m === 'rm-recent') animateRemoveRecent(track.id);
           else if (m === 'rm-pl' && plScope) post({ type: 'remove_from_playlist', playlist_id: plScope, track_id: track.id });
           else if (m === 'add-pl') post({ type: 'add_to_playlist', playlist_id: b.dataset.pl, track });
           else if (m === 'ext') post({ type: 'open_external', track });
           menu.classList.remove('open');
+          if (m !== 'rm-recent') resumeCoverflowReturnIfNeeded();
         };
       }
 
@@ -5342,7 +6469,7 @@
           else if (e.target.closest('#btnSpLogout')) { closePop(); post({ type: 'sp_logout' }); }
         };
 
-        const openNP = () => { UI.sidebarOpen = false; UI.nowPlayingOpen = true; syncOverlays(); };
+        const openNP = openNowPlayingView;
         $('btnOpenNowPlaying').onclick = openNP;
         $('btnPillNowPlaying').onclick = () => { UI.nowPlayingOpen = !UI.nowPlayingOpen; if (UI.nowPlayingOpen) UI.sidebarOpen = false; syncOverlays(); };
         $('btnPillPlay').onclick = () => post({ type: 'toggle_play' });
@@ -5480,10 +6607,14 @@
             else goView('local');
             return;
           }
+          if (act === 'cf-pick' || e.target.closest('#recentCoverflow')) {
+            return;
+          }
           if (act === 'open-np') { openNP(); return; }
           if (act === 'h-slide') { UI.heroSlide = Number(actEl.dataset.idx) || 0; UI.viewSig = ''; renderView(); return; }
           if (act === 'goto-recent') { goView('recent'); return; }
           if (act === 'mood') {
+            if (performance.now() < MR.suppressClickUntil) return;
             const m = MOODS.find((x) => x.id === actEl.dataset.mood);
             if (m) post({ type: 'load_mood', mood_id: m.id, query: m.q });
             return;
@@ -5568,7 +6699,11 @@
             openMenu(r.left - 160, r.bottom + 4, track, sc ? sc.dataset.plScope || null : null, isRec);
           } else if (act === 'play-row') {
             if (S.current && S.current.id === track.id) {
-              post({ type: 'toggle_play' });
+              if (row.classList.contains('sq-card') && !e.target.closest('.sq-play-fab')) {
+                openNowPlayingView();
+              } else {
+                post({ type: 'toggle_play' });
+              }
             } else {
               const scopeEl = row.closest('[data-ctx-scope]');
               const scope = scopeEl ? scopeEl.dataset.ctxScope : '';
@@ -5586,11 +6721,12 @@
         };
 
         $('viewStage').oncontextmenu = (e) => {
-          const row = e.target.closest('[data-tid]');
+          const inCf = Boolean(e.target.closest('#recentCoverflow'));
+          const row = inCf ? pickCoverflowCardAt(e.clientX, e.clientY) : e.target.closest('[data-tid]');
           if (!row) return;
           e.preventDefault();
           const sc = row.closest('[data-pl-scope]');
-          const isRec = Boolean(row.closest('[data-recent-scope]'));
+          const isRec = inCf || Boolean(row.closest('[data-recent-scope]'));
           openMenu(e.clientX, e.clientY, trackPool.get(row.dataset.tid), sc ? sc.dataset.plScope || null : null, isRec);
         };
 
@@ -5657,7 +6793,7 @@
 
         window.addEventListener('resize', () => {
           syncOverlays();
-          if (UI.view === 'home') renderView();
+          if (UI.view === 'home') { renderView(); syncMoodRailFades($('moodRail')); }
           if (UI.nowPlayingOpen) requestAnimationFrame(measureLyrics);
           if (UI.view === 'playlist') scheduleLazySpotifyArts();
         });
@@ -5673,7 +6809,11 @@
           if (UI.queueOpen) scheduleLazyQueueSpotifyArts();
         }, { passive: true });
         document.addEventListener('click', (e) => {
-          if (!e.target.closest('#ctxMenu') && !e.target.closest('[data-act="menu-row"]') && !e.target.closest('#btnNpMore')) $('ctxMenu').classList.remove('open');
+          if (!e.target.closest('#ctxMenu') && !e.target.closest('[data-act="menu-row"]') && !e.target.closest('#btnNpMore')) {
+            const wasOpen = isCtxMenuOpen();
+            $('ctxMenu').classList.remove('open');
+            if (wasOpen) resumeCoverflowReturnIfNeeded();
+          }
           if (!e.target.closest('#ytAcctBox')) {
             if ($('acctPop')) $('acctPop').classList.remove('open');
             if ($('btnAcctToggle')) $('btnAcctToggle').classList.remove('open');
@@ -5717,7 +6857,9 @@
             setTimeout(() => { const i = $('searchInput'); if (i) i.focus(); }, 30);
           } else if (e.key === 'Escape') {
             if ($('confirmModal').classList.contains('open')) { closeConfirm(); return; }
+            const wasOpen = isCtxMenuOpen();
             $('ctxMenu').classList.remove('open');
+            if (wasOpen) resumeCoverflowReturnIfNeeded();
             if (UI.queueOpen) { UI.queueOpen = false; syncOverlays(); }
             else if (UI.sidebarOpen) { UI.sidebarOpen = false; syncOverlays(); }
             else if (UI.nowPlayingOpen) { UI.nowPlayingOpen = false; syncOverlays(); }

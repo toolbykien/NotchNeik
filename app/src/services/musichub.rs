@@ -813,7 +813,7 @@ impl HubWorker {
             queue: Vec::new(),
             recommendations: Vec::new(),
             recommendations_loading: false,
-            active_mood: "chill_vn".to_string(),
+            active_mood: "vpop".to_string(),
             mood_loading: false,
             home_discovery: Vec::new(),
             discovery_fetched: false,
@@ -933,7 +933,7 @@ impl HubWorker {
                     self.sink.send(AppEvent::HubThemeChanged(dark));
                     if !self.discovery_fetched {
                         self.discovery_fetched = true;
-                        self.spawn_home_discovery("chill_vn".into(), String::new());
+                        self.spawn_home_discovery("vpop".into(), String::new());
                     }
                     if !self.zing_chart_fetched {
                         self.zing_chart_fetched = true;
@@ -2374,7 +2374,7 @@ impl HubWorker {
         for r in &mut recommendations {
             self.decorate_track(&mut r.track);
         }
-        let mut recent = self.lib.recent_tracks(24);
+        let mut recent = self.lib.recent_tracks(50);
         let has_real_history = !recent.is_empty();
         if recent.is_empty() {
             recent = self.home_discovery.iter().take(12).cloned().collect();
@@ -3342,6 +3342,8 @@ impl HubWorker {
         let hour = crate::clock::local_now().hour;
         let query = if !custom_query.trim().is_empty() {
             custom_query
+        } else if mood_id == "vpop" {
+            "nhạc trẻ vpop hot hiện nay".to_string()
         } else {
             match hour {
                 5..=11 => t!("morning acoustic chill", "nhạc acoustic chill buổi sáng").to_string(),

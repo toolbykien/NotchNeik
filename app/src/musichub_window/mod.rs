@@ -36,7 +36,7 @@ pub const BG_LIGHT_JPG: &[u8] = include_bytes!("assets/bg_light.jpg");
 pub const BG_TET_DARK_JPG: &[u8] = include_bytes!("assets/bg_tet_dark.jpg");
 pub const BG_TET_LIGHT_JPG: &[u8] = include_bytes!("assets/bg_tet_light.jpg");
 
-const INITIAL_SIZE: (f32, f32) = (1080.0, 720.0);
+const INITIAL_SIZE: (f32, f32) = (1180.0, 845.0);
 const MIN_SIZE: (f32, f32) = (640.0, 480.0);
 /// Bán kính bo góc lớn cho cửa sổ Music Hub (dp).
 const CORNER_RADIUS_DP: f32 = 20.0;
