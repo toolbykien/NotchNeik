@@ -34,6 +34,7 @@
     Circle: [[CIRCLE_9, false]],
     Clipboard: [['M9 3.5h6a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z', false], ['M16 5h1.5A1.5 1.5 0 0 1 19 6.5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-13A1.5 1.5 0 0 1 6.5 5H8', false]],
     Calendar: [['M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5z', false], ['M4 10h16', false], ['M8.5 3v4', false], ['M15.5 3v4', false]],
+    Clock: [[CIRCLE_9, false], ['M12 7.5V12l3 2', false]],
     Battery: [['M4.5 7h12A1.5 1.5 0 0 1 18 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 3 15.5v-7A1.5 1.5 0 0 1 4.5 7z', false], ['M21 10.5v3', false]],
     Bolt: [['M13.4 2.5L5 13.6h6.2l-1.3 7.9L19 10.4h-6.3z', true]],
     Headphones: [['M4 18v-5a8 8 0 0 1 16 0v5', false], ['M4 15.5A1.5 1.5 0 0 1 5.5 14H7a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H5.5A1.5 1.5 0 0 1 4 19z', false], ['M20 15.5a1.5 1.5 0 0 0-1.5-1.5H17a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1h1.5A1.5 1.5 0 0 0 20 19z', false]],
@@ -45,11 +46,13 @@
     Trash: [['M4 7h16', false], ['M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2', false], ['M6.5 7l.9 12a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7', false]],
     Undo: [['M9 14L4.5 9.5 9 5', false], ['M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3', false]],
     Redo: [['M19 9.5l-4-4', false], ['M19 9.5l-4 4', false], ['M19 9.5H9.5a4.8 4.8 0 0 0 0 9.6H12', false]],
+    Reset: [['M4 12a8 8 0 1 0 2.4-5.7', false], ['M4 4v4.5h4.5', false]],
     Open: [['M14 4h6v6', false], ['M20 4l-9 9', false], ['M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10', false]],
     Drop: [['M12 2.8s6.6 7 6.6 11.8a6.6 6.6 0 0 1-13.2 0C5.4 9.8 12 2.8 12 2.8z', true]],
     ChevronLeft: [['M14.5 6l-6 6 6 6', false]],
     ChevronRight: [['M9.5 6l6 6-6 6', false]],
     Expand: [['M14 4h6v6', false], ['M20 4l-6 6', false], ['M10 20H4v-6', false], ['M4 20l6-6', false]],
+    Collapse: [['M14 4v6h6', false], ['M20 4l-6 6', false], ['M4 14h6v6', false], ['M4 20l6-6', false]],
     Sun: [['M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0', false], ['M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2', false], ['M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4', false]],
     CapsLock: [['M12 4l7 7.5h-4V15H9v-3.5H5z', false], ['M9 19h6', false]],
     Mouse: [['M12 3a5.5 5.5 0 0 1 5.5 5.5v7a5.5 5.5 0 0 1-11 0v-7A5.5 5.5 0 0 1 12 3z', false], ['M6.5 10h11M12 3v7', false]],
@@ -83,6 +86,8 @@
     ScanText: [['M4 8.5V6a2 2 0 0 1 2-2h2.5', false], ['M15.5 4H18a2 2 0 0 1 2 2v2.5', false], ['M20 15.5V18a2 2 0 0 1-2 2h-2.5', false], ['M8.5 20H6a2 2 0 0 1-2-2v-2.5', false], ['M8 9h8', false], ['M8 12h8', false], ['M8 15h5', false]],
     Search: [['M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0', false], ['M15.7 15.7L20 20', false]],
     Cloud: [['M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7A3.5 3.5 0 0 0 7 18Z', false]],
+    CloudRain: [['M17.5 15H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17 7.5a3.75 3.75 0 0 1 .5 7.5Z', false], ['M8 18v2.5', false], ['M12 18.5V21', false], ['M16 18v2.5', false]],
+    Wind: [['M3 8h11a2.5 2.5 0 1 0-2.5-2.5', false], ['M3 12h15a2.5 2.5 0 1 1-2.5 2.5', false], ['M3 16h8a2 2 0 1 1-2 2', false]],
     Moon: [['M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z', false]],
     Activity: [['M3 12h4l2.5-6l4 12l2.5-6H21', false]],
     Video: [['M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', false], ['M16 10l5-3v10l-5-3Z', false]],
@@ -218,17 +223,24 @@
 
       mh_title: 'NotchNeik Music Hub — Nghe nhạc trực tuyến trọn vẹn',
       mh_desc: 'Cửa sổ nghe nhạc riêng đồng bộ liền mạch với thanh Notch, gom gọn YouTube Music, Spotify và nhạc trên máy vào một nơi thật thoáng đãng.',
-      mh_search: 'Tìm kiếm', mh_queue: 'Danh sách phát', mh_greeting: 'Chào buổi tối',
-      mh_idle_title: 'Chưa phát nhạc', mh_idle_sub: 'Chọn bài hát để bắt đầu',
-      mh_hero_sub: 'Khám phá YouTube Music & kho nhạc trên máy', mh_explore: 'Phát khám phá',
-      mh_m1: 'Chill Việt', mh_m2: 'Lofi Tập Trung', mh_m3: 'Acoustic Mộc', mh_m4: 'V-Pop Thịnh Hành', mh_m5: 'US-UK Pop', mh_m6: 'Đêm Sâu Lắng',
-      mh_play_all: 'Phát tất cả', mh_recent: 'Nghe gần đây', mh_see_all: 'Xem hết',
-      mh_t1_t: 'Mưa Khuya Phố Nhỏ', mh_t1_s: 'Hải Đăng, Minh Anh',
-      mh_t2_t: 'Nhạc Piano Đêm Khuya', mh_t2_s: 'Phòng Thu Gió Mùa',
-      mh_t3_t: 'Sắc Màu Hoàng Hôn', mh_t3_s: 'Mây Trắng và Khôi',
-      mh_t4_t: 'Dự Báo Trời Có Mưa Rào', mh_t4_s: 'Hoàng Nam',
-      mh_t5_t: 'Khoảng Trời Riêng Đêm Nay', mh_t5_s: 'Thảo Nhi và Gia Huy',
-      mh_t6_t: 'Chuyến Xe Cuối Ngày', mh_t6_s: 'Lâm Vy và Tùng',
+      mh_theme_dark: 'Giao diện tối', mh_theme_light: 'Giao diện sáng',
+      mh_search: 'Tìm kiếm', mh_queue: 'Danh sách phát',
+      mh_now_title: 'Mưa Khuya', mh_now_artist: 'Hải Đăng và Minh Anh',
+      mh_cf_cover_top: 'MƯA', mh_cf_cover_bot: 'KHUYA', mh_cf_playing: 'Đang phát',
+      mh_recent: 'Nghe gần đây', mh_see_all: 'Xem hết',
+      mh_greeting: 'Nắng chiều êm ả • Chúc mọi việc suôn sẻ', mh_playing_sub: 'Đang phát Mưa Khuya',
+      mh_c1: 'V-Pop Thịnh Hành', mh_c2: 'Chill Việt', mh_c3: 'Lofi Tập Trung', mh_c4: 'Acoustic Mộc', mh_c5: 'Ballad Sâu Lắng', mh_c10: 'C-Pop / Nhạc Hoa',
+      mh_play_all: 'Phát tất cả', mh_top_title: 'Nghe nhiều nhất',
+      mh_v1_t: 'Giai Điệu Mùa Thu', mh_v1_s: 'Quốc Bảo',
+      mh_v2_t: 'Khúc Hát Ven Sông', mh_v2_s: 'Trung Kiên',
+      mh_v3_t: 'Có Em Bên Cạnh', mh_v3_s: 'Hoài Nam',
+      mh_v4_t: 'Phố Cũ Ngày Xưa', mh_v4_s: 'Đức Anh',
+      mh_v5_t: 'Hoàng Hôn Tím Nhẹ', mh_v5_s: 'Khánh Linh, An Nhi',
+      mh_v6_t: 'Từng Là Thanh Xuân', mh_v6_s: 'Phương Vy',
+      mh_v7_t: 'Chuyến Xe Hoàng Hôn', mh_v7_s: 'Tuấn Minh, Hà My',
+      mh_v8_t: 'Xuân Về Ấm Áp', mh_v8_s: 'Nhóm Gió Mới',
+      mh_top1_s: 'Tuấn Minh, Hà My · Single', mh_top2_t: 'Chuyến Tàu Sớm', mh_top2_s: 'Khôi và Thảo Nhi · Đĩa đơn',
+      mh_top6_t: 'Nắng Sớm Qua Thềm', mh_top6_s: 'Lan Anh, Gia Bảo', mh_top7_t: 'Chờ Một Cơn Mưa', mh_top7_s: 'Minh Quân, Thảo Vy',
       mh_f1_t: 'YouTube Music, Spotify & Nhạc trên máy', mh_f1_d: 'Tìm kiếm, khám phá theo tâm trạng và nghe lại thư viện cá nhân ngay trong một cửa sổ gọn gàng.',
       mh_f2_t: 'Nhập playlist & Lời karaoke toàn màn hình', mh_f2_d: 'Dán link playlist từ nhiều nền tảng để nghe ngay, kèm trang lời bài hát karaoke sắc nét và nhận diện nhạc nhanh.',
       mh_f3_t: 'Chế độ Sáng / Tối & Chủ đề Tết', mh_f3_d: 'Chuyển đổi nền Sáng/Tối mượt mà theo sở thích và bật sẵn chủ đề Tết ấm áp với sắc hoa đào, hoa mai.',
@@ -274,6 +286,18 @@
       w3_b1: '12 mục phân loại rõ ràng, nhấn Ctrl + F để tìm kiếm tức thì',
       w3_b2: 'Tùy chọn bật/tắt từng trang tiện ích, linh vật và Lịch Âm',
       w3_b3: 'Hỗ trợ song ngữ Tiếng Việt & English cùng kiểm tra bản mới',
+
+      wx_city: 'Hà Nội', wx_date: '·  Thứ Tư, 30/12', wx_clear: 'Trời quang', wx_hl: 'C:25° · T:12°', wx_feels: 'Cảm giác 19°',
+      wx_daylight: 'Ánh sáng ban ngày', wx_sunrise: 'Bình minh', wx_sunset: 'Hoàng hôn',
+      wx_humidity: 'Độ ẩm', wx_wind: 'Gió', wx_wind_lbl: 'Gió nhẹ',
+      wx_uv: 'Chỉ số UV', wx_uv_lbl: 'Trung bình', wx_pressure: 'Áp suất', wx_pres_lbl: 'Ổn định',
+      wx_hourly: 'Dự báo theo giờ', wx_now: 'Bây giờ', wx_daily: 'Dự báo 7 ngày tới', wx_today: 'Hôm nay',
+      wx_d2: 'T5 · 31/12', wx_d3: 'T6 · 01/01', wx_d4: 'T7 · 02/01', wx_d5: 'CN · 03/01', wx_d6: 'T2 · 04/01', wx_d7: 'T3 · 05/01',
+      w4_eye: 'CHI TIẾT THỜI TIẾT', w4_title: 'Dự báo thời tiết trực quan theo giờ & 7 ngày tới',
+      w4_desc: 'Bấm thẳng vào ô Thời tiết trên thanh Notch để mở rộng xem biểu đồ nhiệt độ, chất lượng không khí và lịch nắng mưa cả tuần.',
+      w4_b1: 'Biểu đồ đường nhiệt độ 8 giờ tới cùng dải nhiệt 7 ngày dễ nhìn',
+      w4_b2: 'Theo dõi đầy đủ độ ẩm, sức gió, chỉ số UV, áp suất và giờ bình minh / hoàng hôn',
+      w4_b3: 'Tự đổi khung cảnh khí quyển theo nắng, mưa, mây hay đêm quang',
 
       sc_eyebrow: 'THAO TÁC & SỰ AN TÂM', sc_title: 'Dùng mượt ngay từ phút đầu tiên',
       sc_desc: 'Các phím tắt và cử chỉ đều trực quan, có thể đổi lại dễ dàng trong cửa sổ Cài đặt.',
@@ -332,17 +356,24 @@
 
       mh_title: 'NotchNeik Music Hub — Your full music space',
       mh_desc: 'A dedicated music window synced seamlessly with the Notch, bringing YouTube Music, Spotify, and local tracks together in one clean place.',
-      mh_search: 'Search', mh_queue: 'Up Next', mh_greeting: 'Good evening',
-      mh_idle_title: 'Nothing playing', mh_idle_sub: 'Pick a song to start listening',
-      mh_hero_sub: 'Explore YouTube Music & your local library', mh_explore: 'Play & Discover',
-      mh_m1: 'Viet Chill', mh_m2: 'Focus Lofi', mh_m3: 'Acoustic', mh_m4: 'V-Pop Hits', mh_m5: 'US-UK Pop', mh_m6: 'Late Night',
-      mh_play_all: 'Play all', mh_recent: 'Recently played', mh_see_all: 'See all',
-      mh_t1_t: 'Late Rain Avenue', mh_t1_s: 'Daniel Vo, Mia Tran',
-      mh_t2_t: 'Midnight Soft Piano', mh_t2_s: 'Monsoon Studio',
-      mh_t3_t: 'Amber Sunset Glow', mh_t3_s: 'Cloud Nine & Kai',
-      mh_t4_t: 'Light Showers Tonight', mh_t4_s: 'Noah Pham',
-      mh_t5_t: 'Quiet Sky Together', mh_t5_s: 'Lana Rose & Lucas',
-      mh_t6_t: 'Last Bus Home', mh_t6_s: 'Maya Lin & Ethan',
+      mh_theme_dark: 'Dark mode', mh_theme_light: 'Light mode',
+      mh_search: 'Search', mh_queue: 'Up Next',
+      mh_now_title: 'Midnight Rain', mh_now_artist: 'Daniel Vo & Mia Tran',
+      mh_cf_cover_top: 'NIGHT', mh_cf_cover_bot: 'RAIN', mh_cf_playing: 'Playing',
+      mh_recent: 'Recently played', mh_see_all: 'See all',
+      mh_greeting: 'Soft afternoon glow • Wishing you a smooth day', mh_playing_sub: 'Playing Midnight Rain',
+      mh_c1: 'V-Pop Hits', mh_c2: 'Viet Chill', mh_c3: 'Focus Lofi', mh_c4: 'Acoustic', mh_c5: 'Ballads', mh_c10: 'C-Pop Hits',
+      mh_play_all: 'Play all', mh_top_title: 'Most played',
+      mh_v1_t: 'Autumn Echoes', mh_v1_s: 'Owen Nguyen',
+      mh_v2_t: 'Riverside Melody', mh_v2_s: 'Liam Tran',
+      mh_v3_t: 'Right By My Side', mh_v3_s: 'Noah Pham',
+      mh_v4_t: 'Quiet Old Street', mh_v4_s: 'Evan Le',
+      mh_v5_t: 'Violet Sunset Glow', mh_v5_s: 'Lana Rose, Maya',
+      mh_v6_t: 'Golden Youth Days', mh_v6_s: 'Chloe Vu',
+      mh_v7_t: 'Sunset Bus Home', mh_v7_s: 'Lucas Ho, Hannah',
+      mh_v8_t: 'Warm Spring Breeze', mh_v8_s: 'New Breeze Band',
+      mh_top1_s: 'Lucas Ho, Hannah · Single', mh_top2_t: 'Early Morning Train', mh_top2_s: 'Kai & Sofia · Single',
+      mh_top6_t: 'Sun Through the Window', mh_top6_s: 'Grace Le, Leo', mh_top7_t: 'Waiting for the Rain', mh_top7_s: 'Ethan Park, Mia',
       mh_f1_t: 'YouTube Music, Spotify & Local files', mh_f1_d: 'Search songs, browse by mood, and revisit your personal library from one airy window.',
       mh_f2_t: 'Playlist import & fullscreen karaoke', mh_f2_d: 'Paste playlist links from popular platforms and enjoy crisp synced lyrics with quick song recognition.',
       mh_f3_t: 'Light / Dark modes & Tet theme', mh_f3_d: 'Switch effortlessly between Light and Dark looks, or enjoy a festive Lunar New Year theme.',
@@ -388,6 +419,18 @@
       w3_b1: '12 neatly grouped sections with instant Ctrl + F search',
       w3_b2: 'Toggle individual utility pages, mascots, and Lunar dates',
       w3_b3: 'Full English & Vietnamese support with built-in update checks',
+
+      wx_city: 'Hanoi', wx_date: '·  Wednesday, 30/12', wx_clear: 'Clear sky', wx_hl: 'H:25° · L:12°', wx_feels: 'Feels like 19°',
+      wx_daylight: 'Daylight', wx_sunrise: 'Sunrise', wx_sunset: 'Sunset',
+      wx_humidity: 'Humidity', wx_wind: 'Wind', wx_wind_lbl: 'Light breeze',
+      wx_uv: 'UV Index', wx_uv_lbl: 'Moderate', wx_pressure: 'Pressure', wx_pres_lbl: 'Normal',
+      wx_hourly: 'Hourly forecast', wx_now: 'Now', wx_daily: '7-day forecast', wx_today: 'Today',
+      wx_d2: 'Thu · 31/12', wx_d3: 'Fri · 01/01', wx_d4: 'Sat · 02/01', wx_d5: 'Sun · 03/01', wx_d6: 'Mon · 04/01', wx_d7: 'Tue · 05/01',
+      w4_eye: 'DETAILED WEATHER', w4_title: 'Visual hourly & 7-day weather forecasts',
+      w4_desc: 'Click the Weather tile on the Notch to expand into an atmospheric Bento view with temperature curves and weekly forecasts.',
+      w4_b1: 'Smooth 8-hour temperature curve alongside easy-to-scan 7-day ranges',
+      w4_b2: 'Track humidity, wind speed, UV index, pressure, and sunrise / sunset times',
+      w4_b3: 'Atmospheric scenes shift naturally for sunny, cloudy, rainy, or clear nights',
 
       sc_eyebrow: 'SHORTCUTS & TRUST', sc_title: 'Effortless from the very first minute',
       sc_desc: 'Intuitive gestures and hotkeys that you can customize anytime inside Settings.',
@@ -502,8 +545,66 @@
       .catch(() => { /* Keep fallback v3.0.1 */ });
   }
 
+  function layoutMusicHubCoverflow() {
+    const stage = $('#mhCoverflow');
+    if (!stage) return;
+    const sw = stage.clientWidth || 960;
+    const step1 = Math.min(168, Math.max(108, sw * 0.165));
+    const step2 = Math.min(82, Math.max(46, sw * 0.076));
+    stage.querySelectorAll('.mh-cf-card').forEach((el) => {
+      const d = Number(el.getAttribute('data-cf-offset')) || 0;
+      const abs = Math.abs(d);
+      const sign = d < 0 ? -1 : (d > 0 ? 1 : 0);
+      const tx = Math.round(sign * (abs <= 1 ? abs * step1 : step1 + (abs - 1) * step2));
+      const isCur = el.classList.contains('is-current');
+      const centerScale = isCur ? 1.0 : 0.96;
+      const scale = abs < 1
+        ? centerScale + (0.7 - centerScale) * abs
+        : Math.max(0.46, 0.7 - (abs - 1) * 0.042);
+      const ty = Math.min(14, Math.pow(abs, 1.15) * 6.5);
+      const rotY = -sign * Math.min(52, Math.pow(abs, 0.82) * 28);
+      el.style.transform = abs === 0
+        ? 'none'
+        : `perspective(820px) translate3d(${tx}px, ${ty.toFixed(1)}px, 0) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      el.style.zIndex = String(200 - Math.round(abs * 20));
+      el.style.opacity = abs > 5 ? '0' : '1';
+      const dim = el.querySelector('.cf-dim');
+      if (dim) dim.style.opacity = abs === 0 ? '0' : Math.min(0.56, 0.14 + abs * 0.095).toFixed(2);
+    });
+  }
+
+  function setMusicHubTheme(theme) {
+    const win = $('#mhWindow');
+    if (!win) return;
+    const next = theme === 'light' ? 'light' : 'dark';
+    win.setAttribute('data-mh-theme', next);
+    const ico = $('#mhThemeIco');
+    if (ico) ico.innerHTML = iconSvg(next === 'dark' ? 'Sun' : 'Moon', 14);
+    $$('[data-mh-set-theme]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-mh-set-theme') === next);
+    });
+  }
+
+  function bindMusicHubTheme() {
+    $('#mhThemeBtn')?.addEventListener('click', () => {
+      const cur = $('#mhWindow')?.getAttribute('data-mh-theme') === 'light' ? 'light' : 'dark';
+      setMusicHubTheme(cur === 'dark' ? 'light' : 'dark');
+    });
+    $$('[data-mh-set-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => setMusicHubTheme(btn.getAttribute('data-mh-set-theme')));
+    });
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(layoutMusicHubCoverflow, 100);
+    });
+  }
+
   hydrateVisuals();
   bindNavAndLang();
+  bindMusicHubTheme();
   applyI18n();
+  setMusicHubTheme('dark');
+  layoutMusicHubCoverflow();
   syncLatestRelease();
 })();

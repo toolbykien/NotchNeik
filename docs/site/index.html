@@ -396,12 +396,25 @@
           <p class="section-desc" data-i18n="mh_desc">Cửa sổ nghe nhạc riêng đồng bộ liền mạch với thanh Notch, gom gọn YouTube Music, Spotify và nhạc trên máy vào một nơi thật thoáng đãng.</p>
         </div>
 
-        <!-- Source-faithful full-width redraw of NotchNeik Music Hub -->
-        <div class="mh-window" aria-label="NotchNeik Music Hub window preview">
-          <img src="./assets/musichub-bg-dark.jpg" alt="" class="mh-wallpaper" aria-hidden="true">
+        <!-- Music Hub Window Theme Switcher -->
+        <div class="mh-theme-bar" role="group" aria-label="Chuyển giao diện Sáng / Tối cho Music Hub">
+          <button type="button" class="mh-theme-opt active" data-mh-set-theme="dark">
+            <span data-icon="Moon" data-size="13"></span>
+            <span data-i18n="mh_theme_dark">Giao diện tối</span>
+          </button>
+          <button type="button" class="mh-theme-opt" data-mh-set-theme="light">
+            <span data-icon="Sun" data-size="13"></span>
+            <span data-i18n="mh_theme_light">Giao diện sáng</span>
+          </button>
+        </div>
+
+        <!-- Source-faithful Music Hub v3 (3D Cover Flow + 8-card grid + Top Played + Light/Dark) -->
+        <div class="mh-window" id="mhWindow" data-mh-theme="dark" aria-label="NotchNeik Music Hub window preview">
+          <img src="./assets/musichub-bg-dark.jpg" alt="" class="mh-wallpaper mh-wp-dark" aria-hidden="true">
+          <img src="./assets/musichub-bg-light.jpg" alt="" class="mh-wallpaper mh-wp-light" aria-hidden="true">
           <div class="mh-wp-fade" aria-hidden="true"></div>
 
-          <!-- Exact Topbar -->
+          <!-- Topbar -->
           <div class="mh-topbar">
             <div class="mh-tb-left">
               <span class="mh-pill-btn sq" aria-hidden="true">
@@ -415,20 +428,18 @@
               </span>
             </div>
 
-            <!-- Center Floating Idle Player Pill -->
+            <!-- Center Floating Playing Pill -->
             <div class="mh-player-pill">
               <div class="mh-pill-track">
-                <div class="mh-pill-art">
-                  <img src="./assets/notchneik-mark.svg" alt="" width="20" height="20">
-                </div>
+                <div class="mh-pill-art mh-art-main" aria-hidden="true"></div>
                 <div class="mh-pill-meta">
-                  <div class="mh-pill-title" data-i18n="mh_idle_title">Chưa phát nhạc</div>
-                  <div class="mh-pill-artist" data-i18n="mh_idle_sub">Chọn bài hát để bắt đầu</div>
+                  <div class="mh-pill-title" data-i18n="mh_now_title">Mưa Khuya</div>
+                  <div class="mh-pill-artist" data-i18n="mh_now_artist">Hải Đăng và Minh Anh</div>
                 </div>
               </div>
               <div class="mh-pill-controls">
                 <span class="mh-ic-btn" data-icon="Prev" data-size="12"></span>
-                <span class="mh-ic-btn play-white" data-icon="Play" data-size="13"></span>
+                <span class="mh-ic-btn play-cta" data-icon="Pause" data-size="13"></span>
                 <span class="mh-ic-btn" data-icon="Next" data-size="12"></span>
               </div>
               <span class="mh-pill-sep"></span>
@@ -446,11 +457,12 @@
                     <polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
                   </svg>
                 </span>
-                <span class="mh-ic-btn" data-icon="Lyrics" data-size="13"></span>
+                <span class="mh-ic-btn has-lrc" data-icon="Lyrics" data-size="13"></span>
               </div>
+              <div class="mh-pill-prog" aria-hidden="true"><div class="mh-pill-prog-fill"></div></div>
             </div>
 
-            <!-- Right Queue CTA, Theme Toggle & Window Controls -->
+            <!-- Right Queue CTA, Interactive Theme Toggle & Window Controls -->
             <div class="mh-tb-right">
               <span class="mh-queue-cta">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
@@ -458,104 +470,231 @@
                   <circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/>
                 </svg>
                 <span class="mh-queue-lbl" data-i18n="mh_queue">Danh sách phát</span>
+                <span class="mh-queue-badge">49</span>
               </span>
-              <span class="mh-pill-btn sq mh-hide-sm" data-icon="Sun" data-size="14"></span>
+              <button type="button" class="mh-pill-btn sq mh-theme-btn" id="mhThemeBtn" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng / Tối">
+                <span id="mhThemeIco" data-icon="Sun" data-size="14"></span>
+              </button>
               <div class="mh-win-controls mh-hide-sm" aria-hidden="true">
                 <span>─</span><span>□</span><span class="mh-close">×</span>
               </div>
             </div>
           </div>
 
-          <!-- Full-Width Main Stage -->
-          <div class="mh-stage">
-            <div class="mh-hero">
-              <h3 class="mh-h1" data-i18n="mh_greeting">Chào buổi tối</h3>
-              <div class="mh-hero-sub" data-i18n="mh_hero_sub">Khám phá YouTube Music &amp; kho nhạc trên máy</div>
-              <div class="mh-hero-actions">
-                <span class="mh-cta-white"><span data-icon="Play" data-size="11"></span> <span data-i18n="mh_explore">Phát khám phá</span></span>
-              </div>
-            </div>
-
-            <div class="mh-chips">
-              <span class="mh-chip active" data-i18n="mh_m1">Chill Việt</span>
-              <span class="mh-chip" data-i18n="mh_m2">Lofi Tập Trung</span>
-              <span class="mh-chip" data-i18n="mh_m3">Acoustic Mộc</span>
-              <span class="mh-chip" data-i18n="mh_m4">V-Pop Thịnh Hành</span>
-              <span class="mh-chip" data-i18n="mh_m5">US-UK Pop</span>
-              <span class="mh-chip" data-i18n="mh_m6">Đêm Sâu Lắng</span>
-            </div>
-
-            <!-- Section 1: 6-Column YouTube Music Cards -->
+          <!-- Top 3D Cover Flow: Recently Played -->
+          <div class="mh-cf-sec">
             <div class="mh-sec-head">
-              <span class="mh-sec-title" data-i18n="mh_m1">Chill Việt</span>
-              <span class="mh-src-pill yt">YouTube Music</span>
-              <span class="mh-sec-more" data-i18n="mh_play_all">Phát tất cả</span>
-            </div>
-
-            <div class="mh-cards-6">
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-1">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d1" aria-hidden="true"><span></span></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t1_t">Mưa Khuya Phố Nhỏ</div>
-                <div class="mh-sq-s" data-i18n="mh_t1_s">Hải Đăng, Minh Anh</div>
-              </div>
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-2">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d2" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t2_t">Nhạc Piano Đêm Khuya</div>
-                <div class="mh-sq-s" data-i18n="mh_t2_s">Phòng Thu Gió Mùa</div>
-              </div>
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-3">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d3" aria-hidden="true"></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t3_t">Sắc Màu Hoàng Hôn</div>
-                <div class="mh-sq-s" data-i18n="mh_t3_s">Mây Trắng và Khôi</div>
-              </div>
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-4">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d4" aria-hidden="true"></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t4_t">Dự Báo Trời Có Mưa Rào</div>
-                <div class="mh-sq-s" data-i18n="mh_t4_s">Hoàng Nam</div>
-              </div>
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-5">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d5" aria-hidden="true"></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t5_t">Khoảng Trời Riêng Đêm Nay</div>
-                <div class="mh-sq-s" data-i18n="mh_t5_s">Thảo Nhi và Gia Huy</div>
-              </div>
-              <div class="mh-sq-card">
-                <div class="mh-sq-art mh-cover-6">
-                  <span class="mh-badge yt">YT</span>
-                  <div class="mh-art-decor mh-d6" aria-hidden="true"></div>
-                </div>
-                <div class="mh-sq-t" data-i18n="mh_t6_t">Chuyến Xe Cuối Ngày</div>
-                <div class="mh-sq-s" data-i18n="mh_t6_s">Lâm Vy và Tùng</div>
-              </div>
-            </div>
-
-            <!-- Section 2: Recently Played Bottom Peek (ZING + SP badges) -->
-            <div class="mh-sec-head" style="margin-top:22px">
               <span class="mh-sec-title" data-i18n="mh_recent">Nghe gần đây</span>
               <span class="mh-sec-more" data-i18n="mh_see_all">Xem hết</span>
             </div>
 
-            <div class="mh-recent-peek" aria-hidden="true">
-              <div class="mh-sq-art mh-rc-1"><span class="mh-badge zing">ZING</span></div>
-              <div class="mh-sq-art mh-rc-2"><span class="mh-badge zing">ZING</span><span class="mh-rc-line"></span></div>
-              <div class="mh-sq-art mh-rc-3"><span class="mh-badge sp">SP</span></div>
-              <div class="mh-sq-art mh-rc-4"><span class="mh-badge sp">SP</span><span class="mh-rc-moon"></span></div>
-              <div class="mh-sq-art mh-rc-5"><span class="mh-badge sp">SP</span></div>
-              <div class="mh-sq-art mh-rc-6"><span class="mh-badge sp">SP</span></div>
+            <div class="mh-cf-stage" id="mhCoverflow" aria-hidden="true">
+              <div class="mh-cf-card" data-cf-offset="-5">
+                <div class="mh-cf-art mh-cf-art-l5"></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="-4">
+                <div class="mh-cf-art mh-cf-art-l4"></div>
+                <span class="mh-cf-badge yt">YouTube Music</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Gió Mùa Đông</div><div class="mh-cf-artist">Gia Huy</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="-3">
+                <div class="mh-cf-art mh-cf-art-l3"></div>
+                <span class="mh-cf-badge sp">Spotify</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Lối Cũ Đêm Nay</div><div class="mh-cf-artist">Hoàng Nam</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="-2">
+                <div class="mh-cf-art mh-cf-art-l2"></div>
+                <span class="mh-cf-badge zing">Zing MP3</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Cả Đời Bình Yên</div><div class="mh-cf-artist">Lan Anh</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="-1">
+                <div class="mh-cf-art mh-cf-art-l1"></div>
+                <span class="mh-cf-badge yt">YouTube Music</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Chuyến Tàu Sớm</div><div class="mh-cf-artist">Khôi và Thảo Nhi</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+
+              <!-- Center Active Playing Card -->
+              <div class="mh-cf-card is-center is-current is-playing" data-cf-offset="0">
+                <div class="mh-cf-art mh-cf-art-0">
+                  <div class="mh-cf-crest"></div>
+                  <div class="mh-cf-center-txt">
+                    <span data-i18n="mh_cf_cover_top">MƯA</span>
+                    <span data-i18n="mh_cf_cover_bot">KHUYA</span>
+                  </div>
+                </div>
+                <span class="mh-cf-badge yt">YouTube Music</span>
+                <span class="mh-cf-now">
+                  <span class="eq-bars eq-xs"><i></i><i></i><i></i></span>
+                  <span data-i18n="mh_cf_playing">Đang phát</span>
+                </span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot">
+                  <div class="mh-cf-meta">
+                    <div class="mh-cf-title" data-i18n="mh_now_title">Mưa Khuya</div>
+                    <div class="mh-cf-artist" data-i18n="mh_now_artist">Hải Đăng và Minh Anh</div>
+                  </div>
+                  <span class="mh-cf-play" data-icon="Pause" data-size="14"></span>
+                </div>
+                <div class="cf-dim"></div>
+              </div>
+
+              <div class="mh-cf-card" data-cf-offset="1">
+                <div class="mh-cf-art mh-cf-art-r1"></div>
+                <span class="mh-cf-badge yt">YouTube Music</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Chiều Thảnh Thơi</div><div class="mh-cf-artist">Mây Trắng</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="2">
+                <div class="mh-cf-art mh-cf-art-r2"></div>
+                <span class="mh-cf-badge sp">Spotify</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Vầng Trăng Xưa</div><div class="mh-cf-artist">Minh Quân</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="3">
+                <div class="mh-cf-art mh-cf-art-r3"></div>
+                <span class="mh-cf-badge yt">YouTube Music</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Góc Phố Im Lặng</div><div class="mh-cf-artist">Bảo Châu</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="4">
+                <div class="mh-cf-art mh-cf-art-r4"></div>
+                <span class="mh-cf-badge zing">Zing MP3</span>
+                <div class="mh-cf-scrim"></div>
+                <div class="mh-cf-foot"><div class="mh-cf-meta"><div class="mh-cf-title">Một Nơi Xa</div><div class="mh-cf-artist">Lâm Vy</div></div></div>
+                <div class="cf-dim"></div>
+              </div>
+              <div class="mh-cf-card" data-cf-offset="5">
+                <div class="mh-cf-art mh-cf-art-r5"></div>
+                <div class="cf-dim"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Greeting & Discovery Body -->
+          <div class="mh-stage">
+            <div class="mh-hero">
+              <h3 class="mh-h1" data-i18n="mh_greeting">Nắng chiều êm ả • Chúc mọi việc suôn sẻ</h3>
+              <div class="mh-hero-sub" data-i18n="mh_playing_sub">Đang phát Mưa Khuya</div>
+            </div>
+
+            <div class="mh-chips-rail">
+              <span class="mh-chip active" data-i18n="mh_c1">V-Pop Thịnh Hành</span>
+              <span class="mh-chip" data-i18n="mh_c2">Chill Việt</span>
+              <span class="mh-chip" data-i18n="mh_c3">Lofi Tập Trung</span>
+              <span class="mh-chip" data-i18n="mh_c4">Acoustic Mộc</span>
+              <span class="mh-chip" data-i18n="mh_c5">Ballad Sâu Lắng</span>
+              <span class="mh-chip">Rap / Hip-Hop</span>
+              <span class="mh-chip">R&amp;B / Indie</span>
+              <span class="mh-chip">US-UK Pop</span>
+              <span class="mh-chip">K-Pop</span>
+              <span class="mh-chip" data-i18n="mh_c10">C-Pop / Nhạc Hoa</span>
+              <span class="mh-chip">J-Pop / Anime</span>
+            </div>
+
+            <!-- Section 2: 8-Card YouTube Music Grid -->
+            <div class="mh-sec-head">
+              <span class="mh-sec-title" data-i18n="mh_c1">V-Pop Thịnh Hành</span>
+              <span class="mh-src-pill yt">YouTube Music</span>
+              <span class="mh-sec-more" data-i18n="mh_play_all">Phát tất cả</span>
+            </div>
+
+            <div class="mh-cards-8">
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-1"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v1_t">Giai Điệu Mùa Thu</div>
+                <div class="mh-sq-s" data-i18n="mh_v1_s">Quốc Bảo</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-2"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v2_t">Khúc Hát Ven Sông</div>
+                <div class="mh-sq-s" data-i18n="mh_v2_s">Trung Kiên</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-3"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v3_t">Có Em Bên Cạnh</div>
+                <div class="mh-sq-s" data-i18n="mh_v3_s">Hoài Nam</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-4"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v4_t">Phố Cũ Ngày Xưa</div>
+                <div class="mh-sq-s" data-i18n="mh_v4_s">Đức Anh</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-5"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v5_t">Hoàng Hôn Tím Nhẹ</div>
+                <div class="mh-sq-s" data-i18n="mh_v5_s">Khánh Linh, An Nhi</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-6"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v6_t">Từng Là Thanh Xuân</div>
+                <div class="mh-sq-s" data-i18n="mh_v6_s">Phương Vy</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-7"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v7_t">Chuyến Xe Hoàng Hôn</div>
+                <div class="mh-sq-s" data-i18n="mh_v7_s">Tuấn Minh, Hà My</div>
+              </div>
+              <div class="mh-sq-card">
+                <div class="mh-sq-art mh-v-8"><span class="mh-badge yt">YT</span></div>
+                <div class="mh-sq-t" data-i18n="mh_v8_t">Xuân Về Ấm Áp</div>
+                <div class="mh-sq-s" data-i18n="mh_v8_s">Nhóm Gió Mới</div>
+              </div>
+            </div>
+
+            <!-- Section 3: Top Played 2-Column List -->
+            <div class="mh-sec-head" style="margin-top:20px">
+              <span class="mh-sec-title" data-i18n="mh_top_title">Nghe nhiều nhất</span>
+            </div>
+
+            <div class="mh-top-grid">
+              <div class="mh-top-row">
+                <span class="mh-top-rank">1</span>
+                <div class="mh-top-art mh-v-7"><span class="mh-badge-xs zing">ZING</span></div>
+                <div class="mh-top-meta">
+                  <strong data-i18n="mh_v7_t">Chuyến Xe Hoàng Hôn</strong>
+                  <small data-i18n="mh_top1_s">Tuấn Minh, Hà My · Single</small>
+                </div>
+                <span class="mh-top-dur">3:42</span>
+              </div>
+              <div class="mh-top-row">
+                <span class="mh-top-rank">6</span>
+                <div class="mh-top-art mh-v-5"><span class="mh-badge-xs sp">SP</span></div>
+                <div class="mh-top-meta">
+                  <strong data-i18n="mh_top6_t">Nắng Sớm Qua Thềm</strong>
+                  <small data-i18n="mh_top6_s">Lan Anh, Gia Bảo</small>
+                </div>
+                <span class="mh-top-dur">4:18</span>
+              </div>
+              <div class="mh-top-row">
+                <span class="mh-top-rank">2</span>
+                <div class="mh-top-art mh-cf-art-l1"><span class="mh-badge-xs yt">YT</span></div>
+                <div class="mh-top-meta">
+                  <strong data-i18n="mh_top2_t">Chuyến Tàu Sớm</strong>
+                  <small data-i18n="mh_top2_s">Khôi và Thảo Nhi · Đĩa đơn</small>
+                </div>
+                <span class="mh-top-dur">2:58</span>
+              </div>
+              <div class="mh-top-row">
+                <span class="mh-top-rank">7</span>
+                <div class="mh-top-art mh-v-3"><span class="mh-badge-xs sp">SP</span></div>
+                <div class="mh-top-meta">
+                  <strong data-i18n="mh_top7_t">Chờ Một Cơn Mưa</strong>
+                  <small data-i18n="mh_top7_s">Minh Quân, Thảo Vy</small>
+                </div>
+                <span class="mh-top-dur">3:43</span>
+              </div>
             </div>
           </div>
         </div>
@@ -1038,6 +1177,130 @@
                 <li data-i18n="w3_b1">12 mục phân loại rõ ràng, nhấn Ctrl + F để tìm kiếm tức thì</li>
                 <li data-i18n="w3_b2">Tùy chọn bật/tắt từng trang tiện ích, linh vật và Lịch Âm</li>
                 <li data-i18n="w3_b3">Hỗ trợ song ngữ Tiếng Việt &amp; English cùng kiểm tra bản mới</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Window 4: Detailed Weather Bento View (app/src/pages/weather.rs) -->
+          <div class="win-row is-reverse">
+            <div class="win-visual">
+              <div class="weather-mockup" aria-label="Detailed weather window preview">
+                <div class="wx-amb-glow" aria-hidden="true"></div>
+
+                <div class="wx-head">
+                  <div class="wx-title-grp">
+                    <strong data-i18n="wx_city">Hà Nội</strong>
+                    <span data-i18n="wx_date">·  Thứ Tư, 30/12</span>
+                  </div>
+                  <div class="wx-head-btns" aria-hidden="true">
+                    <span class="wx-round-btn" data-icon="Reset" data-size="12"></span>
+                    <span class="wx-round-btn" data-icon="Collapse" data-size="12"></span>
+                  </div>
+                </div>
+
+                <div class="wx-bento">
+                  <!-- Left Column -->
+                  <div class="wx-col-l">
+                    <div class="wx-hero">
+                      <div class="wx-scene-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                      <div class="wx-scene-moon" aria-hidden="true"></div>
+                      <div class="wx-hero-temp">17°</div>
+                      <div class="wx-hero-cond" data-i18n="wx_clear">Trời quang</div>
+                      <div class="wx-hero-foot">
+                        <span class="wx-hl-pill" data-i18n="wx_hl">C:25° · T:12°</span>
+                        <span class="wx-feels" data-i18n="wx_feels">Cảm giác 19°</span>
+                      </div>
+                    </div>
+
+                    <div class="wx-card wx-sun-card">
+                      <div class="wx-c-hdr"><span class="ico-amber" data-icon="Sun" data-size="11"></span><span data-i18n="wx_daylight">Ánh sáng ban ngày</span></div>
+                      <svg class="wx-arc-svg" viewBox="0 0 220 34" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M 8 30 Q 110 -8 212 30" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.8" stroke-linecap="round"/>
+                      </svg>
+                      <div class="wx-sun-foot">
+                        <span><small data-i18n="wx_sunrise">Bình minh</small> 06:30</span>
+                        <span><small data-i18n="wx_sunset">Hoàng hôn</small> 17:25</span>
+                      </div>
+                    </div>
+
+                    <div class="wx-metrics">
+                      <div class="wx-card wx-m-card">
+                        <div class="wx-c-hdr"><span class="ico-sky" data-icon="Drop" data-size="10"></span><span data-i18n="wx_humidity">Độ ẩm</span></div>
+                        <div class="wx-m-val">98%</div>
+                        <div class="wx-m-track"><i style="width:98%;background:#38BDF8"></i></div>
+                      </div>
+                      <div class="wx-card wx-m-card">
+                        <div class="wx-c-hdr"><span class="ico-teal" data-icon="Wind" data-size="11"></span><span data-i18n="wx_wind">Gió</span></div>
+                        <div class="wx-m-val">6 km/h</div>
+                        <div class="wx-m-tag ico-teal" data-i18n="wx_wind_lbl">Gió nhẹ</div>
+                      </div>
+                      <div class="wx-card wx-m-card">
+                        <div class="wx-c-hdr"><span class="ico-amber" data-icon="Sun" data-size="11"></span><span data-i18n="wx_uv">Chỉ số UV</span></div>
+                        <div class="wx-m-inline">
+                          <div class="wx-m-val">3.8</div>
+                          <span class="wx-m-tag ico-amber" data-i18n="wx_uv_lbl">Trung bình</span>
+                        </div>
+                        <div class="wx-uv-track"><i class="wx-uv-dot"></i></div>
+                      </div>
+                      <div class="wx-card wx-m-card">
+                        <div class="wx-c-hdr"><span class="ico-violet" data-icon="Activity" data-size="11"></span><span data-i18n="wx_pressure">Áp suất</span></div>
+                        <div class="wx-m-val">1013 <small>hPa</small></div>
+                        <div class="wx-m-tag ico-violet" data-i18n="wx_pres_lbl">Ổn định</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Right Column -->
+                  <div class="wx-col-r">
+                    <div class="wx-card wx-hourly">
+                      <div class="wx-c-hdr"><span class="ico-sky" data-icon="Clock" data-size="11"></span><span data-i18n="wx_hourly">Dự báo theo giờ</span></div>
+                      <div class="wx-h-grid">
+                        <svg class="wx-curve-svg" viewBox="0 0 320 42" preserveAspectRatio="none" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="wxArea" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
+                              <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+                            </linearGradient>
+                          </defs>
+                          <path d="M 20 15 L 60 13 L 100 11 L 140 12 L 180 14 L 220 16 L 260 24 L 300 31 L 300 42 L 20 42 Z" fill="url(#wxArea)"/>
+                          <path d="M 20 15 L 60 13 L 100 11 L 140 12 L 180 14 L 220 16 L 260 24 L 300 31" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                          <circle cx="20" cy="15" r="4.2" fill="#fff" stroke="#38BDF8" stroke-width="2"/>
+                        </svg>
+                        <div class="wx-h-col is-now"><small data-i18n="wx_now">Bây giờ</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>23:00</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>00:00</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>01:00</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>02:00</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>03:00</small><strong>17°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>04:00</small><strong>16°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                        <div class="wx-h-col"><small>05:00</small><strong>16°</strong><span class="wx-h-gap"></span><span class="wx-h-ico" data-icon="Moon" data-size="11"></span></div>
+                      </div>
+                    </div>
+
+                    <div class="wx-card wx-daily">
+                      <div class="wx-c-hdr"><span class="ico-violet" data-icon="Calendar" data-size="11"></span><span data-i18n="wx_daily">Dự báo 7 ngày tới</span></div>
+                      <div class="wx-d-list">
+                        <div class="wx-d-row is-today"><strong class="wx-d-name" data-i18n="wx_today">Hôm nay</strong><span class="wx-d-ico" data-icon="Cloud" data-size="11"></span><span class="wx-d-pop"></span><span class="wx-d-lo">12°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:0%;width:100%;background:linear-gradient(90deg,#38BDF8,#FBBF24)"><b style="left:38%"></b></i></div><span class="wx-d-hi">25°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d2">T5 · 31/12</span><span class="wx-d-ico" data-icon="Cloud" data-size="11"></span><span class="wx-d-pop">40%</span><span class="wx-d-lo">16°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:31%;width:61%;background:linear-gradient(90deg,#38BDF8,#FBBF24)"></i></div><span class="wx-d-hi">24°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d3">T6 · 01/01</span><span class="wx-d-ico ico-sky" data-icon="CloudRain" data-size="11"></span><span class="wx-d-pop">58%</span><span class="wx-d-lo">17°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:38%;width:24%;background:linear-gradient(90deg,#38BDF8,#FBBF24)"></i></div><span class="wx-d-hi">20°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d4">T7 · 02/01</span><span class="wx-d-ico ico-sky" data-icon="Cloud" data-size="11"></span><span class="wx-d-pop"></span><span class="wx-d-lo">16°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:31%;width:31%;background:linear-gradient(90deg,#38BDF8,#FBBF24)"></i></div><span class="wx-d-hi">20°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d5">CN · 03/01</span><span class="wx-d-ico ico-sky" data-icon="Cloud" data-size="11"></span><span class="wx-d-pop"></span><span class="wx-d-lo">13°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:8%;width:38%;background:#38BDF8"></i></div><span class="wx-d-hi">18°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d6">T2 · 04/01</span><span class="wx-d-ico ico-sky" data-icon="CloudRain" data-size="11"></span><span class="wx-d-pop">28%</span><span class="wx-d-lo">12°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:0%;width:61%;background:#38BDF8"></i></div><span class="wx-d-hi">20°</span></div>
+                        <div class="wx-d-row"><span class="wx-d-name" data-i18n="wx_d7">T3 · 05/01</span><span class="wx-d-ico ico-sky" data-icon="CloudRain" data-size="11"></span><span class="wx-d-pop">47%</span><span class="wx-d-lo">14°</span><div class="wx-bar-track"><i class="wx-bar-fill" style="left:15%;width:16%;background:#38BDF8"></i></div><span class="wx-d-hi">16°</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="win-copy">
+              <span class="eyebrow" data-i18n="w4_eye">CHI TIẾT THỜI TIẾT</span>
+              <h3 data-i18n="w4_title">Dự báo thời tiết trực quan theo giờ &amp; 7 ngày tới</h3>
+              <p data-i18n="w4_desc">Bấm thẳng vào ô Thời tiết trên thanh Notch để mở rộng xem biểu đồ nhiệt độ, chất lượng không khí và lịch nắng mưa cả tuần.</p>
+              <ul class="win-bullets">
+                <li data-i18n="w4_b1">Biểu đồ đường nhiệt độ 8 giờ tới cùng dải nhiệt 7 ngày dễ nhìn</li>
+                <li data-i18n="w4_b2">Theo dõi đầy đủ độ ẩm, sức gió, chỉ số UV, áp suất và giờ bình minh / hoàng hôn</li>
+                <li data-i18n="w4_b3">Tự đổi khung cảnh khí quyển theo nắng, mưa, mây hay đêm quang</li>
               </ul>
             </div>
           </div>
