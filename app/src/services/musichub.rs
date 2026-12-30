@@ -3343,7 +3343,7 @@ impl HubWorker {
         let query = if !custom_query.trim().is_empty() {
             custom_query
         } else if mood_id == "vpop" {
-            "nhạc trẻ vpop hot hiện nay".to_string()
+            t!("top vpop hits", "nhạc trẻ vpop hot hiện nay").to_string()
         } else {
             match hour {
                 5..=11 => t!("morning acoustic chill", "nhạc acoustic chill buổi sáng").to_string(),
