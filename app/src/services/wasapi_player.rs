@@ -12,7 +12,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
@@ -199,6 +199,18 @@ impl Drop for WasapiPlayer {
 
 // ------------------------------------------------------------ Giải mã & Kết xuất WASAPI
 
+struct SidxEntry {
+    start_s: f64,
+    byte_offset: u64,
+}
+
+struct SidxJumpState {
+    source: Arc<Mutex<Box<dyn MediaSource>>>,
+    init_bytes: Arc<Vec<u8>>,
+    entries: Vec<SidxEntry>,
+    total_len: Option<u64>,
+}
+
 struct ActiveTrack {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
@@ -210,7 +222,13 @@ struct ActiveTrack {
     pcm_queue: VecDeque<(f32, f32)>,
     /// Thời điểm bắt đầu (giây) của khung mẫu đầu tiên đang nằm trong `pcm_queue`.
     queue_head_time_s: f64,
+    /// Độ lệch thời gian gốc (giây) khi nhảy thẳng bằng bảng `sidx` (vì `symphonia-format-isomp4`
+    /// đếm `packet.ts()` bắt đầu từ 0 tính từ `moof` đầu tiên nó gặp).
+    ts_offset_s: f64,
     eof_reached: bool,
+    /// Bảng chỉ mục `sidx` của fMP4 (YouTube DASH) giúp nhảy tức thì tới bất kỳ phút nào
+    /// trên bài dài hàng chục/trăm MB mà không cần tải các đoạn ở giữa.
+    sidx_jump: Option<SidxJumpState>,
 }
 
 struct WasapiSink {
@@ -338,19 +356,258 @@ impl Drop for WasapiSink {
     }
 }
 
+/// Nguồn ảo cho fMP4 (YouTube DASH):
+/// - Khi `data_start == 0`: đọc trực tiếp từ `source` gốc (nhưng tạm trả `is_seekable() = false` lúc probe
+///   để `symphonia` dừng ngay sau `ftyp + moov + sidx` ~3 KB thay vì quét hết cả bài).
+/// - Khi `data_start > 0` (lúc tua nhảy xa theo bảng `sidx`): phần đầu `0..init_bytes.len()` phục vụ
+///   trực tiếp `ftyp + moov` từ RAM, còn từ `init_bytes.len()` trở đi ánh xạ thẳng sang `data_start`
+///   trong `source` gốc → nhảy tới phút 20 hay phút 90 chỉ cần tải đúng 1 chunk 256 KB (~150 ms)!
+struct SidxVirtualSource {
+    source: Arc<Mutex<Box<dyn MediaSource>>>,
+    init_bytes: Arc<Vec<u8>>,
+    data_start: u64,
+    vpos: u64,
+    total_len: Option<u64>,
+    allow_seek: Arc<AtomicBool>,
+}
+
+impl std::io::Read for SidxVirtualSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.data_start == 0 {
+            let mut guard = self.source.lock().map_err(|_| std::io::Error::other("source lock poisoned"))?;
+            guard.seek(std::io::SeekFrom::Start(self.vpos))?;
+            let n = guard.read(buf)?;
+            self.vpos += n as u64;
+            return Ok(n);
+        }
+        let init_len = self.init_bytes.len() as u64;
+        if self.vpos < init_len {
+            let start = self.vpos as usize;
+            let avail = self.init_bytes.len() - start;
+            let n = avail.min(buf.len());
+            buf[..n].copy_from_slice(&self.init_bytes[start..start + n]);
+            self.vpos += n as u64;
+            return Ok(n);
+        }
+        let phys_pos = self.data_start + (self.vpos - init_len);
+        let mut guard = self.source.lock().map_err(|_| std::io::Error::other("source lock poisoned"))?;
+        guard.seek(std::io::SeekFrom::Start(phys_pos))?;
+        let n = guard.read(buf)?;
+        self.vpos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for SidxVirtualSource {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let vlen = self.byte_len().unwrap_or(u64::MAX);
+        let next = match pos {
+            std::io::SeekFrom::Start(o) => o as i64,
+            std::io::SeekFrom::Current(o) => self.vpos as i64 + o,
+            std::io::SeekFrom::End(o) => vlen as i64 + o,
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "negative seek"));
+        }
+        self.vpos = (next as u64).min(vlen);
+        Ok(self.vpos)
+    }
+}
+
+impl MediaSource for SidxVirtualSource {
+    fn is_seekable(&self) -> bool {
+        self.allow_seek.load(Ordering::Acquire)
+    }
+    fn byte_len(&self) -> Option<u64> {
+        if !self.allow_seek.load(Ordering::Acquire) {
+            return None;
+        }
+        let orig = self.total_len?;
+        if self.data_start == 0 {
+            Some(orig)
+        } else {
+            Some(self.init_bytes.len() as u64 + orig.saturating_sub(self.data_start))
+        }
+    }
+}
+
+/// Phân tích phần đầu tệp fMP4 (`ftyp + moov + sidx`) từ bộ đệm đầu tiên (đã nằm trong `chunk0`).
+fn parse_fmp4_init_and_sidx(buf: &[u8]) -> Option<(Vec<u8>, Vec<SidxEntry>)> {
+    let mut pos: usize = 0;
+    let mut init_end: usize = 0;
+    let mut has_ftyp = false;
+    let mut has_moov = false;
+    let mut entries = Vec::new();
+
+    while pos + 8 <= buf.len() {
+        let size32 = u32::from_be_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]) as usize;
+        let box_type = &buf[pos + 4..pos + 8];
+        if size32 < 8 || pos + size32 > buf.len() {
+            break;
+        }
+        let box_end = pos + size32;
+        match box_type {
+            b"ftyp" => {
+                has_ftyp = true;
+                init_end = box_end;
+            }
+            b"moov" => {
+                has_moov = true;
+                init_end = box_end;
+            }
+            b"sidx" => {
+                let body = &buf[pos + 8..box_end];
+                if body.len() >= 12 {
+                    let version = body[0];
+                    let timescale = u32::from_be_bytes([body[8], body[9], body[10], body[11]]) as u64;
+                    let (mut cur_time, first_offset, mut cursor) = if version == 0 && body.len() >= 24 {
+                        let ept = u32::from_be_bytes([body[12], body[13], body[14], body[15]]) as u64;
+                        let fo = u32::from_be_bytes([body[16], body[17], body[18], body[19]]) as u64;
+                        (ept, fo, 20usize)
+                    } else if version == 1 && body.len() >= 32 {
+                        let ept = u64::from_be_bytes([body[12], body[13], body[14], body[15], body[16], body[17], body[18], body[19]]);
+                        let fo = u64::from_be_bytes([body[20], body[21], body[22], body[23], body[24], body[25], body[26], body[27]]);
+                        (ept, fo, 28usize)
+                    } else {
+                        (0, 0, body.len())
+                    };
+                    if timescale > 0 && cursor + 4 <= body.len() {
+                        let ref_count = u16::from_be_bytes([body[cursor + 2], body[cursor + 3]]) as usize;
+                        cursor += 4;
+                        let mut cur_off = box_end as u64 + first_offset;
+                        for _ in 0..ref_count {
+                            if cursor + 12 > body.len() {
+                                break;
+                            }
+                            let w0 = u32::from_be_bytes([body[cursor], body[cursor + 1], body[cursor + 2], body[cursor + 3]]);
+                            let dur = u32::from_be_bytes([body[cursor + 4], body[cursor + 5], body[cursor + 6], body[cursor + 7]]) as u64;
+                            let ref_size = (w0 & 0x7FFF_FFFF) as u64;
+                            entries.push(SidxEntry {
+                                start_s: cur_time as f64 / timescale as f64,
+                                byte_offset: cur_off,
+                            });
+                            cur_off += ref_size;
+                            cur_time += dur;
+                            cursor += 12;
+                        }
+                    }
+                }
+                break;
+            }
+            b"moof" | b"mdat" => break,
+            _ => {}
+        }
+        pos = box_end;
+    }
+
+    if has_ftyp && has_moov && init_end >= 16 && entries.len() >= 2 {
+        Some((buf[..init_end].to_vec(), entries))
+    } else {
+        None
+    }
+}
+
+/// Bọc `MediaSource` để tạm trả `is_seekable() = false` trong giai đoạn `symphonia` probe MP4/M4A.
+struct ProbeGateSource {
+    inner: Box<dyn MediaSource>,
+    allow_seek: Arc<AtomicBool>,
+}
+
+impl std::io::Read for ProbeGateSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+
+impl std::io::Seek for ProbeGateSource {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+impl MediaSource for ProbeGateSource {
+    fn is_seekable(&self) -> bool {
+        self.allow_seek.load(Ordering::Acquire) && self.inner.is_seekable()
+    }
+    fn byte_len(&self) -> Option<u64> {
+        if self.allow_seek.load(Ordering::Acquire) {
+            self.inner.byte_len()
+        } else {
+            None
+        }
+    }
+}
+
 fn open_symphonia_track(path: &Path) -> Result<ActiveTrack, String> {
     let file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
     let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let mut trk = open_symphonia_from_source(Box::new(file), ext, 0.0)?;
+    let mut trk = open_symphonia_from_source(Box::new(file), ext, 0.0, false)?;
     if trk.duration_s <= 0.5 {
         trk.duration_s = probe_mvhd_or_lofty_duration(path, file_len);
     }
     Ok(trk)
 }
 
-fn open_symphonia_from_source(source: Box<dyn MediaSource>, ext_hint: &str, known_duration_s: f64) -> Result<ActiveTrack, String> {
-    let mss = MediaSourceStream::new(source, Default::default());
+fn open_symphonia_from_source(
+    mut source: Box<dyn MediaSource>,
+    ext_hint: &str,
+    known_duration_s: f64,
+    fast_mp4_probe: bool,
+) -> Result<ActiveTrack, String> {
+    let mut sidx_jump: Option<SidxJumpState> = None;
+    let (wrapped_source, probe_gate): (Box<dyn MediaSource>, Option<Arc<AtomicBool>>) =
+        if fast_mp4_probe && ext_hint.eq_ignore_ascii_case("m4a") && source.is_seekable() {
+            let total_len = source.byte_len();
+            // Đọc tối đa 128 KB đầu (đã nằm sẵn trong chunk0 256 KB, 0 ms) để lấy đủ bảng `sidx`
+            // kể cả cho các video/mix cực dài tới ~28 tiếng.
+            let mut head = vec![0u8; 128 * 1024];
+            let mut read_total = 0usize;
+            while read_total < head.len() {
+                match source.read(&mut head[read_total..]) {
+                    Ok(0) => break,
+                    Ok(n) => read_total += n,
+                    Err(_) => break,
+                }
+            }
+            let _ = source.seek(std::io::SeekFrom::Start(0));
+            let allow_seek = Arc::new(AtomicBool::new(false));
+            if let Some((init_bytes, entries)) = parse_fmp4_init_and_sidx(&head[..read_total]) {
+                let shared_src = Arc::new(Mutex::new(source));
+                let init_arc = Arc::new(init_bytes);
+                sidx_jump = Some(SidxJumpState {
+                    source: Arc::clone(&shared_src),
+                    init_bytes: Arc::clone(&init_arc),
+                    entries,
+                    total_len,
+                });
+                (
+                    Box::new(SidxVirtualSource {
+                        source: shared_src,
+                        init_bytes: init_arc,
+                        data_start: 0,
+                        vpos: 0,
+                        total_len,
+                        allow_seek: Arc::clone(&allow_seek),
+                    }),
+                    Some(allow_seek),
+                )
+            } else {
+                (
+                    Box::new(ProbeGateSource {
+                        inner: source,
+                        allow_seek: Arc::clone(&allow_seek),
+                    }),
+                    Some(allow_seek),
+                )
+            }
+        } else {
+            (source, None)
+        };
+    let mss = MediaSourceStream::new(wrapped_source, Default::default());
 
     let mut hint = Hint::new();
     if !ext_hint.is_empty() {
@@ -368,6 +625,10 @@ fn open_symphonia_from_source(source: Box<dyn MediaSource>, ext_hint: &str, know
             &MetadataOptions::default(),
         )
         .map_err(|e| format!("probe audio format: {e}"))?;
+
+    if let Some(gate) = probe_gate {
+        gate.store(true, Ordering::Release);
+    }
 
     let format = probed.format;
     let track = format
@@ -405,8 +666,87 @@ fn open_symphonia_from_source(source: Box<dyn MediaSource>, ext_hint: &str, know
         duration_s,
         pcm_queue: VecDeque::with_capacity(16_384),
         queue_head_time_s: 0.0,
+        ts_offset_s: 0.0,
         eof_reached: false,
+        sidx_jump,
     })
+}
+
+/// Nhảy tức thì tới đúng `moof+mdat` chứa `target_s` dựa trên bảng `sidx` (không cần tải các đoạn ở giữa).
+fn try_sidx_jump(trk: &mut ActiveTrack, target_s: f64) -> bool {
+    let Some(ref sidx) = trk.sidx_jump else {
+        return false;
+    };
+    let idx = sidx.entries.partition_point(|e| e.start_s <= target_s + 0.05).saturating_sub(1);
+    let Some(entry) = sidx.entries.get(idx) else {
+        return false;
+    };
+    let data_start = if idx == 0 { 0 } else { entry.byte_offset };
+    let allow_seek = Arc::new(AtomicBool::new(false));
+    let vsrc = SidxVirtualSource {
+        source: Arc::clone(&sidx.source),
+        init_bytes: Arc::clone(&sidx.init_bytes),
+        data_start,
+        vpos: 0,
+        total_len: sidx.total_len,
+        allow_seek: Arc::clone(&allow_seek),
+    };
+    let mss = MediaSourceStream::new(Box::new(vsrc), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("m4a");
+    let Ok(probed) = symphonia::default::get_probe().format(
+        &hint,
+        mss,
+        &FormatOptions {
+            enable_gapless: true,
+            ..Default::default()
+        },
+        &MetadataOptions::default(),
+    ) else {
+        return false;
+    };
+    allow_seek.store(true, Ordering::Release);
+
+    let mut format = probed.format;
+    let Some(track) = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
+        .or_else(|| format.default_track())
+    else {
+        return false;
+    };
+    let track_id = track.id;
+    let sample_rate = track.codec_params.sample_rate.unwrap_or(trk.sample_rate);
+    let time_base = track.codec_params.time_base;
+    let Ok(decoder) = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()) else {
+        return false;
+    };
+
+    // Tinh chỉnh vị trí chính xác tới từng giây ngay trong segment (~10 giây) vừa nhảy tới.
+    // Vì `symphonia-format-isomp4` tính `packet.ts()` tương đối từ 0 kể từ `moof` đầu tiên nó đọc,
+    // phải truyền độ lệch tương đối `rel_s = target_s - base_s` thay vì `target_s` tuyệt đối.
+    let base_s = if idx == 0 { 0.0 } else { entry.start_s };
+    let rel_s = (target_s - base_s).max(0.0);
+    if rel_s > 0.15 {
+        let whole = rel_s.floor() as u64;
+        let frac = rel_s - whole as f64;
+        let _ = format.seek(
+            SeekMode::Accurate,
+            SeekTo::Time {
+                time: Time::new(whole, frac),
+                track_id: Some(track_id),
+            },
+        );
+    }
+
+    trk.format = format;
+    trk.decoder = decoder;
+    trk.track_id = track_id;
+    trk.sample_rate = sample_rate;
+    trk.time_base = time_base;
+    trk.ts_offset_s = base_s;
+    true
 }
 
 fn probe_mvhd_or_lofty_duration(path: &Path, file_len: u64) -> f64 {
@@ -471,9 +811,9 @@ fn decode_more_frames(track: &mut ActiveTrack, min_frames: usize) -> Result<(), 
 
         let pkt_time_s = if let Some(tb) = track.time_base {
             let t = tb.calc_time(packet.ts());
-            t.seconds as f64 + t.frac
+            track.ts_offset_s + t.seconds as f64 + t.frac
         } else if track.sample_rate > 0 {
-            packet.ts() as f64 / track.sample_rate as f64
+            track.ts_offset_s + packet.ts() as f64 / track.sample_rate as f64
         } else {
             track.queue_head_time_s
         };
@@ -749,7 +1089,7 @@ fn handle_cmd<F>(
             clock.ready.store(false, Ordering::Relaxed);
             clock.pos_ms.store(0, Ordering::Relaxed);
 
-            match open_symphonia_from_source(source, ext_hint, known_duration_s) {
+            match open_symphonia_from_source(source, ext_hint, known_duration_s, true) {
                 Ok(mut trk) => {
                     let _ = decode_more_frames(&mut trk, 4096);
                     let dur = trk.duration_s;
@@ -793,28 +1133,30 @@ fn handle_cmd<F>(
                     target_s
                 };
                 let clamped = target_s.clamp(0.0, max_t);
-                let whole = clamped.floor() as u64;
-                let frac = clamped - whole as f64;
-                let track_id = Some(trk.track_id);
-                let _ = trk
-                    .format
-                    .seek(
-                        SeekMode::Accurate,
-                        SeekTo::Time {
-                            time: Time::new(whole, frac),
-                            track_id,
-                        },
-                    )
-                    .or_else(|_| {
-                        trk.format.seek(
-                            SeekMode::Coarse,
+                if !try_sidx_jump(trk, clamped) {
+                    let whole = clamped.floor() as u64;
+                    let frac = clamped - whole as f64;
+                    let track_id = Some(trk.track_id);
+                    let _ = trk
+                        .format
+                        .seek(
+                            SeekMode::Accurate,
                             SeekTo::Time {
                                 time: Time::new(whole, frac),
                                 track_id,
                             },
                         )
-                    });
-                trk.decoder.reset();
+                        .or_else(|_| {
+                            trk.format.seek(
+                                SeekMode::Coarse,
+                                SeekTo::Time {
+                                    time: Time::new(whole, frac),
+                                    track_id,
+                                },
+                            )
+                        });
+                    trk.decoder.reset();
+                }
                 trk.pcm_queue.clear();
                 trk.eof_reached = false;
                 trk.queue_head_time_s = clamped;

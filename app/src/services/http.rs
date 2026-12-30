@@ -334,6 +334,86 @@ impl Client {
         self.get_bytes_with_progress(url, timeout, max_bytes, |_, _| {})
     }
 
+    /// GET một khoảng byte (`Range: bytes=start-end`) từ `url`, trả về `(status, bytes, total_len)`.
+    /// `total_len` được lấy từ `Content-Range` (khi HTTP 206) hoặc `Content-Length` (khi HTTP 200).
+    pub fn get_range_bytes(
+        &self,
+        url: &str,
+        start: u64,
+        end: u64,
+        timeout: Duration,
+        max_bytes: u64,
+    ) -> Result<(u16, Vec<u8>, Option<u64>), FetchError> {
+        const CHUNK_BYTES: u32 = 65_536;
+        let deadline = Instant::now() + timeout;
+        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+        let method = HttpMethod::Get().map_err(classify)?;
+        let req = HttpRequestMessage::Create(&method, &uri).map_err(classify)?;
+        if let Ok(h) = req.Headers() {
+            let range_val = format!("bytes={start}-{end}");
+            let _ = h.TryAppendWithoutValidation(h!("Range"), &HSTRING::from(range_val));
+        }
+        let op = self
+            .http
+            .SendRequestWithOptionAsync(&req, HttpCompletionOption::ResponseHeadersRead)
+            .map_err(classify)?;
+        let resp = wait(&op, deadline)?;
+        let out = (|| {
+            let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;
+            let status = status.0.clamp(0, u16::MAX as i32) as u16;
+            let Ok(content) = resp.Content() else {
+                return Ok((status, Vec::new(), None));
+            };
+            let res = (|| {
+                let mut total_len = content
+                    .Headers()
+                    .ok()
+                    .and_then(|h| h.ContentRange().ok())
+                    .and_then(|cr| cr.Length().ok())
+                    .and_then(|r| r.Value().ok());
+                let content_len = content.Headers().and_then(|h| h.ContentLength()).and_then(|r| r.Value()).ok();
+                if total_len.is_none() && status == 200 {
+                    total_len = content_len;
+                }
+                if let Some(len) = content_len {
+                    if len > max_bytes {
+                        return Err(FetchError::Other(format!("response too large ({len} bytes)")));
+                    }
+                }
+                let stream_op = content.ReadAsInputStreamAsync().map_err(classify)?;
+                let stream = wait(&stream_op, deadline)?;
+                let stream_res = (|| {
+                    let buf = Buffer::Create(CHUNK_BYTES).map_err(classify)?;
+                    let ibuf: IBuffer = buf.cast().map_err(classify)?;
+                    let cap = content_len.map_or(0, |t| t.min(max_bytes) as usize);
+                    let mut out = Vec::with_capacity(cap);
+                    loop {
+                        let read_op = stream
+                            .ReadAsync(&ibuf, CHUNK_BYTES, InputStreamOptions::Partial)
+                            .map_err(classify)?;
+                        let chunk = wait(&read_op, deadline)?;
+                        let len = chunk.Length().unwrap_or(0);
+                        if len == 0 {
+                            break;
+                        }
+                        if out.len() as u64 + u64::from(len) > max_bytes {
+                            return Err(FetchError::Other(format!("response too large (>{max_bytes} bytes)")));
+                        }
+                        let piece = buffer_bytes(&chunk)?;
+                        out.extend_from_slice(&piece);
+                    }
+                    Ok((status, out, total_len))
+                })();
+                let _ = stream.Close();
+                stream_res
+            })();
+            let _ = content.Close();
+            res
+        })();
+        let _ = resp.Close();
+        out
+    }
+
     /// GET `url` và trả về `(status, bytes)` theo luồng (streaming), đồng thời
     /// gọi `on_progress(downloaded, total)` ngay khi có từng khối dữ liệu.
     pub fn get_bytes_with_progress<F>(

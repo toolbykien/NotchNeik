@@ -261,7 +261,11 @@ struct HubSnapshot<'a> {
 
 enum ResolvedAudio {
     File(PathBuf),
-    Stream { source: Box<dyn MediaSource>, duration_s: f64 },
+    Stream {
+        source: Box<dyn MediaSource>,
+        duration_s: f64,
+        ext: &'static str,
+    },
 }
 
 enum WorkerMsg {
@@ -1437,11 +1441,11 @@ impl HubWorker {
                                 ResolvedAudio::File(audio_path) => {
                                     player.open_file(audio_path, true);
                                 }
-                                ResolvedAudio::Stream { source, duration_s } => {
+                                ResolvedAudio::Stream { source, duration_s, ext } => {
                                     if duration_s > 0.5 {
                                         self.duration_s = duration_s;
                                     }
-                                    player.open_source(source, "m4a", self.duration_s, true);
+                                    player.open_source(source, ext, self.duration_s, true);
                                 }
                             }
                             self.playing = true;
@@ -1678,9 +1682,9 @@ impl HubWorker {
                 }
                 self.mark_dirty();
                 self.show_toast(if self.lib.autoplay {
-                    t!("Auto-mix enabled", "Đã bật Nghe ngẫu nhiên")
+                    t!("Auto-mix enabled", "Đã bật Nghe gợi ý")
                 } else {
-                    t!("Auto-mix disabled", "Đã tắt Nghe ngẫu nhiên")
+                    t!("Auto-mix disabled", "Đã tắt Nghe gợi ý")
                 });
                 self.publish_notch_session();
                 self.push_full_state();
@@ -2006,7 +2010,7 @@ impl HubWorker {
             .name("notchneik-musichub-ytdlp".into())
             .spawn(move || {
                 let _mta = http::MtaGuard::new();
-                let res = resolve_via_ytdlp_file(&track.video_id).map(|p| ResolvedAudio::File(PathBuf::from(p)));
+                let res = resolve_via_ytdlp_stream_or_file(&track.video_id);
                 let _ = tx.send(WorkerMsg::StreamResolved { gen, track, result: res });
             })
             .ok();
@@ -3510,9 +3514,17 @@ fn invalidate_visitor_data() {
     }
 }
 
-const STREAM_CHUNK_SIZE: u64 = 512 * 1024;
+const STREAM_CHUNK_SIZE: u64 = 256 * 1024;
 const FULL_CACHE_LIMIT_BYTES: u64 = 16 * 1024 * 1024;
-const PREFETCH_AHEAD_CHUNKS: usize = 6;
+const PREFETCH_AHEAD_CHUNKS: usize = 10;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RangeMode {
+    /// Gắn `&range=start-end` vào URL (YouTube `googlevideo.com`).
+    QueryParam,
+    /// Dùng HTTP header chuẩn `Range: bytes=start-end` (Zing MP3, SoundCloud, v.v.).
+    HttpHeader,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChunkState {
@@ -3531,10 +3543,33 @@ struct ProgressiveState {
     writer: fs::File,
 }
 
+/// Đánh dấu tệp tạm là sparse file trên NTFS (best-effort) để `set_len(total_len)` +
+/// ghi tại cuối tệp (khi `symphonia` đọc `moov`/tag cuối bài dài > 50 MB) không bị
+/// Windows zero-fill đồng bộ cả trăm MB gây khựng lúc mở bài.
+fn try_mark_sparse(file: &fs::File) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::IO::DeviceIoControl;
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    let mut bytes_returned: u32 = 0;
+    unsafe {
+        let _ = DeviceIoControl(
+            HANDLE(file.as_raw_handle()),
+            FSCTL_SET_SPARSE,
+            None,
+            0,
+            None,
+            0,
+            Some(&mut bytes_returned),
+            None,
+        );
+    }
+}
+
 /// Nguồn phát trực tuyến theo đoạn (Progressive HTTP Range `MediaSource`):
-/// - Chỉ cần tải xong đoạn đầu tiên (512 KB, ~250ms) là `WasapiPlayer` phát ngay lập tức
+/// - Chỉ cần tải xong đoạn đầu tiên (256 KB, ~150ms) là `WasapiPlayer` phát ngay lập tức
 ///   dù bài hát dài 3 phút hay 3 tiếng!
-/// - Hai luồng nền tự động tải trước 6 đoạn (~3 phút) phía trước con trỏ phát; khi người dùng
+/// - Các luồng nền tự động tải trước 10 đoạn (~2.5 MB) phía trước con trỏ phát; khi người dùng
 ///   tua tới bất kỳ vị trí nào, đoạn tại vị trí tua được ưu tiên tải ngay tức thì.
 /// - Bài ngắn/vừa (≤ 16 MB) được tự động lưu nguyên vẹn vào bộ nhớ đệm đĩa để lần sau phát 0ms.
 struct ProgressiveHttpSource {
@@ -3546,13 +3581,21 @@ struct ProgressiveHttpSource {
 }
 
 impl ProgressiveHttpSource {
-    fn start(url: String, user_agent: String, total_len: u64, chunk0: &[u8], cache_path: PathBuf) -> Result<Self, String> {
+    fn start(
+        url: String,
+        user_agent: String,
+        range_mode: RangeMode,
+        total_len: u64,
+        chunk0: &[u8],
+        cache_path: PathBuf,
+        ext: &'static str,
+    ) -> Result<Self, String> {
         let num_chunks = total_len.div_ceil(STREAM_CHUNK_SIZE).max(1) as usize;
         if let Some(parent) = cache_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let temp_path = cache_path.with_extension(format!("stream.{nonce}.m4a"));
+        let temp_path = cache_path.with_extension(format!("stream.{nonce}.{ext}"));
 
         let mut writer = fs::OpenOptions::new()
             .create(true)
@@ -3561,6 +3604,9 @@ impl ProgressiveHttpSource {
             .write(true)
             .open(&temp_path)
             .map_err(|e| format!("create stream temp file: {e}"))?;
+        if total_len > FULL_CACHE_LIMIT_BYTES {
+            try_mark_sparse(&writer);
+        }
         writer.set_len(total_len).map_err(|e| format!("set_len: {e}"))?;
         writer.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         writer.write_all(chunk0).map_err(|e| e.to_string())?;
@@ -3569,7 +3615,10 @@ impl ProgressiveHttpSource {
         let reader = fs::File::open(&temp_path).map_err(|e| format!("open stream reader: {e}"))?;
 
         let mut chunks = vec![ChunkState::Empty; num_chunks];
-        chunks[0] = ChunkState::Ready;
+        let ready_chunks = (chunk0.len() as u64 / STREAM_CHUNK_SIZE).max(1) as usize;
+        for c in chunks.iter_mut().take(ready_chunks.min(num_chunks)) {
+            *c = ChunkState::Ready;
+        }
         let full_cache = total_len <= FULL_CACHE_LIMIT_BYTES;
 
         let shared = Arc::new((
@@ -3584,7 +3633,13 @@ impl ProgressiveHttpSource {
             Condvar::new(),
         ));
 
-        let worker_count = if num_chunks <= 2 { 1 } else { 2 };
+        let worker_count = if num_chunks <= 2 {
+            1
+        } else if num_chunks <= 8 {
+            2
+        } else {
+            3
+        };
         for w_idx in 0..worker_count {
             let shared_bg = Arc::clone(&shared);
             let url_bg = url.clone();
@@ -3631,11 +3686,19 @@ impl ProgressiveHttpSource {
                         let start = idx as u64 * STREAM_CHUNK_SIZE;
                         let end = ((idx as u64 + 1) * STREAM_CHUNK_SIZE - 1).min(total_len.saturating_sub(1));
                         let expected = (end - start + 1) as usize;
-                        let seg_url = format!("{url_bg}&range={start}-{end}");
 
                         let mut got_bytes: Option<Vec<u8>> = None;
                         for _attempt in 0..2 {
-                            if let Ok((code, bytes)) = client.get_bytes(&seg_url, Duration::from_secs(12), STREAM_CHUNK_SIZE + 65_536) {
+                            let fetched = match range_mode {
+                                RangeMode::QueryParam => {
+                                    let seg_url = format!("{url_bg}&range={start}-{end}");
+                                    client.get_bytes(&seg_url, Duration::from_secs(12), STREAM_CHUNK_SIZE + 65_536)
+                                }
+                                RangeMode::HttpHeader => client
+                                    .get_range_bytes(&url_bg, start, end, Duration::from_secs(12), STREAM_CHUNK_SIZE + 65_536)
+                                    .map(|(code, bytes, _)| (code, bytes)),
+                            };
+                            if let Ok((code, bytes)) = fetched {
                                 if matches!(code, 200 | 206) && !bytes.is_empty() {
                                     got_bytes = Some(bytes);
                                     break;
@@ -3670,7 +3733,7 @@ impl ProgressiveHttpSource {
                         }
 
                         if should_save_cache {
-                            let tmp_done = cache_bg.with_extension("done.tmp.m4a");
+                            let tmp_done = cache_bg.with_extension(format!("done.tmp.{ext}"));
                             if fs::copy(&temp_bg, &tmp_done).is_ok() {
                                 let _ = fs::remove_file(&cache_bg);
                                 let _ = fs::rename(&tmp_done, &cache_bg);
@@ -3711,7 +3774,7 @@ impl ProgressiveHttpSource {
         while !st.cancelled && st.chunks[idx] != ChunkState::Ready {
             if st.chunks[idx] == ChunkState::Failed {
                 return Err(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
+                    std::io::ErrorKind::BrokenPipe,
                     format!("stream chunk {idx} failed"),
                 ));
             }
@@ -3812,6 +3875,227 @@ impl Drop for ProgressiveHttpSource {
     }
 }
 
+/// Nguồn phát trực tuyến HLS theo đoạn (dành cho bản nhạc/mix dài trên SoundCloud).
+/// Chỉ cần tải xong vài đoạn đầu (~30 giây âm thanh) là phát ngay, các luồng nền tải tiếp theo cửa sổ trượt.
+struct HlsStreamState {
+    segments: Vec<Option<Vec<u8>>>,
+    failed: Vec<bool>,
+    fetching: Vec<bool>,
+    cursor_seg: usize,
+    cancelled: bool,
+}
+
+struct ProgressiveHlsSource {
+    shared: Arc<(Mutex<HlsStreamState>, Condvar)>,
+    total_segs: usize,
+    cur_seg: usize,
+    cur_buf: Vec<u8>,
+    cur_off: usize,
+}
+
+impl ProgressiveHlsSource {
+    fn start(urls: Vec<String>, initial_ready: Vec<(usize, Vec<u8>)>) -> Self {
+        let total_segs = urls.len();
+        let mut segments = vec![None; total_segs];
+        for (i, bytes) in initial_ready {
+            if i < total_segs {
+                segments[i] = Some(bytes);
+            }
+        }
+        let shared = Arc::new((
+            Mutex::new(HlsStreamState {
+                segments,
+                failed: vec![false; total_segs],
+                fetching: vec![false; total_segs],
+                cursor_seg: 0,
+                cancelled: false,
+            }),
+            Condvar::new(),
+        ));
+
+        let urls_arc = Arc::new(urls);
+        let worker_count = 3.min(total_segs.max(1));
+        for w_idx in 0..worker_count {
+            let shared_bg = Arc::clone(&shared);
+            let u_bg = Arc::clone(&urls_arc);
+            let _ = std::thread::Builder::new()
+                .name(format!("notchneik-hls-dl-{w_idx}"))
+                .spawn(move || {
+                    super::background_thread();
+                    let _mta = http::MtaGuard::new();
+                    let Ok(client) = Client::new(WEB_REMIX_UA) else { return };
+                    const HLS_PREFETCH_WINDOW: usize = 8;
+                    loop {
+                        let next_i = {
+                            let (lock, cvar) = &*shared_bg;
+                            let mut st = match lock.lock() {
+                                Ok(g) => g,
+                                Err(_) => return,
+                            };
+                            loop {
+                                if st.cancelled {
+                                    return;
+                                }
+                                let end = (st.cursor_seg + HLS_PREFETCH_WINDOW).min(u_bg.len());
+                                let pick = (st.cursor_seg..end).find(|&i| st.segments[i].is_none() && !st.fetching[i] && !st.failed[i]);
+                                if let Some(idx) = pick {
+                                    st.fetching[idx] = true;
+                                    break Some(idx);
+                                }
+                                if st.cursor_seg >= u_bg.len() {
+                                    break None;
+                                }
+                                let all_done = (st.cursor_seg..u_bg.len()).all(|i| st.segments[i].is_some() || st.failed[i]);
+                                if all_done {
+                                    break None;
+                                }
+                                let (g, _) = match cvar.wait_timeout(st, Duration::from_millis(300)) {
+                                    Ok(r) => r,
+                                    Err(_) => return,
+                                };
+                                st = g;
+                            }
+                        };
+
+                        let Some(idx) = next_i else { return };
+                        let mut got = None;
+                        for _ in 0..2 {
+                            if let Ok((sc, b)) = client.get_bytes(&u_bg[idx], Duration::from_secs(12), 4 * 1024 * 1024) {
+                                if matches!(sc, 200 | 206) && !b.is_empty() {
+                                    got = Some(b);
+                                    break;
+                                }
+                            }
+                        }
+                        let (lock, cvar) = &*shared_bg;
+                        if let Ok(mut st) = lock.lock() {
+                            st.fetching[idx] = false;
+                            if let Some(b) = got {
+                                st.segments[idx] = Some(b);
+                            } else {
+                                st.failed[idx] = true;
+                            }
+                            cvar.notify_all();
+                        }
+                    }
+                });
+        }
+
+        Self {
+            shared,
+            total_segs,
+            cur_seg: 0,
+            cur_buf: Vec::new(),
+            cur_off: 0,
+        }
+    }
+}
+
+impl Read for ProgressiveHlsSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.cur_off < self.cur_buf.len() {
+                let avail = self.cur_buf.len() - self.cur_off;
+                let n = avail.min(buf.len());
+                buf[..n].copy_from_slice(&self.cur_buf[self.cur_off..self.cur_off + n]);
+                self.cur_off += n;
+                return Ok(n);
+            }
+            if self.cur_seg >= self.total_segs {
+                return Ok(0);
+            }
+            let idx = self.cur_seg;
+            let (lock, cvar) = &*self.shared;
+            let mut st = lock.lock().map_err(|_| std::io::Error::other("hls lock poisoned"))?;
+            st.cursor_seg = idx;
+            cvar.notify_all();
+
+            let deadline = Instant::now() + Duration::from_secs(18);
+            while !st.cancelled && st.segments[idx].is_none() && !st.failed[idx] {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!("hls segment {idx} timed out"),
+                    ));
+                };
+                let (g, _) = cvar
+                    .wait_timeout(st, rem.min(Duration::from_millis(250)))
+                    .map_err(|_| std::io::Error::other("hls condvar poisoned"))?;
+                st = g;
+            }
+            if st.cancelled {
+                return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "hls cancelled"));
+            }
+            if let Some(seg) = st.segments[idx].take() {
+                self.cur_buf = seg;
+                self.cur_off = 0;
+                self.cur_seg += 1;
+                st.cursor_seg = self.cur_seg;
+                cvar.notify_all();
+            } else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    format!("hls segment {idx} failed"),
+                ));
+            }
+        }
+    }
+}
+
+impl Seek for ProgressiveHlsSource {
+    fn seek(&mut self, _pos: SeekFrom) -> std::io::Result<u64> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "hls stream is not seekable"))
+    }
+}
+
+impl MediaSource for ProgressiveHlsSource {
+    fn is_seekable(&self) -> bool {
+        false
+    }
+    fn byte_len(&self) -> Option<u64> {
+        None
+    }
+}
+
+impl Drop for ProgressiveHlsSource {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut st) = lock.lock() {
+            st.cancelled = true;
+            cvar.notify_all();
+        }
+    }
+}
+
+static LAST_WORKING_YT_PROFILE: OnceLock<Mutex<Option<PlayerProfile>>> = OnceLock::new();
+
+fn ordered_yt_profiles() -> Vec<PlayerProfile> {
+    let preferred = LAST_WORKING_YT_PROFILE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| *g);
+    let mut list = Vec::with_capacity(PlayerProfile::ALL.len());
+    if let Some(p) = preferred {
+        list.push(p);
+    }
+    for p in PlayerProfile::ALL {
+        if !list.contains(&p) {
+            list.push(p);
+        }
+    }
+    list
+}
+
+fn remember_working_yt_profile(profile: PlayerProfile) {
+    if let Ok(mut g) = LAST_WORKING_YT_PROFILE.get_or_init(|| Mutex::new(None)).lock() {
+        *g = Some(profile);
+    }
+}
+
 fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
     let vid: String = video_id
         .trim()
@@ -3832,9 +4116,10 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
 
     let mut visitor_data = fetch_cached_visitor_data();
     let mut last_err = String::new();
+    let profiles = ordered_yt_profiles();
 
     for attempt in 0..2 {
-        for profile in PlayerProfile::ALL {
+        for &profile in &profiles {
             let Ok(client) = Client::new(profile.user_agent()) else {
                 continue;
             };
@@ -3849,33 +4134,61 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
                         let t0 = Instant::now();
                         let end0 = (STREAM_CHUNK_SIZE - 1).min(stream.content_length.saturating_sub(1));
                         let seg0_url = format!("{}&range=0-{end0}", stream.url);
-                        match client.get_bytes(&seg0_url, Duration::from_secs(10), STREAM_CHUNK_SIZE + 65_536) {
+                        // YouTube thường cho tải 1 MB đầu hoặc probe 1 KB nhưng chặn HTTP 403 từ mốc ~2 MB trở đi
+                        // ở các hồ sơ ANDROID/IOS. Vì vậy luôn probe 64 KB tại mốc >= 2 MB (hoặc cuối bài nếu bài 1–2 MB)
+                        // song song với chunk 0 để loại bỏ ngay hồ sơ bị chặn trên cả bài ngắn lẫn bài dài.
+                        let need_probe = stream.content_length > 4 * STREAM_CHUNK_SIZE;
+                        let probe_len: u64 = 65_536;
+                        let p_start = if stream.content_length > 2 * 1024 * 1024 + probe_len {
+                            2 * 1024 * 1024
+                        } else {
+                            stream.content_length.saturating_sub(probe_len)
+                        };
+                        let p_end = (p_start + probe_len - 1).min(stream.content_length.saturating_sub(1));
+                        let probe_url = format!("{}&range={p_start}-{p_end}", stream.url);
+                        let ua = profile.user_agent();
+
+                        // Tải song song chunk 0 (256 KB) và kiểm tra 64 KB ở mốc 2 MB để cắt bỏ 1 vòng RTT tuần tự.
+                        let (chunk0_res, probe_ok) = std::thread::scope(|s| {
+                            let h_probe = if need_probe {
+                                Some(s.spawn(move || {
+                                    let _mta = http::MtaGuard::new();
+                                    let Ok(c) = Client::new(ua) else {
+                                        return Err("probe client".to_string());
+                                    };
+                                    match c.get_bytes(&probe_url, Duration::from_secs(6), probe_len + 16_384) {
+                                        Ok((pcode, pbytes)) if matches!(pcode, 200 | 206) && pbytes.len() >= 4096 => Ok(()),
+                                        Ok((pcode, _)) => Err(format!("2MB probe HTTP {pcode}")),
+                                        Err(e) => Err(format!("2MB probe: {e}")),
+                                    }
+                                }))
+                            } else {
+                                None
+                            };
+                            let c0 = client.get_bytes(&seg0_url, Duration::from_secs(10), STREAM_CHUNK_SIZE + 65_536);
+                            let p_res = match h_probe {
+                                Some(h) => h.join().unwrap_or(Err("probe panicked".to_string())),
+                                None => Ok(()),
+                            };
+                            (c0, p_res)
+                        });
+
+                        match chunk0_res {
                             Ok((code, chunk0)) if matches!(code, 200 | 206) && chunk0.len() >= 16_384 => {
+                                if let Err(pe) = probe_ok {
+                                    last_err = format!("{profile:?} {pe}");
+                                    continue;
+                                }
+                                let ext = if stream.clean_mime.contains("webm") { "webm" } else { "m4a" };
+                                let cache_path = cache_dir.join(format!("{vid}.{ext}"));
                                 // Bài cực ngắn gọn trong 1 đoạn: lưu thẳng bộ nhớ đệm.
                                 if stream.content_length <= STREAM_CHUNK_SIZE {
-                                    let tmp = cached_m4a.with_extension("part.m4a");
+                                    let tmp = cache_path.with_extension(format!("part.{ext}"));
                                     if fs::write(&tmp, &chunk0).is_ok() {
-                                        let _ = fs::remove_file(&cached_m4a);
-                                        if fs::rename(&tmp, &cached_m4a).is_ok() {
-                                            return Ok(ResolvedAudio::File(cached_m4a));
-                                        }
-                                    }
-                                }
-                                // Kiểm tra nhanh 1 KB ở chunk 2 (~1 MB) để bắt sớm lỗi HTTP 403 của hồ sơ IOS
-                                // trước khi mở trình phát (tránh lỗi "probe audio format: stream chunk 2 failed").
-                                if stream.content_length > 2 * STREAM_CHUNK_SIZE {
-                                    let p_start = 2 * STREAM_CHUNK_SIZE;
-                                    let p_end = (p_start + 1023).min(stream.content_length.saturating_sub(1));
-                                    let probe_url = format!("{}&range={p_start}-{p_end}", stream.url);
-                                    match client.get_bytes(&probe_url, Duration::from_secs(6), 16_384) {
-                                        Ok((pcode, pbytes)) if matches!(pcode, 200 | 206) && !pbytes.is_empty() => {}
-                                        Ok((pcode, _)) => {
-                                            last_err = format!("{profile:?} chunk2 probe HTTP {pcode}");
-                                            continue;
-                                        }
-                                        Err(e) => {
-                                            last_err = format!("{profile:?} chunk2 probe: {e}");
-                                            continue;
+                                        let _ = fs::remove_file(&cache_path);
+                                        if fs::rename(&tmp, &cache_path).is_ok() {
+                                            remember_working_yt_profile(profile);
+                                            return Ok(ResolvedAudio::File(cache_path));
                                         }
                                     }
                                 }
@@ -3885,11 +4198,14 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
                                 match ProgressiveHttpSource::start(
                                     stream.url,
                                     profile.user_agent().to_string(),
+                                    RangeMode::QueryParam,
                                     stream.content_length,
                                     &chunk0,
-                                    cached_m4a.clone(),
+                                    cache_path,
+                                    ext,
                                 ) {
                                     Ok(src) => {
+                                        remember_working_yt_profile(profile);
                                         crate::pinfo!(
                                             "musichub: streaming {vid} ({profile:?}, itag={}, total={} KB, chunk0 ready in {} ms)",
                                             stream.itag,
@@ -3899,6 +4215,7 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
                                         return Ok(ResolvedAudio::Stream {
                                             source: Box::new(src),
                                             duration_s: dur_s,
+                                            ext,
                                         });
                                     }
                                     Err(e) => last_err = format!("{profile:?} stream init: {e}"),
@@ -3921,12 +4238,132 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
         }
     }
 
-    if let Ok(path) = resolve_via_ytdlp_file(&vid) {
-        crate::pinfo!("musichub: stream resolved via yt-dlp cached file");
-        return Ok(ResolvedAudio::File(PathBuf::from(path)));
+    if let Ok(resolved) = resolve_via_ytdlp_stream_or_file(&vid) {
+        return Ok(resolved);
     }
 
     Err(tf!("Stream unavailable ({})", "Không lấy được luồng phát ({})", last_err))
+}
+
+fn run_ytdlp_get_url(exe: &std::path::Path, target: &str) -> Option<String> {
+    let out = ProcessCommand::new(exe)
+        .args([
+            "-g",
+            "-f",
+            "140/bestaudio[ext=m4a]/bestaudio",
+            "--no-playlist",
+            "--no-warnings",
+            "--",
+            target,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("https://") || l.starts_with("http://"))
+        .map(ToString::to_string)
+}
+
+fn extract_clen_from_url(url: &str) -> Option<u64> {
+    let (_, query) = url.split_once('?')?;
+    for kv in query.split('&') {
+        if let Some(val) = kv.strip_prefix("clen=") {
+            if let Ok(n) = val.parse::<u64>() {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+/// Ưu tiên lấy URL trực tiếp bằng `yt-dlp -g` rồi phát streaming theo đoạn (~2 giây cho cả bài dài 2 tiếng),
+/// chỉ rơi về tải nguyên tệp về đĩa nếu URL trực tiếp không lấy/phát được.
+fn resolve_via_ytdlp_stream_or_file(video_id: &str) -> Result<ResolvedAudio, String> {
+    let vid: String = video_id
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if vid.is_empty() {
+        return Err("empty video_id".into());
+    }
+    let cache_dir = paths::audio_cache_dir();
+    let _ = fs::create_dir_all(&cache_dir);
+    for ext in ["m4a", "webm"] {
+        let p = cache_dir.join(format!("{vid}.{ext}"));
+        if p.is_file() && p.metadata().map(|m| m.len() > 32_768).unwrap_or(false) {
+            return Ok(ResolvedAudio::File(p));
+        }
+    }
+
+    if let Ok(exe) = find_or_download_ytdlp() {
+        let target = format!("https://www.youtube.com/watch?v={vid}");
+        let mut direct_url = run_ytdlp_get_url(&exe, &target);
+        if direct_url.is_none() {
+            if let Some(updated_exe) = maybe_update_managed_ytdlp() {
+                direct_url = run_ytdlp_get_url(&updated_exe, &target);
+            }
+        }
+        if let Some(url) = direct_url {
+            if let Ok(client) = Client::new(WEB_REMIX_UA) {
+                let clen_hint = extract_clen_from_url(&url);
+                let end0 = match clen_hint {
+                    Some(len) if len > 0 => (STREAM_CHUNK_SIZE - 1).min(len.saturating_sub(1)),
+                    _ => STREAM_CHUNK_SIZE - 1,
+                };
+                let range_mode = if url.contains("googlevideo.com") {
+                    RangeMode::QueryParam
+                } else {
+                    RangeMode::HttpHeader
+                };
+                let first_chunk = match range_mode {
+                    RangeMode::QueryParam => {
+                        let seg0 = format!("{url}&range=0-{end0}");
+                        client
+                            .get_bytes(&seg0, Duration::from_secs(10), STREAM_CHUNK_SIZE + 65_536)
+                            .map(|(code, bytes)| (code, bytes, clen_hint))
+                    }
+                    RangeMode::HttpHeader => client.get_range_bytes(&url, 0, end0, Duration::from_secs(10), STREAM_CHUNK_SIZE + 65_536),
+                };
+                if let Ok((code, chunk0, total_opt)) = first_chunk {
+                    if matches!(code, 200 | 206) && chunk0.len() >= 16_384 {
+                        let total_len = total_opt.or(clen_hint).unwrap_or(chunk0.len() as u64);
+                        let ext = if url.contains("mime=audio%2Fwebm") || url.contains("mime=audio/webm") {
+                            "webm"
+                        } else {
+                            "m4a"
+                        };
+                        let cache_path = cache_dir.join(format!("{vid}.{ext}"));
+                        if total_len > STREAM_CHUNK_SIZE {
+                            let dur_s = crate::services::wasapi_player::parse_mp4_mvhd_duration(&chunk0).unwrap_or(0.0);
+                            if let Ok(src) =
+                                ProgressiveHttpSource::start(url, WEB_REMIX_UA.to_string(), range_mode, total_len, &chunk0, cache_path, ext)
+                            {
+                                crate::pinfo!("musichub: streaming {vid} via yt-dlp direct URL (total={} KB)", total_len / 1024);
+                                return Ok(ResolvedAudio::Stream {
+                                    source: Box::new(src),
+                                    duration_s: dur_s,
+                                    ext,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let path = resolve_via_ytdlp_file(&vid)?;
+    crate::pinfo!("musichub: stream resolved via yt-dlp cached file");
+    Ok(ResolvedAudio::File(PathBuf::from(path)))
 }
 
 fn run_ytdlp_download(exe: &std::path::Path, target: &str, tmp_file: &std::path::Path) -> Result<bool, String> {
@@ -4442,8 +4879,39 @@ fn resolve_zing_stream(encode_id: &str) -> Result<ResolvedAudio, String> {
     }
     let stream_url = parse_zing_stream_url(&resp.body).ok_or_else(|| "Zing MP3 track is VIP-only or unavailable".to_string())?;
 
+    // Ưu tiên phát streaming theo đoạn HTTP Range (chỉ cần 256 KB đầu tiên để phát ngay,
+    // đặc biệt nhanh với liên khúc / bản thu dài hàng chục phút).
+    if let Ok((code, chunk0, Some(total_len))) =
+        client.get_range_bytes(&stream_url, 0, STREAM_CHUNK_SIZE - 1, Duration::from_secs(10), 64 * 1024 * 1024)
+    {
+        if code == 206 && total_len > STREAM_CHUNK_SIZE && chunk0.len() >= 16_384 {
+            if let Ok(src) = ProgressiveHttpSource::start(
+                stream_url.clone(),
+                WEB_REMIX_UA.to_string(),
+                RangeMode::HttpHeader,
+                total_len,
+                &chunk0,
+                cached_mp3.clone(),
+                "mp3",
+            ) {
+                crate::pinfo!("musichub: streaming Zing MP3 {sid} (total={} KB)", total_len / 1024);
+                return Ok(ResolvedAudio::Stream {
+                    source: Box::new(src),
+                    duration_s: 0.0,
+                    ext: "mp3",
+                });
+            }
+        } else if code == 200 && chunk0.len() >= 16_384 {
+            let tmp = cached_mp3.with_extension("part.mp3");
+            fs::write(&tmp, &chunk0).map_err(|e| e.to_string())?;
+            let _ = fs::remove_file(&cached_mp3);
+            fs::rename(&tmp, &cached_mp3).map_err(|e| e.to_string())?;
+            return Ok(ResolvedAudio::File(cached_mp3));
+        }
+    }
+
     let (code, bytes) = client
-        .get_bytes(&stream_url, Duration::from_secs(20), 32 * 1024 * 1024)
+        .get_bytes(&stream_url, Duration::from_secs(30), 64 * 1024 * 1024)
         .map_err(|e| format!("Zing MP3 download: {e}"))?;
     if !matches!(code, 200 | 206) || bytes.len() < 16_384 {
         return Err(format!("Zing MP3 stream HTTP {code}"));
@@ -4582,6 +5050,7 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
         return Err(format!("SoundCloud track HTTP {}", info_resp.status));
     }
     let root: serde_json::Value = serde_json::from_str(&info_resp.body).map_err(|e| e.to_string())?;
+    let track_duration_s = root.get("duration").and_then(|v| v.as_u64()).unwrap_or(0) as f64 / 1000.0;
     let auth_tok = root.get("track_authorization").and_then(|v| v.as_str()).unwrap_or("");
     let transcodings = root
         .pointer("/media/transcodings")
@@ -4634,8 +5103,38 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
 
         if proto == "progressive" {
             let cached = cache_dir.join(format!("sc_{sc_id}.mp3"));
+            // Ưu tiên phát streaming theo đoạn HTTP Range để mix/bài dài phát ngay sau 256 KB đầu tiên.
+            if let Ok((code, chunk0, Some(total_len))) =
+                client.get_range_bytes(media_url, 0, STREAM_CHUNK_SIZE - 1, Duration::from_secs(10), 64 * 1024 * 1024)
+            {
+                if code == 206 && total_len > STREAM_CHUNK_SIZE && chunk0.len() >= 16_384 {
+                    if let Ok(src) = ProgressiveHttpSource::start(
+                        media_url.to_string(),
+                        WEB_REMIX_UA.to_string(),
+                        RangeMode::HttpHeader,
+                        total_len,
+                        &chunk0,
+                        cached.clone(),
+                        "mp3",
+                    ) {
+                        crate::pinfo!("musichub: streaming SoundCloud progressive {sc_id} (total={} KB)", total_len / 1024);
+                        return Ok(ResolvedAudio::Stream {
+                            source: Box::new(src),
+                            duration_s: track_duration_s,
+                            ext: "mp3",
+                        });
+                    }
+                } else if code == 200 && chunk0.len() >= 16_384 {
+                    let tmp = cached.with_extension("part.mp3");
+                    fs::write(&tmp, &chunk0).map_err(|e| e.to_string())?;
+                    let _ = fs::remove_file(&cached);
+                    fs::rename(&tmp, &cached).map_err(|e| e.to_string())?;
+                    return Ok(ResolvedAudio::File(cached));
+                }
+            }
+
             let (code, bytes) = client
-                .get_bytes(media_url, Duration::from_secs(20), 48 * 1024 * 1024)
+                .get_bytes(media_url, Duration::from_secs(30), 64 * 1024 * 1024)
                 .map_err(|e| e.to_string())?;
             if matches!(code, 200 | 206) && bytes.len() >= 16_384 {
                 let tmp = cached.with_extension("part.mp3");
@@ -4657,18 +5156,68 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
                 continue;
             }
             let mut all_urls = Vec::with_capacity(seg_urls.len() + 1);
+            let has_init = init_url.is_some();
             if let Some(init) = init_url {
                 all_urls.push(init);
             }
             all_urls.extend(seg_urls);
+            let ext = if mime.contains("mp4") { "m4a" } else { "mp3" };
 
-            // Tải song song tối đa 4 luồng để ghép toàn bộ bài cực nhanh.
+            // Bài dài (> 24 đoạn ≈ 4 phút): chỉ tải trước init + 3 đoạn đầu (~30 giây) rồi phát ngay!
+            if all_urls.len() > 24 {
+                let preload_count = if has_init { 4 } else { 3 }.min(all_urls.len());
+                let preloaded: Arc<Mutex<Vec<Option<Vec<u8>>>>> = Arc::new(Mutex::new(vec![None; preload_count]));
+                let urls_slice = &all_urls[..preload_count];
+                std::thread::scope(|s| {
+                    for (i, u) in urls_slice.iter().enumerate() {
+                        let pre_bg = Arc::clone(&preloaded);
+                        s.spawn(move || {
+                            let _mta = http::MtaGuard::new();
+                            let Ok(c) = Client::new(WEB_REMIX_UA) else { return };
+                            if let Ok((sc, b)) = c.get_bytes(u, Duration::from_secs(10), 4 * 1024 * 1024) {
+                                if matches!(sc, 200 | 206) && !b.is_empty() {
+                                    if let Ok(mut g) = pre_bg.lock() {
+                                        g[i] = Some(b);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+                let mut init_ready = Vec::with_capacity(preload_count);
+                let mut ok_head = true;
+                if let Ok(mut g) = preloaded.lock() {
+                    for (i, slot) in g.iter_mut().enumerate() {
+                        if let Some(b) = slot.take() {
+                            init_ready.push((i, b));
+                        } else {
+                            ok_head = false;
+                            break;
+                        }
+                    }
+                }
+                if ok_head && !init_ready.is_empty() {
+                    crate::pinfo!(
+                        "musichub: streaming SoundCloud HLS {sc_id} ({} segments, preloaded {})",
+                        all_urls.len(),
+                        init_ready.len()
+                    );
+                    let src = ProgressiveHlsSource::start(all_urls, init_ready);
+                    return Ok(ResolvedAudio::Stream {
+                        source: Box::new(src),
+                        duration_s: track_duration_s,
+                        ext,
+                    });
+                }
+            }
+
+            // Bài ngắn/vừa (≤ 24 đoạn): tải song song tối đa 6 luồng để ghép toàn bộ bài cực nhanh và lưu cache.
             let total = all_urls.len();
             let results: Arc<Mutex<Vec<Option<Vec<u8>>>>> = Arc::new(Mutex::new(vec![None; total]));
             let next_i = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let urls_arc = Arc::new(all_urls);
             let mut workers = Vec::new();
-            for _ in 0..4.min(total) {
+            for _ in 0..6.min(total) {
                 let res_bg = Arc::clone(&results);
                 let idx_bg = Arc::clone(&next_i);
                 let u_bg = Arc::clone(&urls_arc);
@@ -4707,7 +5256,6 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
                 }
             }
             if ok_all && combined.len() >= 16_384 {
-                let ext = if mime.contains("mp4") { "m4a" } else { "mp3" };
                 let cached = cache_dir.join(format!("sc_{sc_id}.{ext}"));
                 let tmp = cached.with_extension(format!("part.{ext}"));
                 fs::write(&tmp, &combined).map_err(|e| e.to_string())?;
@@ -5008,7 +5556,7 @@ fn resolve_spotify_bridge_fallback(track: &HubTrack) -> Result<ResolvedAudio, St
     }
 
     if let Some(vid) = prev_yt_id {
-        return resolve_via_ytdlp_file(&vid).map(|p| ResolvedAudio::File(PathBuf::from(p)));
+        return resolve_via_ytdlp_stream_or_file(&vid);
     }
     Err("Spotify fallback stream unavailable".into())
 }
@@ -5063,7 +5611,7 @@ mod tests {
         player.set_gain(0.0);
         match resolved {
             ResolvedAudio::File(path) => player.open_file(path, true),
-            ResolvedAudio::Stream { source, duration_s } => player.open_source(source, "m4a", duration_s, true),
+            ResolvedAudio::Stream { source, duration_s, ext } => player.open_source(source, ext, duration_s, true),
         }
 
         let deadline = Instant::now() + Duration::from_secs(6);
@@ -5103,6 +5651,69 @@ mod tests {
             (120.3..125.0).contains(&pos2),
             "expected position advancing past 120.3s, got {pos2}"
         );
+
+        player.pause();
+    }
+
+    #[test]
+    #[ignore]
+    fn live_youtube_long_track_opens_instantly() {
+        let _mta = http::MtaGuard::new();
+        let t0 = Instant::now();
+        let resolved = resolve_ytmusic_stream("ME-E6IAji94").expect("Long YouTube M4A must resolve");
+        let resolve_ms = t0.elapsed().as_millis();
+        let (tx, rx) = mpsc::channel();
+        let player = init_wasapi_player(&tx).expect("WasapiPlayer must start");
+        player.set_gain(0.0);
+        match resolved {
+            ResolvedAudio::File(path) => player.open_file(path, true),
+            ResolvedAudio::Stream { source, duration_s, ext } => player.open_source(source, ext, duration_s, true),
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut opened_dur = 0.0;
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(WorkerMsg::PlayerOpened { duration_s }) => {
+                    opened_dur = duration_s;
+                    break;
+                }
+                Ok(WorkerMsg::PlayerFailed(e)) => panic!("WasapiPlayer failed: {e}"),
+                _ => {}
+            }
+        }
+        let open_ms = t0.elapsed().as_millis();
+        println!("LONG TRACK ME-E6IAji94: resolve={resolve_ms}ms, total_until_audio_ready={open_ms}ms, duration={opened_dur:.1}s");
+        assert!(opened_dur > 1800.0, "expected >30min duration, got {opened_dur}");
+        assert!(open_ms < 5000, "expected fast startup <5s, got {open_ms}ms");
+
+        std::thread::sleep(Duration::from_millis(600));
+        let pos1 = player.position_s();
+        assert!(pos1 > 0.25, "expected playback advancing, got {pos1}");
+
+        // Kiểm tra tua tới 120s, rồi tua xa tới 1200s (20 phút, ~20 MB), rồi tua ngược về 30s
+        for target_s in [120.0_f64, 1200.0_f64, 30.0_f64] {
+            let t_seek = Instant::now();
+            player.seek(target_s);
+            let mut pos = player.position_s();
+            let seek_deadline = Instant::now() + Duration::from_secs(6);
+            while Instant::now() < seek_deadline {
+                std::thread::sleep(Duration::from_millis(80));
+                pos = player.position_s();
+                if pos > target_s + 0.25 && pos < target_s + 4.0 {
+                    break;
+                }
+            }
+            println!(
+                "LONG TRACK SEEK {target_s:.0}s -> advancing at pos={pos:.3}s in {}ms (playing={})",
+                t_seek.elapsed().as_millis(),
+                player.is_playing()
+            );
+            assert!(
+                pos > target_s + 0.25 && pos < target_s + 4.0,
+                "expected playback advancing past {target_s}s, got {pos}s"
+            );
+        }
 
         player.pause();
     }
