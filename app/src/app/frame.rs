@@ -1296,6 +1296,8 @@ impl App {
     /// Mở cửa sổ Music Hub độc lập (hiển thị lại tức thì nếu đã giữ ấm sẵn).
     pub(super) fn open_musichub(&mut self) {
         if let Some(w) = &mut self.musichub_win {
+            // Đánh thức WebView2 trước khi đẩy trạng thái mới nhất để không bị bỏ qua lúc đang ẩn/ngủ đông.
+            w.bring_to_front();
             if let Some(svc) = &self.musichub {
                 if self.st.volume.known {
                     svc.on_system_volume(self.st.volume.level, self.st.volume.muted);
@@ -1315,7 +1317,6 @@ impl App {
                 }
                 svc.set_window_open(true);
             }
-            w.bring_to_front();
             return;
         }
         let default_dark = crate::settings_window::windows_dark(self.simulate);
@@ -1397,6 +1398,19 @@ impl App {
         };
         match status {
             crate::musichub_window::HubWinStatus::Active => {}
+            crate::musichub_window::HubWinStatus::Restored => {
+                pinfo!("musichub: window restored from taskbar");
+                if let Some(svc) = &self.musichub {
+                    if self.st.volume.known {
+                        svc.on_system_volume(self.st.volume.level, self.st.volume.muted);
+                    }
+                    svc.set_lyrics_offset(crate::pages::lyrics::effective_sync_lag(self.st.settings.lyrics_sync_offset));
+                    if !self.hub_owns_media {
+                        svc.on_external_media(self.ext_media.clone());
+                    }
+                    svc.set_window_open(true);
+                }
+            }
             crate::musichub_window::HubWinStatus::Hidden => {
                 pinfo!("musichub: window hidden (kept warm)");
                 if let Some(svc) = &self.musichub {
@@ -1460,7 +1474,7 @@ impl App {
                 );
             }
         }
-        if let Some(win) = &self.musichub_win {
+        if let Some(win) = &mut self.musichub_win {
             win.bring_to_front();
         }
     }
@@ -1529,7 +1543,7 @@ impl App {
                 );
             }
         }
-        if let Some(win) = &self.musichub_win {
+        if let Some(win) = &mut self.musichub_win {
             win.bring_to_front();
         }
     }

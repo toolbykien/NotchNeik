@@ -2136,13 +2136,6 @@ impl HubWorker {
             self.sink.send(AppEvent::HubExternalMediaCmd(MediaCmd::Prev));
             return;
         }
-        if self.player_ready {
-            self.sample_player_timeline();
-        }
-        if self.position_s > 3.5 && self.player_ready {
-            self.seek_to(0.0);
-            return;
-        }
         if let Some(prev) = self.past_stack.pop() {
             if let Some(cur) = self.current.take() {
                 self.queue.insert(0, cur);

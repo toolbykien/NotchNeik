@@ -14,7 +14,7 @@ use std::ptr;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     take_pwstr, CoTaskMemPWSTR, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    NavigationCompletedEventHandler, WebMessageReceivedEventHandler,
+    NavigationCompletedEventHandler, TrySuspendCompletedHandler, WebMessageReceivedEventHandler,
 };
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -46,12 +46,14 @@ const DWMWA_DARK: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
 pub enum HubWinStatus {
     Active,
     Hidden,
+    Restored,
     Destroyed,
 }
 
 pub struct MusicHubWindow {
     pub hwnd: HWND,
     dark: bool,
+    hidden: bool,
     controller: Option<ICoreWebView2Controller>,
     webview: Option<ICoreWebView2>,
     pending_url: String,
@@ -89,6 +91,7 @@ impl MusicHubWindow {
         let win = Self {
             hwnd,
             dark,
+            hidden: false,
             controller: None,
             webview: None,
             pending_url: app_url.to_string(),
@@ -109,16 +112,40 @@ impl MusicHubWindow {
         Ok(win)
     }
 
-    pub fn bring_to_front(&self) {
-        unsafe {
-            if IsIconic(self.hwnd).as_bool() {
-                let _ = ShowWindow(self.hwnd, SW_RESTORE);
-            } else if !IsWindowVisible(self.hwnd).as_bool() {
-                let _ = ShowWindow(self.hwnd, SW_SHOW);
+    fn resume_webview(&mut self) {
+        self.hidden = false;
+        if let Some(wv) = &self.webview {
+            unsafe {
+                if let Ok(wv3) = wv.cast::<ICoreWebView2_3>() {
+                    let _ = wv3.Resume();
+                }
             }
-            let _ = SetForegroundWindow(self.hwnd);
         }
-        self.apply_corner_region();
+    }
+
+    fn suspend_webview(&mut self) {
+        self.hidden = true;
+        if let Some(ctrl) = &self.controller {
+            unsafe {
+                let _ = ctrl.SetIsVisible(false);
+            }
+        }
+        // Cho WebView2 ngủ đông ngay sau khi ẩn/thu nhỏ để Windows thu hồi RAM/CPU của tiến trình Renderer.
+        if let Some(wv) = &self.webview {
+            unsafe {
+                if let Ok(wv3) = wv.cast::<ICoreWebView2_3>() {
+                    let _ = wv3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|hr, ok| {
+                        if hr.is_ok() && ok {
+                            crate::pinfo!("musichub: webview2 suspended to save RAM");
+                        }
+                        Ok(())
+                    })));
+                }
+            }
+        }
+    }
+
+    fn reveal_controller(&self) {
         if let Some(ctrl) = &self.controller {
             unsafe {
                 let _ = ctrl.SetIsVisible(true);
@@ -137,12 +164,22 @@ impl MusicHubWindow {
         }
     }
 
-    pub fn hide(&self) {
-        if let Some(ctrl) = &self.controller {
-            unsafe {
-                let _ = ctrl.SetIsVisible(false);
+    pub fn bring_to_front(&mut self) {
+        self.resume_webview();
+        unsafe {
+            if IsIconic(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            } else if !IsWindowVisible(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOW);
             }
+            let _ = SetForegroundWindow(self.hwnd);
         }
+        self.apply_corner_region();
+        self.reveal_controller();
+    }
+
+    pub fn hide(&mut self) {
+        self.suspend_webview();
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -284,6 +321,10 @@ impl MusicHubWindow {
     }
 
     pub fn post_json(&mut self, json_str: &str) {
+        // Không gửi thông điệp khi cửa sổ đang ẩn/ngủ đông để tránh đánh thức WebView2.
+        if self.hidden {
+            return;
+        }
         if self.nav_ready {
             if let Some(wv) = &self.webview {
                 unsafe {
@@ -356,11 +397,24 @@ impl MusicHubWindow {
         }
         match msg {
             WM_SIZE => {
-                if wp.0 != SIZE_MINIMIZED as usize {
-                    self.resize_bounds();
-                    self.apply_corner_region();
-                    self.post_win_state();
+                if wp.0 == SIZE_MINIMIZED as usize {
+                    if !self.hidden {
+                        self.suspend_webview();
+                        return (Some(LRESULT(0)), HubWinStatus::Hidden);
+                    }
+                    return (Some(LRESULT(0)), HubWinStatus::Active);
                 }
+                let was_hidden = self.hidden;
+                if was_hidden {
+                    self.resume_webview();
+                    self.apply_corner_region();
+                    self.reveal_controller();
+                    self.post_win_state();
+                    return (Some(LRESULT(0)), HubWinStatus::Restored);
+                }
+                self.resize_bounds();
+                self.apply_corner_region();
+                self.post_win_state();
                 (Some(LRESULT(0)), HubWinStatus::Active)
             }
             WM_MOVE => {
