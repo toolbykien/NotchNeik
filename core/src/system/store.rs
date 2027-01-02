@@ -41,6 +41,8 @@ pub struct Store {
     pub shelf: crate::shelf::Shelf,
     /// Ghi chú nhanh và liên kết bookmark.
     pub notes: crate::notes::Notes,
+    /// Dữ liệu học tốc độ hao pin thực tế của các thiết bị không dây.
+    pub drain: crate::devices::Drain,
 }
 
 impl Default for Store {
@@ -52,6 +54,7 @@ impl Default for Store {
             todo: crate::todo::Todo::default(),
             shelf: crate::shelf::Shelf::default(),
             notes: crate::notes::Notes::default(),
+            drain: crate::devices::Drain::default(),
         }
     }
 }

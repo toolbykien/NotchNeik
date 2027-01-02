@@ -18,6 +18,12 @@ pub const YTM_ACCOUNT_MENU_URL: &str = "https://music.youtube.com/youtubei/v1/ac
 pub const YTM_SW_DATA_URL: &str = "https://music.youtube.com/sw.js_data";
 pub const YTM_ORIGIN: &str = "https://music.youtube.com";
 pub const YT_PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+pub const YTM_PLAYER_URL: &str = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false";
+pub const YT_IFRAME_API_URL: &str = "https://www.youtube.com/iframe_api";
+pub const ANDROID_VR_NEXT_URL: &str = "https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false";
+pub const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.pico/1.73.21 (Linux; U; Android 10; A8110 Build/QKQ1) gzip";
+pub const ANDROID_VR_CLIENT_NAME: &str = "28";
+pub const ANDROID_VR_CLIENT_VERSION: &str = "1.73.21";
 
 pub const WEB_REMIX_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -466,7 +472,63 @@ impl PlayerProfile {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Tạo thân JSON gọi `/youtubei/v1/player` dưới danh nghĩa `WEB_REMIX` đã đăng nhập
+/// (kèm `signatureTimestamp` từ `base.js` để mở khóa luồng 256 kbps AAC `itag=141` hoặc bài giới hạn tuổi).
+pub fn build_signed_web_player_body(video_id: &str, sts: Option<u32>, visitor_data: Option<&str>) -> String {
+    let mut client = json!({
+        "clientName": "WEB_REMIX",
+        "clientVersion": WEB_REMIX_VERSION,
+        "hl": "vi",
+        "gl": "VN"
+    });
+    if let (Some(vd), Some(obj)) = (visitor_data.filter(|s| !s.trim().is_empty()), client.as_object_mut()) {
+        obj.insert("visitorData".to_string(), Value::String(vd.trim().to_string()));
+    }
+    let mut root = json!({
+        "context": { "client": client },
+        "videoId": video_id.trim(),
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    });
+    if let (Some(sts_val), Some(obj)) = (sts, root.as_object_mut()) {
+        obj.insert(
+            "playbackContext".to_string(),
+            json!({
+                "contentPlaybackContext": {
+                    "signatureTimestamp": sts_val
+                }
+            }),
+        );
+    }
+    root.to_string()
+}
+
+/// Tạo thân JSON gọi `ANDROID_VR` `/next` cho danh sách album (`OLAK5uy_...`) để lấy đúng bản thu âm
+/// studio thay vì MV có intro/hội thoại.
+pub fn build_android_vr_album_body(playlist_id: &str) -> String {
+    let clean_pl = playlist_id.trim().strip_prefix("VL").unwrap_or(playlist_id.trim());
+    json!({
+        "context": {
+            "client": {
+                "clientName": "ANDROID_VR",
+                "clientVersion": ANDROID_VR_CLIENT_VERSION,
+                "deviceMake": "Pico",
+                "deviceModel": "A8110",
+                "osName": "Android",
+                "osVersion": "10",
+                "androidSdkVersion": 29,
+                "hl": "en",
+                "gl": "US"
+            }
+        },
+        "playlistId": clean_pl,
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    })
+    .to_string()
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct AudioStream {
     pub url: String,
     pub mime_type: String,
@@ -475,12 +537,137 @@ pub struct AudioStream {
     pub bitrate: u64,
     pub duration_s: u32,
     pub itag: u32,
+    /// Độ lớn âm thanh tương đối so với chuẩn `-14 LUFS` của YouTube (dương = to hơn chuẩn).
+    pub loudness_db: Option<f32>,
 }
 
-/// Chọn luồng âm thanh tốt nhất từ phản hồi `/youtubei/v1/player`.
-/// Ưu tiên `itag == 140` (`audio/mp4` AAC-LC ~131 kbps) để MediaFoundation trên Windows
-/// phát và tua mượt tuyệt đối, sau đó tới `audio/mp4` khác hoặc `itag == 251` (Opus 160 kbps).
-pub fn parse_player_audio_stream(json_text: &str) -> Result<AudioStream, String> {
+/// Toàn bộ các phương án phát trích xuất được từ một phản hồi `/player`:
+/// luồng trực tiếp, luồng `signatureCipher` (cho `WEB_REMIX` đăng nhập) và `hlsManifestUrl` dự phòng.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerStreamResponse {
+    pub direct: Option<AudioStream>,
+    pub ciphered: Option<(AudioStream, crate::ytcipher::ParsedSignatureCipher)>,
+    pub hls_manifest_url: Option<String>,
+    pub duration_s: u32,
+    pub loudness_db: Option<f32>,
+}
+
+/// Trích xuất độ lớn âm thanh (`loudnessDb`) của định dạng hoặc cấp bài hát so với chuẩn `-14 LUFS`.
+pub fn extract_loudness_db(root: &Value, fmt: Option<&Value>) -> Option<f32> {
+    if let Some(v) = fmt.and_then(|f| f.get("loudnessDb")).and_then(Value::as_f64) {
+        if v.is_finite() {
+            return Some(v as f32);
+        }
+    }
+    let audio_cfg = root.pointer("/playerConfig/audioConfig")?;
+    if let Some(track_lkfs) = audio_cfg.get("trackAbsoluteLoudnessLkfs").and_then(Value::as_f64) {
+        let target = audio_cfg.get("loudnessTargetLkfs").and_then(Value::as_f64).unwrap_or(-14.0);
+        let rel = track_lkfs - target;
+        if rel.is_finite() {
+            return Some(rel as f32);
+        }
+    }
+    if let Some(p_db) = audio_cfg.get("perceptualLoudnessDb").and_then(Value::as_f64) {
+        if p_db.is_finite() {
+            return Some((p_db - (-14.0)) as f32);
+        }
+    }
+    None
+}
+
+/// Giải mã Base64 URL-safe không đệm thuần Rust để đọc nhãn protobuf `xtags` của YouTube.
+fn decode_base64_urlsafe(input: &str) -> Option<Vec<u8>> {
+    let trimmed = input.trim().trim_end_matches('=');
+    let mut out = Vec::with_capacity(trimmed.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in trimmed.bytes() {
+        let val: u32 = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return None,
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AudioTrackOrigin {
+    Original,
+    Default,
+    Neutral,
+    Dubbed,
+}
+
+/// Phân loại bản thu gốc hay bản lồng tiếng tự động (auto-dubbed) của YouTube dựa trên
+/// `xtags` (`acont=original` vs `acont=dubbed`) và `audioTrack.audioIsDefault`.
+fn classify_audio_track_origin(fmt: &Value) -> AudioTrackOrigin {
+    if let Some(xtags) = fmt.get("xtags").and_then(Value::as_str) {
+        if let Some(raw) = decode_base64_urlsafe(xtags) {
+            if raw.windows(16).any(|w| w == b"\x05acont\x12\x08original")
+                || (raw.windows(5).any(|w| w == b"acont") && raw.windows(8).any(|w| w == b"original"))
+            {
+                return AudioTrackOrigin::Original;
+            }
+            if raw.windows(5).any(|w| w == b"acont") && raw.windows(6).any(|w| w == b"dubbed") {
+                return AudioTrackOrigin::Dubbed;
+            }
+        }
+    }
+    if let Some(at) = fmt.get("audioTrack") {
+        if let Some(id) = at.get("id").and_then(Value::as_str) {
+            let lc = id.to_ascii_lowercase();
+            if lc.contains("original") {
+                return AudioTrackOrigin::Original;
+            }
+            if lc.contains("dubbed") {
+                return AudioTrackOrigin::Dubbed;
+            }
+        }
+        if at.get("audioIsDefault").and_then(Value::as_bool) == Some(true) {
+            return AudioTrackOrigin::Default;
+        }
+    }
+    AudioTrackOrigin::Neutral
+}
+
+fn score_audio_format(fmt: &Value, mime: &str, itag: u32, bitrate: u64) -> i64 {
+    // Ưu tiên `itag == 141` (256 kbps MP4 AAC-LC Premium), sau đó tới `itag == 140` (~131 kbps MP4 AAC-LC)
+    // tương thích hoàn hảo với bộ giải mã AAC thuần Rust của Symphonia + chỉ mục `sidx` tua tức thì.
+    let codec_tier: i64 = if itag == 141 {
+        1_300_000
+    } else if itag == 140 {
+        1_000_000
+    } else if mime.starts_with("audio/mp4") && bitrate >= 96_000 {
+        850_000
+    } else if itag == 774 || itag == 251 {
+        700_000
+    } else if mime.starts_with("audio/mp4") {
+        500_000
+    } else {
+        300_000
+    };
+    let origin_bonus: i64 = match classify_audio_track_origin(fmt) {
+        AudioTrackOrigin::Original => 2_000_000,
+        AudioTrackOrigin::Default => 1_000_000,
+        AudioTrackOrigin::Neutral => 0,
+        AudioTrackOrigin::Dubbed => -4_000_000,
+    };
+    origin_bonus + codec_tier + (bitrate.min(500_000) as i64)
+}
+
+/// Phân tích đầy đủ phản hồi `/youtubei/v1/player` (cả URL trực tiếp, `signatureCipher` và `hlsManifestUrl`).
+pub fn parse_player_response(json_text: &str) -> Result<PlayerStreamResponse, String> {
     let root: Value = serde_json::from_str(json_text).map_err(|e| format!("invalid player JSON: {e}"))?;
     let status = root
         .pointer("/playabilityStatus/status")
@@ -499,69 +686,110 @@ pub fn parse_player_audio_stream(json_text: &str) -> Result<AudioStream, String>
         .and_then(Value::as_str)
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(0);
+    let track_loudness = extract_loudness_db(&root, None);
+    let hls_manifest_url = root
+        .pointer("/streamingData/hlsManifestUrl")
+        .and_then(Value::as_str)
+        .filter(|u| u.starts_with("https://"))
+        .map(ToString::to_string);
 
-    let Some(formats) = root.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array) else {
-        return Err("missing adaptiveFormats".into());
-    };
+    let mut best_direct: Option<(i64, AudioStream)> = None;
+    let mut best_ciphered: Option<(i64, (AudioStream, crate::ytcipher::ParsedSignatureCipher))> = None;
 
-    let mut best: Option<(i64, AudioStream)> = None;
-    for fmt in formats {
-        let Some(url) = fmt.get("url").and_then(Value::as_str).filter(|u| u.starts_with("https://")) else {
-            continue;
-        };
-        let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
-        if !mime.starts_with("audio/") {
-            continue;
-        }
-        let itag = fmt.get("itag").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let bitrate = fmt.get("bitrate").and_then(Value::as_u64).unwrap_or(0);
-        let content_length = fmt
-            .get("contentLength")
-            .and_then(Value::as_str)
-            .and_then(|s| s.parse::<u64>().ok())
-            .or_else(|| extract_clen_from_url(url))
-            .unwrap_or(0);
-        let clean_mime = mime.split(';').next().unwrap_or("audio/mp4").trim().to_string();
-        let approx_ms = fmt
-            .get("approxDurationMs")
-            .and_then(Value::as_str)
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        let duration_s = if duration_from_details > 0 {
-            duration_from_details
-        } else {
-            (approx_ms / 1000) as u32
-        };
+    if let Some(formats) = root.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array) {
+        for fmt in formats {
+            let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
+            if !mime.starts_with("audio/") {
+                continue;
+            }
+            let itag = fmt.get("itag").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let bitrate = fmt
+                .get("averageBitrate")
+                .and_then(Value::as_u64)
+                .or_else(|| fmt.get("bitrate").and_then(Value::as_u64))
+                .unwrap_or(0);
+            let clean_mime = mime.split(';').next().unwrap_or("audio/mp4").trim().to_string();
+            let approx_ms = fmt
+                .get("approxDurationMs")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            let duration_s = if duration_from_details > 0 {
+                duration_from_details
+            } else {
+                (approx_ms / 1000) as u32
+            };
+            let loudness_db = extract_loudness_db(&root, Some(fmt)).or(track_loudness);
+            let score = score_audio_format(fmt, mime, itag, bitrate);
 
-        // Chấm điểm: ưu tiên AAC-LC (itag 140) tương thích hoàn hảo với mọi máy Windows 10/11,
-        // tiếp theo là MP4 AAC >= 96kbps, tiếp theo là Opus 251.
-        let tier: i64 = if itag == 140 {
-            1_000_000
-        } else if mime.starts_with("audio/mp4") && bitrate >= 96_000 {
-            800_000
-        } else if itag == 251 {
-            700_000
-        } else if mime.starts_with("audio/mp4") {
-            500_000
-        } else {
-            300_000
-        };
-        let score = tier + (bitrate.min(500_000) as i64);
-        let candidate = AudioStream {
-            url: url.to_string(),
-            mime_type: mime.to_string(),
-            clean_mime,
-            content_length,
-            bitrate,
-            duration_s,
-            itag,
-        };
-        if best.as_ref().is_none_or(|(b, _)| score > *b) {
-            best = Some((score, candidate));
+            if let Some(url) = fmt.get("url").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
+                let content_length = fmt
+                    .get("contentLength")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .or_else(|| extract_clen_from_url(url))
+                    .unwrap_or(0);
+                let candidate = AudioStream {
+                    url: url.to_string(),
+                    mime_type: mime.to_string(),
+                    clean_mime,
+                    content_length,
+                    bitrate,
+                    duration_s,
+                    itag,
+                    loudness_db,
+                };
+                if best_direct.as_ref().is_none_or(|(b, _)| score > *b) {
+                    best_direct = Some((score, candidate));
+                }
+            } else if let Some(raw_sc) = fmt.get("signatureCipher").or_else(|| fmt.get("cipher")).and_then(Value::as_str) {
+                // Đối với luồng cần giải mã chữ ký, chỉ lấy MP4 AAC để `symphonia` giải mã thuần Rust.
+                if !mime.starts_with("audio/mp4") {
+                    continue;
+                }
+                if let Some(parsed_sc) = crate::ytcipher::parse_signature_cipher(raw_sc) {
+                    let content_length = fmt
+                        .get("contentLength")
+                        .and_then(Value::as_str)
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .or_else(|| extract_clen_from_url(&parsed_sc.url))
+                        .unwrap_or(0);
+                    let candidate = AudioStream {
+                        url: parsed_sc.url.clone(),
+                        mime_type: mime.to_string(),
+                        clean_mime,
+                        content_length,
+                        bitrate,
+                        duration_s,
+                        itag,
+                        loudness_db,
+                    };
+                    if best_ciphered.as_ref().is_none_or(|(b, _)| score > *b) {
+                        best_ciphered = Some((score, (candidate, parsed_sc)));
+                    }
+                }
+            }
         }
     }
 
-    best.map(|(_, s)| s).ok_or_else(|| "no direct audio stream found".into())
+    if best_direct.is_none() && best_ciphered.is_none() && hls_manifest_url.is_none() {
+        return Err("no audio stream found".into());
+    }
+
+    Ok(PlayerStreamResponse {
+        direct: best_direct.map(|(_, s)| s),
+        ciphered: best_ciphered.map(|(_, c)| c),
+        hls_manifest_url,
+        duration_s: duration_from_details,
+        loudness_db: track_loudness,
+    })
+}
+
+/// Chọn luồng âm thanh trực tiếp tốt nhất từ phản hồi `/youtubei/v1/player`.
+pub fn parse_player_audio_stream(json_text: &str) -> Result<AudioStream, String> {
+    parse_player_response(json_text)?
+        .direct
+        .ok_or_else(|| "no direct audio stream found".into())
 }
 
 fn extract_clen_from_url(url: &str) -> Option<u64> {
@@ -1179,5 +1407,55 @@ mod tests {
         assert_eq!(pls.len(), 1);
         assert_eq!(pls[0].browse_id, "VLPL_night_01");
         assert_eq!(pls[0].title, "Nhạc đêm khuya");
+    }
+
+    #[test]
+    fn skips_auto_dubbed_audio_and_extracts_loudness_and_256kbps_aac() {
+        // "\x05acont\x12\x06dubbed" => "BWFjb250EgZkdWJiZWQ"
+        // "\x05acont\x12\x08original" => "BWFjb250EghvcmlnaW5hbA"
+        let sample = r#"{
+            "playabilityStatus": { "status": "OK" },
+            "videoDetails": { "lengthSeconds": "210" },
+            "playerConfig": {
+                "audioConfig": {
+                    "trackAbsoluteLoudnessLkfs": -11.5,
+                    "loudnessTargetLkfs": -14.0
+                }
+            },
+            "streamingData": {
+                "hlsManifestUrl": "https://manifest.googlevideo.com/api/manifest/hls_variant/id/test.m3u8",
+                "adaptiveFormats": [
+                    {
+                        "itag": 140,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                        "bitrate": 131000,
+                        "xtags": "BWFjb250EgZkdWJiZWQ",
+                        "url": "https://rr1.googlevideo.com/dubbed_m4a"
+                    },
+                    {
+                        "itag": 140,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                        "bitrate": 130000,
+                        "xtags": "BWFjb250EghvcmlnaW5hbA",
+                        "url": "https://rr1.googlevideo.com/original_m4a"
+                    },
+                    {
+                        "itag": 141,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                        "bitrate": 256000,
+                        "loudnessDb": 3.2,
+                        "signatureCipher": "s=xxABCD&sp=sig&url=https%3A%2F%2Frr1.googlevideo.com%2Fpremium_256"
+                    }
+                ]
+            }
+        }"#;
+        let parsed = parse_player_response(sample).unwrap();
+        let direct = parsed.direct.unwrap();
+        assert_eq!(direct.url, "https://rr1.googlevideo.com/original_m4a");
+        assert_eq!(direct.loudness_db, Some(2.5));
+        let (c_stream, _) = parsed.ciphered.unwrap();
+        assert_eq!(c_stream.itag, 141);
+        assert_eq!(c_stream.loudness_db, Some(3.2));
+        assert!(parsed.hls_manifest_url.is_some());
     }
 }

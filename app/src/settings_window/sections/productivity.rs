@@ -1,7 +1,30 @@
 //! Các mục Nhạc, Pomodoro, Nước và Công việc.
 
 use super::*;
-use crate::ui::PillStyle;
+use crate::services::calendars::{self, State as CalState};
+use crate::ui::{PillStyle, WidgetId};
+use notchneik_core::appointments::{accept_address, id_of, Refusal, MAX_ADDRESS, MAX_CALENDARS};
+use std::cell::{Cell, RefCell};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CalWrong {
+    Address(Refusal),
+    Twice,
+}
+
+thread_local! {
+    static CAL_NEW: RefCell<String> = const { RefCell::new(String::new()) };
+    static CAL_WRONG: Cell<Option<CalWrong>> = const { Cell::new(None) };
+}
+
+pub(in crate::settings_window) fn calendar_new_field() -> WidgetId {
+    wid("set.calendar.new")
+}
+
+pub(in crate::settings_window) fn forget_calendar_input() {
+    CAL_NEW.with_borrow_mut(notchneik_core::panels::wipe);
+    CAL_WRONG.set(None);
+}
 
 pub(super) fn music(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) {
     let rows = p.card(ui, ctl, &[RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine, RowKind::TwoLine]);
@@ -531,5 +554,122 @@ pub(super) fn todo(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut Settings) 
         &mut t.snooze_min,
         (1, 60, 1),
         &l,
+    );
+
+    p.header(ui, ctl, t!("iCal Calendar Sync (.ics)", "Đồng bộ lịch iCal (.ics)"));
+    let list = calendars::rows();
+    let room = list.len() < MAX_CALENDARS;
+    let extra_refresh = usize::from(!list.is_empty());
+    let kinds = vec![RowKind::TwoLine; list.len() + usize::from(room) + extra_refresh];
+    let rows = p.card(ui, ctl, &kinds);
+    let mut row_i = 0;
+
+    for c in &list {
+        let sub = match c.state {
+            CalState::Waiting => t!("Syncing…", "Đang đồng bộ…"),
+            CalState::Fine => t!("Updates every 30 minutes", "Tự động cập nhật mỗi 30 phút"),
+            CalState::Failed { copy: true } => t!(
+                "Sync failed; showing the last cached copy",
+                "Lỗi đồng bộ; đang dùng bản lưu gần nhất"
+            ),
+            CalState::Failed { copy: false } => t!(
+                "Could not read feed. Check the iCal URL?",
+                "Không đọc được lịch. Kiểm tra lại liên kết iCal?"
+            ),
+        };
+        let slot = row(
+            ui,
+            rows[row_i],
+            Some((Icon::Calendar, palette::AURORA_SKY)),
+            &c.name,
+            Some(sub),
+            96.0,
+            ctl.c(),
+        );
+        if link_button(ui, ctl, wid_n("set.calendar.remove", c.id), slot, t!("Remove", "Gỡ")) {
+            calendars::remove(c.id);
+            ui.request_repaint();
+        }
+        row_i += 1;
+    }
+
+    if room {
+        const ADD_W: f32 = 82.0;
+        let sub = match CAL_WRONG.get() {
+            None => t!("Encrypted with Windows DPAPI", "Lưu mã hóa bằng Windows DPAPI"),
+            Some(CalWrong::Address(Refusal::NotAnAddress)) => t!("That is not a valid iCal URL", "Địa chỉ iCal không hợp lệ"),
+            Some(CalWrong::Address(Refusal::NotSafe)) => t!(
+                "Only https:// or webcal:// links allowed",
+                "Chỉ hỗ trợ liên kết https:// hoặc webcal://"
+            ),
+            Some(CalWrong::Twice) => t!("This calendar is already added", "Lịch này đã được thêm"),
+        };
+        let slot = row(
+            ui,
+            rows[row_i],
+            Some((Icon::Calendar, palette::AURORA_VIOLET)),
+            t!("Add iCal calendar", "Thêm lịch iCal"),
+            Some(sub),
+            FIELD_W + 8.0 + ADD_W,
+            ctl.c(),
+        );
+        let field = Rect::new(slot.right() - ADD_W - 8.0 - FIELD_W, slot.center().y - 13.0, FIELD_W, 26.0);
+        let look = field_look(ctl);
+        let mut submit = false;
+        CAL_NEW.with_borrow_mut(|text| {
+            let resp = ui.text_field_with(calendar_new_field(), field, text, "https://…", MAX_ADDRESS + 1, &look);
+            if resp.changed {
+                CAL_WRONG.set(None);
+            }
+            submit |= resp.submitted;
+        });
+        let add_slot = Rect::new(slot.right() - ADD_W, slot.y, ADD_W, slot.h);
+        submit |= link_button(ui, ctl, wid("set.calendar.add"), add_slot, t!("Add", "Thêm"));
+        if submit {
+            CAL_NEW.with_borrow_mut(|text| {
+                if text.trim().is_empty() {
+                    return;
+                }
+                match accept_address(text) {
+                    Err(why) => CAL_WRONG.set(Some(CalWrong::Address(why))),
+                    Ok(address) if list.iter().any(|c| c.id == id_of(&address)) => CAL_WRONG.set(Some(CalWrong::Twice)),
+                    Ok(address) => {
+                        calendars::add(address);
+                        notchneik_core::panels::wipe(text);
+                        CAL_WRONG.set(None);
+                    }
+                }
+            });
+            ui.request_repaint();
+        }
+        row_i += 1;
+    }
+
+    if extra_refresh > 0 {
+        let slot = row(
+            ui,
+            rows[row_i],
+            Some((Icon::Reset, palette::AURORA_CYAN)),
+            t!("Sync all calendars now", "Đồng bộ lại tất cả lịch ngay"),
+            Some(t!(
+                "Events appear on Planner and Dashboard alongside the Lunar Calendar",
+                "Sự kiện hiển thị trên Lịch biểu và Tổng quan cùng Lịch Âm Việt Nam"
+            )),
+            106.0,
+            ctl.c(),
+        );
+        if link_button(ui, ctl, wid("set.calendar.refresh"), slot, t!("Refresh", "Làm mới")) {
+            calendars::refresh_now();
+            ui.request_repaint();
+        }
+    }
+
+    p.note(
+        ui,
+        ctl,
+        t!(
+            "Google Calendar: Settings > select calendar > Integrate calendar > Secret address in iCal format. Outlook: Settings > Calendar > Shared calendars > Publish a calendar > ICS link. URLs are stored encrypted locally and never logged.",
+            "Google Calendar: Cài đặt > chọn lịch > Tích hợp lịch > Địa chỉ bí mật ở định dạng iCal (.ics). Outlook: Cài đặt > Lịch > Lịch được chia sẻ > Xuất bản lịch > liên kết ICS. Đường dẫn được mã hóa cục bộ và không bao giờ ghi log."
+        ),
     );
 }

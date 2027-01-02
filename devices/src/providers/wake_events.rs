@@ -1,0 +1,357 @@
+// From BatTray by MertBak (MIT): src/providers/wake_events.rs, commit 79d359074db457733da8447898922a7eab877c66.
+// What differs from upstream is marked "Brimsy:".
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use super::oem;
+use crate::hid_util::{HidDeviceEntry, HidHandle, StopEvent};
+
+pub fn supported(entry: &HidDeviceEntry) -> bool {
+    match (
+        entry.vid,
+        entry.pid,
+        entry.usage_page,
+        entry.usage,
+        entry.input_len,
+    ) {
+        (0x093A, 0x522C, ..) => oem::sc900_receiver(entry),
+        (0x1EA7, 0x0064 | 0x0066, 0xFFB5, 1, 8) => entry.output_len == 8,
+        (0x24AE, 0x1414 | 0x1417, 0xFF00, 2, 13 | 16 | 19) => entry.output_len == entry.input_len,
+        (0x046D, _, 0xFF00 | 0xFF43, _, 7 | 20) => entry.output_len == entry.input_len,
+        _ => false,
+    }
+}
+
+fn status_event(entry: &HidDeviceEntry, data: &[u8]) -> Option<(u8, u8)> {
+    if data.len() != usize::from(entry.input_len) {
+        return None;
+    }
+    match (entry.vid, data) {
+        (0x1EA7, [0xB5, 0x67, _, _, _, _, state, level @ 1..=100]) => Some((*state, *level)),
+        (0x24AE, [7, mode, _, _, _, _, _, state @ 1..=2, level @ 0..=100, ..])
+            if (mode & 0x0F) == 0 =>
+        {
+            Some((*state, *level))
+        }
+        // Logitech HID++ 1.0 Device Connection notification (0x41): bit 6 (0x40) of flags is link status.
+        (0x046D, [0x10 | 0x11, slot @ 1..=6, 0x41, _, flags, ..]) => Some((*slot, flags & 0x40)),
+        // Logitech HID++ 2.0 WirelessDeviceStatus (0x1D4B) reconnection broadcast (sw_id == 0).
+        (0x046D, [0x11, slot, feat, sw, 0x01, 0x01, 0x01, ..])
+            if (sw & 0x0F) == 0 && !matches!(feat, 0x8F | 0xFF) =>
+        {
+            Some((*slot, 0x01))
+        }
+        _ => None,
+    }
+}
+
+struct Reader {
+    stop: Arc<StopEvent>,
+    finished: JoinHandle<()>,
+    sc900: Option<Arc<Sc900Stream>>,
+}
+
+// The status frame is the measurement. A new handle opened by the worker
+// after a wake notification would miss it.
+#[derive(Default)]
+pub(super) struct Sc900Stream(Mutex<Option<(Instant, u8, u8)>>);
+
+pub(super) const SC900_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+
+impl Sc900Stream {
+    fn receive(&self, data: &[u8], now: Instant) -> bool {
+        let Ok(mut latest) = self.0.lock() else {
+            return false;
+        };
+        // An empty read is a normal listener timeout. Expire exactly once,
+        // even when the user's polling interval is longer than the cache TTL.
+        if oem::parse_sc900_pro(data).is_none() {
+            return latest
+                .take_if(|(at, _, _)| now.saturating_duration_since(*at) >= SC900_MAX_AGE)
+                .is_some();
+        }
+        let changed = latest.is_none_or(|(at, level, _)| {
+            level != data[1] || now.saturating_duration_since(at) >= SC900_MAX_AGE
+        });
+        *latest = Some((now, data[1], data[2]));
+        changed
+    }
+
+    /// Brimsy: how long the listener may sleep: until its reading expires, or without a
+    /// limit when it has none.
+    fn sleep(&self, now: Instant) -> Option<Duration> {
+        let (at, _, _) = (*self.0.lock().ok()?)?;
+        Some(SC900_MAX_AGE.saturating_sub(now.saturating_duration_since(at)))
+    }
+
+    pub(super) fn latest(&self, now: Instant) -> Option<(Instant, u8, u8)> {
+        self.0
+            .lock()
+            .ok()?
+            .filter(|(at, _, _)| now.saturating_duration_since(*at) < SC900_MAX_AGE)
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.stop.set();
+    }
+}
+
+#[derive(Default)]
+pub struct Watchers {
+    readers: HashMap<Vec<u16>, Reader>,
+    open_failed: Arc<Mutex<HashSet<Vec<u16>>>>,
+}
+
+pub type Notify = dyn Fn(&HidDeviceEntry) + Send + Sync;
+
+impl Watchers {
+    pub(super) fn sc900_stream(&self, device: &HidDeviceEntry) -> Option<&Sc900Stream> {
+        let reader = self.readers.get(&device.path)?;
+        if reader.finished.is_finished() {
+            return None;
+        }
+        reader.sc900.as_deref()
+    }
+
+    pub fn reconcile(&mut self, inventory: Vec<HidDeviceEntry>, notify: Arc<Notify>) {
+        self.readers.retain(|path, reader| {
+            !reader.finished.is_finished() && inventory.iter().any(|dev| &dev.path == path)
+        });
+        if let Ok(mut failed) = self.open_failed.lock() {
+            failed.retain(|path| inventory.iter().any(|dev| &dev.path == path));
+        }
+        for device in inventory {
+            if self.readers.contains_key(&device.path)
+                || self
+                    .open_failed
+                    .lock()
+                    .is_ok_and(|failed| failed.contains(&device.path))
+            {
+                continue;
+            }
+            let Some(stop) = StopEvent::new() else {
+                continue;
+            };
+            let path = device.path.clone();
+            let stop = Arc::new(stop);
+            let running = Arc::clone(&stop);
+            let notify = Arc::clone(&notify);
+            let failed_set = Arc::clone(&self.open_failed);
+            let sc900 = oem::sc900_receiver(&device).then(|| Arc::new(Sc900Stream::default()));
+            let stream = sc900.clone();
+            let Ok(finished) = thread::Builder::new()
+                .name("battray-hid-events".into())
+                .spawn(move || {
+                    let Some(handle) = HidHandle::open_read(&device.path, true) else {
+                        if stream.is_none()
+                            && let Ok(mut failed) = failed_set.lock()
+                        {
+                            failed.insert(device.path);
+                        }
+                        return;
+                    };
+                    let mut report = vec![0; usize::from(device.input_len)];
+                    if let Some(receiver) = &stream {
+                        report[0] = 9;
+                        if handle.get_input_report(&mut report)
+                            && receiver.receive(&report, Instant::now())
+                            && !running.is_set()
+                        {
+                            notify(&device);
+                        }
+                    }
+                    let mut last_event = None;
+                    while !running.is_set() {
+                        let limit = stream.as_ref().and_then(|s| s.sleep(Instant::now()));
+                        let Some(len) = handle.read_event(&mut report, limit, &running) else {
+                            break;
+                        };
+                        if let Some(receiver) = &stream {
+                            if receiver.receive(&report[..len], Instant::now()) && !running.is_set()
+                            {
+                                notify(&device);
+                            }
+                            continue;
+                        }
+                        let Some(status) = status_event(&device, &report[..len]) else {
+                            continue;
+                        };
+                        let now = Instant::now();
+                        let changed = last_event.is_none_or(|(before, time)| {
+                            before != status || now.duration_since(time) >= Duration::from_secs(20)
+                        });
+                        last_event = Some((status, now));
+                        if changed && !running.is_set() {
+                            notify(&device);
+                        }
+                    }
+                })
+            else {
+                continue;
+            };
+            self.readers.insert(
+                path,
+                Reader {
+                    stop,
+                    finished,
+                    sc900,
+                },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sc900_silent_scans_keep_a_reading_without_renewing_it() {
+        let stream = Sc900Stream::default();
+        let now = Instant::now();
+        let mut frame = [0; 33];
+        frame[..3].copy_from_slice(&[9, 0x4D, 0x30]);
+        assert_eq!(stream.sleep(now), None);
+        assert!(stream.receive(&frame, now));
+        let later = now + Duration::from_secs(60);
+        assert_eq!(
+            stream.sleep(later),
+            Some(SC900_MAX_AGE - Duration::from_secs(60))
+        );
+        for secs in [3, 6, 9, 180, 540, 899] {
+            let t = now + Duration::from_secs(secs);
+            assert!(!stream.receive(&[], t));
+            assert!(!stream.receive(&[9, 0xC8, 0x36], t));
+            assert_eq!(stream.latest(t), Some((now, 77, 0x30)));
+        }
+        let expired = now + SC900_MAX_AGE;
+        assert_eq!(stream.latest(expired), None);
+        assert!(stream.receive(&[], expired));
+        assert!(!stream.receive(&[], expired));
+        assert!(stream.receive(&frame, expired));
+        frame[2] = 0x36;
+        assert!(!stream.receive(&frame, expired + Duration::from_secs(1)));
+        frame[1] = 76;
+        assert!(stream.receive(&frame, expired + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn sc900_listener_feeds_refresh_and_is_dropped_on_removal() {
+        let mut entry = HidDeviceEntry {
+            path: vec![9, 0],
+            path_str: "mi_03".into(),
+            vid: 0x093A,
+            pid: 0x522C,
+            usage_page: 0xFF05,
+            usage: 1,
+            input_len: 33,
+            output_len: 33,
+            feature_len: 9,
+            product: "SC900PRO".into(),
+            container_id: Some("receiver".into()),
+        };
+        assert!(supported(&entry));
+        entry.pid = 0x622C;
+        assert!(!supported(&entry));
+        entry.pid = 0x522C;
+        entry.product = "other".into();
+        assert!(!supported(&entry));
+        entry.product = "SC900PRO".into();
+        let mut watchers = Watchers::default();
+        let stream = Arc::new(Sc900Stream::default());
+        let stop = Arc::new(StopEvent::new().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let finished = thread::spawn(move || {
+            let _ = rx.recv();
+        });
+        watchers.readers.insert(
+            entry.path.clone(),
+            Reader {
+                stop: Arc::clone(&stop),
+                finished,
+                sc900: Some(Arc::clone(&stream)),
+            },
+        );
+        let hid = std::slice::from_ref(&entry);
+        assert!(oem::poll(hid, &watchers).is_empty());
+        let mut frame = [0; 33];
+        frame[..3].copy_from_slice(&[9, 0x4D, 0x30]);
+        let at = Instant::now();
+        assert!(stream.receive(&frame, at));
+        for _ in 0..3 {
+            let devices = oem::poll(hid, &watchers);
+            assert_eq!(devices.len(), 1);
+            assert_eq!(devices[0].last_seen, at);
+            assert_eq!(devices[0].percent, Some(77));
+        }
+        watchers.reconcile(vec![], Arc::new(|_| {}));
+        assert!(stop.is_set());
+        assert!(watchers.sc900_stream(&entry).is_none());
+        drop(tx);
+    }
+
+    #[test]
+    fn raigor_only_signals_on_radio_events() {
+        let entry = HidDeviceEntry {
+            path: Vec::new(),
+            path_str: String::new(),
+            vid: 0x1EA7,
+            pid: 0x66,
+            usage_page: 0xFFB5,
+            usage: 1,
+            input_len: 8,
+            output_len: 8,
+            feature_len: 0,
+            product: String::new(),
+            container_id: None,
+        };
+        assert!(supported(&entry));
+        assert_eq!(
+            status_event(&entry, &[0xB5, 0x05, 0x94, 4, 0, 0, 45, 0]),
+            None
+        );
+        assert_eq!(
+            status_event(&entry, &[0xB5, 0x67, 0, 0, 0, 0, 8, 45]),
+            Some((8, 45))
+        );
+    }
+
+    #[test]
+    fn logitech_signals_on_hidpp_wake_and_sleep_events_only() {
+        let rx = HidDeviceEntry {
+            path: Vec::new(),
+            path_str: String::new(),
+            vid: 0x046D,
+            pid: 0xC547,
+            usage_page: 0xFF00,
+            usage: 1,
+            input_len: 20,
+            output_len: 20,
+            feature_len: 0,
+            product: "LIGHTSPEED Receiver".into(),
+            container_id: None,
+        };
+        assert!(supported(&rx));
+
+        // 0x41 device connection: wake (flags & 0x40 == 0) and sleep (flags & 0x40 == 0x40).
+        let mut wake_pkt = [0u8; 20];
+        wake_pkt[..5].copy_from_slice(&[0x10, 0x01, 0x41, 0x04, 0x02]);
+        assert_eq!(status_event(&rx, &wake_pkt), Some((1, 0)));
+        wake_pkt[4] = 0x42;
+        assert_eq!(status_event(&rx, &wake_pkt), Some((1, 0x40)));
+
+        // 0x1D4B WirelessDeviceStatus reconnection broadcast (sw_id == 0).
+        let mut recon = [0u8; 20];
+        recon[..7].copy_from_slice(&[0x11, 0x01, 0x04, 0x00, 0x01, 0x01, 0x01]);
+        assert_eq!(status_event(&rx, &recon), Some((1, 1)));
+
+        // Normal poll reply (sw_id != 0) must NOT trigger a wake event.
+        recon[3] = 0x05;
+        assert_eq!(status_event(&rx, &recon), None);
+    }
+}

@@ -6,6 +6,8 @@ pub mod app_notify;
 pub mod i18n;
 pub mod instance;
 pub mod memo;
+pub mod night_light;
+pub mod panels;
 pub mod settings;
 pub mod shell_app;
 pub mod store;

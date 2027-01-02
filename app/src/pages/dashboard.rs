@@ -161,7 +161,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) {
         let inner = Rect::new(rect.x + 10.0, rect.y + 27.0, rect.w - 20.0, (rect.h - 34.0).max(20.0));
         match kind {
             MiniWidget::Weather => draw_weather(ui, st, inner, slot),
-            MiniWidget::Telemetry => draw_telemetry(ui, st, inner),
+            MiniWidget::Telemetry => draw_telemetry(ui, st, inner, slot),
             MiniWidget::Pomodoro => draw_pomodoro(ui, st, inner),
             MiniWidget::Water => draw_water(ui, st, inner),
             MiniWidget::Calendar => draw_calendar(ui, st, inner, slot),
@@ -281,7 +281,9 @@ fn draw_bar_row(ui: &mut Ui, label: &str, pct: f32, val: &str, row_r: Rect, col:
     );
 }
 
-fn draw_telemetry(ui: &mut Ui, st: &AppState, r: Rect) {
+fn draw_telemetry(ui: &mut Ui, st: &mut AppState, r: Rect, slot: usize) {
+    use notchneik_core::panels::PanelKind;
+    let card_resp = ui.interact(wid_n("dash.sys.open", slot as u64), r, CursorKind::Hand);
     let t = &st.telemetry;
     draw_bar_row(
         ui,
@@ -309,35 +311,93 @@ fn draw_telemetry(ui: &mut Ui, st: &AppState, r: Rect) {
             palette::ORANGE,
         );
     }
-    let net_y = if t.gpu_vram_pct.is_some() { r.y + 42.0 } else { r.y + 30.0 };
-    let net = format!("↓ {}   ↑ {}", fmt_speed(t.net_down_kbps), fmt_speed(t.net_up_kbps));
+    let net_y = if t.gpu_vram_pct.is_some() { r.y + 41.0 } else { r.y + 32.0 };
+    let snd_r = Rect::new(r.right() - 38.0, net_y - 2.0, 17.0, 17.0);
+    let net_r = Rect::new(r.right() - 18.0, net_y - 2.0, 17.0, 17.0);
+    let snd_clicked = ui
+        .icon_button(wid_n("dash.sys.snd", slot as u64), snd_r, Icon::Volume, palette::AURORA_SKY, 11.5)
+        .clicked;
+    let net_clicked = ui
+        .icon_button(wid_n("dash.sys.net", slot as u64), net_r, Icon::Wifi, palette::AURORA_CYAN, 11.5)
+        .clicked;
+    let net = format!("↓ {}  ↑ {}", fmt_speed(t.net_down_kbps), fmt_speed(t.net_up_kbps));
     ui.c.text(
         &net,
-        Rect::new(r.x, net_y, r.w, 13.0),
+        Rect::new(r.x, net_y, (snd_r.x - r.x - 4.0).max(40.0), 13.0),
         &TextStyle::new(9.5).color(palette::TEXT_DIM).tabular(),
     );
+    if snd_clicked {
+        st.cmds.push(Command::OpenPanel(PanelKind::Sound));
+    } else if net_clicked || card_resp.clicked {
+        st.cmds.push(Command::OpenPanel(PanelKind::Network));
+    }
 }
 
 fn draw_pomodoro(ui: &mut Ui, st: &mut AppState, r: Rect) {
-    let rem = st.pomodoro.remaining(st.wall);
-    let frac = st.pomodoro.progress(st.wall);
+    use crate::commands::ClockCmd;
+    use notchneik_core::stopclock::{fmt_elapsed, Choice};
+
+    // Ưu tiên hiển thị bộ đếm đang chạy (Pomodoro → Timer → Stopwatch).
+    let mode = if st.pomodoro.is_running() {
+        Choice::Focus
+    } else if st.clocks.timer.is_running() || st.clocks.timer.rang() {
+        Choice::Timer
+    } else if st.clocks.watch.is_running() {
+        Choice::Stopwatch
+    } else {
+        st.clocks.chosen
+    };
+
+    let (frac, main_txt, sub_txt, col, running) = match mode {
+        Choice::Focus => (
+            st.pomodoro.progress(st.wall),
+            fmt_countdown(st.pomodoro.remaining(st.wall)),
+            phase_name(&st.settings.pomodoro, st.pomodoro.phase).to_string(),
+            crate::pages::pomodoro::accent(st.pomodoro.phase),
+            st.pomodoro.is_running(),
+        ),
+        Choice::Timer => (
+            st.clocks.timer.progress(st.wall),
+            fmt_countdown(st.clocks.timer.remaining(st.wall)),
+            notchneik_core::tf!("Timer · {} min", "Hẹn giờ · {} phút", st.clocks.timer.minutes()),
+            palette::AURORA_VIOLET,
+            st.clocks.timer.is_running(),
+        ),
+        Choice::Stopwatch => {
+            let el = st.clocks.watch.elapsed(st.wall);
+            if st.clocks.watch.moves(st.wall) {
+                ui.request_live_fps(2.0);
+            }
+            (
+                ((el % 60.0) / 60.0) as f32,
+                fmt_elapsed(el),
+                notchneik_core::t!("Stopwatch", "Bấm giờ").to_string(),
+                palette::AURORA_CYAN,
+                st.clocks.watch.is_running(),
+            )
+        }
+    };
+
     let c = Point::new(r.x + 22.0, r.y + 26.0);
-    ui.c.ring(c, 18.0, 3.5, frac, palette::TRACK, Color::hex(0xFF7A59));
+    ui.c.ring(c, 18.0, 3.5, frac, palette::TRACK, col);
     ui.c.text(
-        &fmt_countdown(rem),
+        &main_txt,
         Rect::new(r.x + 48.0, r.y + 6.0, r.w - 82.0, 22.0),
         &TextStyle::new(18.0).weight(Weight::Bold).tabular().color(palette::TEXT),
     );
-    let label = phase_name(&st.settings.pomodoro, st.pomodoro.phase);
     ui.c.text(
-        label,
+        &sub_txt,
         Rect::new(r.x + 48.0, r.y + 28.0, r.w - 82.0, 14.0),
         &TextStyle::new(10.5).color(palette::TEXT_DIM),
     );
     let btn = Rect::new(r.right() - 28.0, r.y + 12.0, 26.0, 26.0);
-    let ico = if st.pomodoro.is_running() { Icon::Pause } else { Icon::Play };
+    let ico = if running { Icon::Pause } else { Icon::Play };
     if ui.icon_button(wid("dash.pomo.toggle"), btn, ico, palette::TEXT, 14.0).clicked {
-        st.cmds.push(Command::Pomodoro(PomodoroCmd::Toggle));
+        match mode {
+            Choice::Focus => st.cmds.push(Command::Pomodoro(PomodoroCmd::Toggle)),
+            Choice::Timer => st.cmds.push(Command::Clock(ClockCmd::ToggleTimer)),
+            Choice::Stopwatch => st.cmds.push(Command::Clock(ClockCmd::ToggleWatch)),
+        }
     }
 }
 
@@ -388,14 +448,35 @@ fn draw_calendar(ui: &mut Ui, st: &mut AppState, r: Rect, slot: usize) {
             &TextStyle::new(11.0).color(palette::AURORA_CYAN),
         );
     }
-    let (done, total) = st.store.todo.counter(today);
-    let tasks = notchneik_core::tf!("{done}/{total} tasks completed", "{done}/{total} công việc đã hoàn thành");
-    let tasks_y = if st.settings.lunar_dashboard { r.y + 41.0 } else { r.y + 30.0 };
-    ui.c.text(
-        &tasks,
-        Rect::new(r.x, tasks_y, r.w, 13.0),
-        &TextStyle::new(10.0).color(palette::TEXT_DIM),
-    );
+    let line_y = if st.settings.lunar_dashboard { r.y + 41.0 } else { r.y + 30.0 };
+    let (_, cal_events) = crate::services::calendars::snapshot();
+    let now_min = u16::from(st.local.hour) * 60 + u16::from(st.local.minute);
+    if let Some(ev) = crate::services::calendars::upcoming_for_dashboard(&cal_events, today, now_min) {
+        let prefix = if ev.day == today {
+            ev.time
+                .map(notchneik_core::todo::fmt_time)
+                .unwrap_or_else(|| notchneik_core::t!("Today", "Hôm nay").to_string())
+        } else {
+            match ev.time {
+                Some(m) => notchneik_core::tf!("Tmr {}", "Mai {}", notchneik_core::todo::fmt_time(m)),
+                None => notchneik_core::t!("Tomorrow", "Ngày mai").to_string(),
+            }
+        };
+        let ev_line = format!("{prefix} · {}", ev.title);
+        ui.c.text(
+            &ev_line,
+            Rect::new(r.x, line_y, r.w, 13.0),
+            &TextStyle::new(10.0).weight(Weight::Medium).color(palette::AURORA_SKY),
+        );
+    } else {
+        let (done, total) = st.store.todo.counter(today);
+        let tasks = notchneik_core::tf!("{done}/{total} tasks completed", "{done}/{total} công việc đã hoàn thành");
+        ui.c.text(
+            &tasks,
+            Rect::new(r.x, line_y, r.w, 13.0),
+            &TextStyle::new(10.0).color(palette::TEXT_DIM),
+        );
+    }
     if resp.clicked {
         st.cmds.push(Command::OpenPlanner(None));
     }

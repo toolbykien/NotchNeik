@@ -22,7 +22,8 @@ pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
             } else if matches!(m, Mode::Closed) {
                 // Văn bản dài (ngày đầy đủ, giờ 12 h, tên bài hát, lời bài hát)
                 // làm notch đóng rộng ra (D126, D128); linh vật thì không.
-                let max_w = if st.closed_title.showing_lyric {
+                let has_parallel_clocks = st.pomodoro.is_running() || st.clocks.any_running();
+                let max_w = if st.closed_title.showing_lyric || has_parallel_clocks {
                     activities::CLOSED_LYRIC_MAX_W
                 } else {
                     activities::CLOSED_MAX_W
@@ -60,6 +61,11 @@ pub(super) fn geom_for_mode(m: &Mode, st: &AppState, lifted: bool) -> Geom {
             st.planner_size.1.min(pages::WEATHER_H),
             32.0,
         ),
+        Mode::Panel(kind) => Geom::new(
+            st.planner_size.0.min(pages::panels::PANEL_W),
+            st.planner_size.1.min(pages::panels::height(*kind, st)),
+            32.0,
+        ),
     };
     if lifted && matches!(m, Mode::Rest | Mode::Closed) && !st.settings.minimal && st.settings.lift_on_hover {
         Geom::new(g.w + HOVER_LIFT.0, g.h + HOVER_LIFT.1, g.r + HOVER_LIFT.2)
@@ -74,6 +80,7 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         Mode::Open(page) => pages::draw_open(ui, st, body, *page),
         Mode::Lyrics => pages::draw_lyrics_mode(ui, st, body),
         Mode::Peek(PeekKind::Water) => activities::draw_water_peek(ui, st, body),
+        Mode::Peek(PeekKind::TimerOver) => activities::draw_timer_peek(ui, st, body),
         Mode::Peek(PeekKind::Task(id)) => activities::draw_task_peek(ui, st, body, *id),
         Mode::Peek(k) => activities::draw_system_peek(ui, body, k),
         Mode::Hud(k) => activities::draw_hud(ui, body, k),
@@ -88,6 +95,7 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
         }
         Mode::Planner => pages::planner::draw(ui, st, body),
         Mode::Weather => pages::weather::draw(ui, st, body),
+        Mode::Panel(kind) => pages::panels::draw(ui, st, body, *kind),
         _ => {
             activities::update_closed_title(st);
             // Notch đóng tự đo kích thước chữ nếu vượt quá kích thước mặc định
@@ -97,7 +105,7 @@ pub(super) fn draw_mode(ui: &mut Ui, st: &mut AppState, m: &Mode, body: Rect) {
                 st.closed_text_w = if st.recording.elapsed_s >= 3600 { 68.0 } else { 56.0 };
             } else {
                 let style = activities::closed_style_for(st.closed_title.showing_lyric);
-                let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0;
+                let w = ui.c.measure(&activities::closed_label(st), &style, 10_000.0).0 + activities::closed_clocks_extra_w(ui.c, st);
                 if (w - st.closed_text_w).abs() > 0.5 {
                     st.closed_text_w = w;
                     ui.request_repaint();
@@ -467,19 +475,21 @@ pub(super) fn system_log_name(kind: &PeekKind) -> &'static str {
         PeekKind::AppNotice { .. } => "app notice",
         PeekKind::LanDropReceived { .. } => "landrop received",
         PeekKind::Water => "water",
+        PeekKind::TimerOver => "timer over",
         PeekKind::Task(_) => "task",
     }
 }
 
 /// Thông báo có phải là lời nhắc (uống nước hoặc "Time's up") kèm nút bấm và hàng đợi không.
 pub(super) fn is_reminder(kind: &PeekKind) -> bool {
-    matches!(kind, PeekKind::Water | PeekKind::Task(_))
+    matches!(kind, PeekKind::Water | PeekKind::TimerOver | PeekKind::Task(_))
 }
 
 /// Trang sẽ mở khi nhấp vào thông báo ở vùng ngoài các nút bấm.
 pub(super) fn peek_page(kind: &PeekKind) -> Option<PageKind> {
     match kind {
         PeekKind::Water => Some(PageKind::Water),
+        PeekKind::TimerOver => Some(PageKind::Pomodoro),
         PeekKind::Task(_) => Some(PageKind::Todo),
         PeekKind::DeviceConnected { .. } => Some(PageKind::Devices),
         PeekKind::LanDropReceived { .. } => Some(PageKind::Shelf),
@@ -636,6 +646,7 @@ pub(super) fn system_peek_allowed(k: &PeekKind, s: &Settings) -> bool {
         PeekKind::AppNotice { .. } => s.notices.app_notifications,
         PeekKind::LanDropReceived { .. } => s.pages.shelf,
         PeekKind::Water => s.pages.water && s.water.reminders,
+        PeekKind::TimerOver => s.pages.pomodoro,
         PeekKind::Task(_) => s.pages.todo && s.todo.alerts,
     }
 }

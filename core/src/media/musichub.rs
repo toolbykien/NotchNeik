@@ -4,7 +4,7 @@ use crate::{t, tf};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::Accessor;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -159,6 +159,51 @@ pub struct MusicHubLibrary {
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub volume: f32,
+    /// Độ bù trễ lời bài hát lưu riêng cho từng bài (`track_key` -> giây, `-10.0..=10.0`).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub track_lyric_offsets: HashMap<String, f64>,
+    /// Nguồn lời bài hát ưu tiên người dùng chọn cho từng bài (`track_key` -> `"Unison"` / `"LRCLIB"`...).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub track_lyric_sources: HashMap<String, String>,
+    /// Chuẩn hóa âm lượng về `-14 LUFS` kèm Limiter chống vỡ tiếng.
+    #[serde(default = "default_true")]
+    pub loudness_norm: bool,
+    /// Mờ dần mượt (Soft Fade) khi bấm Tạm dừng / Phát tiếp và chuyển bài.
+    #[serde(default = "default_true")]
+    pub soft_fade: bool,
+    /// Nối bài liền mạch không khoảng lặng (Gapless Playback).
+    #[serde(default = "default_true")]
+    pub gapless: bool,
+    /// Bật bộ cân bằng âm thanh 10 băng tần (10-Band Equalizer).
+    #[serde(default = "default_true")]
+    pub eq_enabled: bool,
+    /// Tên preset EQ đang chọn (`"flat"`, `"bass"`, `"vocal"`, `"pop"`, `"rock"`, `"acoustic"`, `"night"`, `"custom"`).
+    #[serde(default = "default_eq_preset")]
+    pub eq_preset: String,
+    /// Mức khuếch đại (dB, `-12.0..=12.0`) cho 10 băng tần `[31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k]`.
+    #[serde(default)]
+    pub eq_bands: [f32; 10],
+    /// Bật / tắt chế độ tách lời Karaoke Sing.
+    #[serde(default)]
+    pub sing_enabled: bool,
+    /// Mức âm lượng giọng hát chế độ Karaoke Sing (`0.0` = tách bỏ hoàn toàn 100% giọng hát, `1.0` = giữ nguyên giọng gốc).
+    #[serde(default)]
+    pub vocal_level: f32,
+    /// Chế độ tách giọng (`"lead"`: giảm giọng chính giữ bè, `"all"`: tách toàn bộ giọng).
+    #[serde(default = "default_vocal_mode")]
+    pub vocal_mode: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_eq_preset() -> String {
+    "flat".to_string()
+}
+
+fn default_vocal_mode() -> String {
+    "all".to_string()
 }
 
 impl Default for MusicHubLibrary {
@@ -176,6 +221,17 @@ impl Default for MusicHubLibrary {
             shuffle: false,
             repeat: RepeatMode::Off,
             volume: 0.85,
+            track_lyric_offsets: HashMap::new(),
+            track_lyric_sources: HashMap::new(),
+            loudness_norm: true,
+            soft_fade: true,
+            gapless: true,
+            eq_enabled: true,
+            eq_preset: default_eq_preset(),
+            eq_bands: [0.0; 10],
+            sing_enabled: false,
+            vocal_level: 0.0,
+            vocal_mode: default_vocal_mode(),
         }
     }
 }
@@ -224,6 +280,33 @@ impl MusicHubLibrary {
         });
         self.local_tracks.retain(|t| t.is_valid());
         dedup_tracks(&mut self.local_tracks);
+
+        self.track_lyric_offsets
+            .retain(|k, v| !k.trim().is_empty() && v.is_finite() && v.abs() >= 0.01);
+        for v in self.track_lyric_offsets.values_mut() {
+            *v = v.clamp(-10.0, 10.0);
+        }
+        if self.track_lyric_offsets.len() > 1_000 {
+            self.track_lyric_offsets.clear();
+        }
+        self.track_lyric_sources.retain(|k, v| !k.trim().is_empty() && !v.trim().is_empty());
+        if self.track_lyric_sources.len() > 1_000 {
+            self.track_lyric_sources.clear();
+        }
+        for b in &mut self.eq_bands {
+            *b = if b.is_finite() { b.clamp(-12.0, 12.0) } else { 0.0 };
+        }
+        if self.eq_preset.trim().is_empty() {
+            self.eq_preset = default_eq_preset();
+        }
+        self.vocal_level = if self.vocal_level.is_finite() {
+            self.vocal_level.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if !matches!(self.vocal_mode.as_str(), "lead" | "all") {
+            self.vocal_mode = default_vocal_mode();
+        }
     }
 
     /// Ghi nhận một lượt phát bài hát.

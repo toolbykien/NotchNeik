@@ -21,6 +21,8 @@ mod glass_controls;
 mod pages;
 mod productivity;
 
+pub(in crate::settings_window) use productivity::{calendar_new_field, forget_calendar_input};
+
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::ui::{wid, wid_n, CursorKind, FieldLook, Ui};

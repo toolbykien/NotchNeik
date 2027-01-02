@@ -192,7 +192,12 @@ impl App {
         RestBlockers {
             mascot_on: self.st.settings.mascot,
             minimal: self.st.settings.minimal,
-            busy: self.expanded || self.peek.is_some() || self.hud.is_some() || self.st.drop_zone.is_some(),
+            busy: self.expanded
+                || self.peek.is_some()
+                || self.hud.is_some()
+                || self.st.drop_zone.is_some()
+                || self.st.pomodoro.is_running()
+                || self.st.clocks.any_running(),
             music_playing: self.st.media.as_ref().is_some_and(|m| m.is_playing()),
             fullscreen: self.fullscreen,
         }
@@ -600,11 +605,22 @@ impl App {
         }
     }
 
-    /// Đặt `TIMER_POMODORO` đúng lúc cần thiết, hoặc hủy nếu đồng hồ không chạy.
+    /// Đặt `TIMER_POMODORO` đúng lúc cần thiết, hoặc hủy nếu không có bộ đếm nào đang chạy.
     pub(super) fn schedule_pomodoro(&mut self) {
-        let visible = self.expanded && self.st.page == PageKind::Pomodoro;
+        use notchneik_core::stopclock::{earliest, Choice, Seen};
+        let hidden = self.fullscreen || self.locked;
+        let seen = if hidden {
+            Seen::Nowhere
+        } else if self.expanded && !self.overlay_open() && self.st.page == PageKind::Pomodoro {
+            Seen::Page
+        } else if !self.expanded && !self.st.settings.minimal && !self.st.closed_title.showing_lyric {
+            Seen::Closed
+        } else {
+            Seen::Nowhere
+        };
         let now = clock::wall();
-        let wake = self.st.pomodoro.next_wake(now, visible);
+        let pomo_vis = seen == Seen::Page && self.st.clocks.chosen == Choice::Focus || seen == Seen::Closed;
+        let wake = earliest(self.st.pomodoro.next_wake(now, pomo_vis), self.st.clocks.next_wake(now, seen));
         // Được gọi ở mỗi khung hình: chỉ chạm vào bộ đếm khi thời điểm báo thức
         // tiếp theo thực sự thay đổi (O32).
         let due = wake.map(|w| now + w);
@@ -624,10 +640,28 @@ impl App {
         }
     }
 
-    /// Đóng các pha đã hết giờ; nếu có pha vừa kết thúc thì báo (D47, D48) hoặc
-    /// hoãn lại tới khi thoát toàn màn hình (D93).
+    /// Đóng các pha Pomodoro hoặc Timer tự do đã hết giờ; báo chuông hoặc hoãn nếu đang toàn màn hình.
     pub(super) fn pomodoro_tick(&mut self) {
-        let Some(e) = self.st.pomodoro.tick(clock::wall()) else {
+        let now = clock::wall();
+        let timer_rang = if self.st.clocks.timer.tick(now) {
+            pinfo!("timer: ended");
+            match pomodoro_on_phase_end(self.fullscreen) {
+                PomodoroAction::Alert => {
+                    self.timer_alert();
+                    true
+                }
+                PomodoroAction::Defer => {
+                    self.timer_pending = true;
+                    false
+                }
+            }
+        } else {
+            false
+        };
+        let Some(e) = self.st.pomodoro.tick(now) else {
+            if timer_rang {
+                self.request_frame();
+            }
             return;
         };
         pinfo!(
@@ -637,9 +671,30 @@ impl App {
             if e.auto_started { "started" } else { "waiting" }
         );
         match pomodoro_on_phase_end(self.fullscreen) {
-            PomodoroAction::Alert => self.pomodoro_alert(),
+            PomodoroAction::Alert if !timer_rang => self.pomodoro_alert(),
+            PomodoroAction::Alert => {}
             PomodoroAction::Defer => self.pomodoro_pending = true,
         }
+    }
+
+    pub(super) fn timer_alert(&mut self) {
+        self.st.clocks.chosen = notchneik_core::stopclock::Choice::Timer;
+        if self.expanded {
+            if self.st.settings.pomodoro.sound {
+                services::sound::chime();
+            }
+        } else if self.st.settings.pomodoro.open_on_end {
+            match self.peek {
+                Some(PeekKind::Water) => self.water_queue.hidden_by_auto_open(),
+                Some(PeekKind::Task(id)) => self.task_alerts.requeue_front(id),
+                _ => {}
+            }
+            self.dismiss_peek();
+            self.show_peek(PeekKind::TimerOver, self.st.settings.pomodoro.sound);
+        } else if self.st.settings.pomodoro.sound {
+            services::sound::chime();
+        }
+        self.request_frame();
     }
 
     /// Thông báo hết pha: phát âm thanh và nếu notch đang đóng thì mở trong 3 s
@@ -691,6 +746,8 @@ impl App {
         }
         if p == PageKind::Devices {
             self.maybe_refresh_devices();
+        } else if p == PageKind::Pomodoro {
+            self.st.clocks.open(self.st.pomodoro.is_running());
         }
     }
 
@@ -712,6 +769,23 @@ impl App {
                     if let Some(s) = &self.services {
                         s.refresh_devices();
                     }
+                }
+                Command::LinkBtDevice { address, on } => {
+                    self.st.panels.mark_linking(address.clone(), on, clock::mono());
+                    let sink = self.sink.clone();
+                    services::panels::bt::link_soon(
+                        address,
+                        on,
+                        Some(Box::new(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(800));
+                            // Kích hoạt làm mới khung hình sau khi driver chuyển trạng thái.
+                            let _ = sink;
+                        })),
+                    );
+                    if let Some(s) = &self.services {
+                        s.refresh_devices();
+                    }
+                    self.request_frame();
                 }
                 Command::RefreshWeather => {
                     if let Some(s) = &self.services {
@@ -768,6 +842,14 @@ impl App {
                 Command::ClosePlanner => self.close_planner(true),
                 Command::OpenWeather => self.open_weather(),
                 Command::CloseWeather => self.close_weather(true),
+                Command::OpenPanel(kind) => self.open_panel(kind),
+                Command::ClosePanel => self.close_panel(true),
+                Command::Panel(act) => self.run_panel_action(act),
+                Command::OpenSettingsUri(uri) => {
+                    self.close_panel(false);
+                    self.collapse();
+                    crate::platform::shell::open_settings_uri(uri);
+                }
                 Command::SetWaterReminders(on) => {
                     if !on {
                         self.water_queue.clear();
@@ -788,7 +870,24 @@ impl App {
                         PomodoroCmd::SetPhase(phase) => p.set_phase(phase),
                         PomodoroCmd::Adjust(min) => p.adjust(min as f64 * 60.0, wall),
                     }
+                    self.check_rest();
                 }
+                Command::Clock(c) => {
+                    let wall = clock::wall();
+                    let clocks = &mut self.st.clocks;
+                    match c {
+                        ClockCmd::Choose(ch) => clocks.chosen = ch,
+                        ClockCmd::ToggleTimer => clocks.timer.toggle(wall),
+                        ClockCmd::ResetTimer => clocks.timer.reset(),
+                        ClockCmd::Snooze(m) => clocks.timer.snooze(wall, m),
+                        ClockCmd::SetMinutes(m) => clocks.timer.set_minutes(m),
+                        ClockCmd::Turn(n) => clocks.timer.turn(n),
+                        ClockCmd::ToggleWatch => clocks.watch.toggle(wall),
+                        ClockCmd::ResetWatch => clocks.watch.reset(),
+                    }
+                    self.check_rest();
+                }
+                Command::DismissPeek => self.end_peek(),
                 Command::Media(cmd) => {
                     // Phản hồi lạc quan: nút đổi trạng thái ngay; báo cáo từ trình phát
                     // sẽ xác nhận hoặc chỉnh lại sau.
@@ -864,6 +963,23 @@ impl App {
                         }
                     }
                 }
+                Command::CycleLyricsSource => {
+                    if let Some((new_source, new_lyrics)) = self.st.lyrics.cycle_source() {
+                        let track_key = self.st.lyrics.track_key.clone();
+                        let alts = self.st.lyrics.alternatives.clone();
+                        self.schedule_lyrics_deadline();
+                        if let Some(hub) = &self.musichub {
+                            hub.on_lyrics(
+                                track_key,
+                                crate::events::LyricsResult::Found {
+                                    lyrics: new_lyrics,
+                                    source: new_source,
+                                    alternatives: alts,
+                                },
+                            );
+                        }
+                    }
+                }
                 Command::TogglePin => {
                     self.st.pinned = !self.st.pinned;
                     pinfo!("notch: {}", if self.st.pinned { "pinned" } else { "unpinned" });
@@ -885,6 +1001,103 @@ impl App {
                 Command::Quit => self.quit(0),
             }
         }
+    }
+
+    pub(super) fn run_panel_action(&mut self, act: notchneik_core::panels::PanelAction) {
+        use notchneik_core::panels::{PanelAction, RadioState};
+        match &act {
+            PanelAction::SetOutput(id) => {
+                if let Some(s) = self.st.panels.sound.as_mut() {
+                    for o in &mut s.outputs {
+                        o.current = o.id == *id;
+                    }
+                }
+            }
+            PanelAction::SetInput(id) => {
+                if let Some(s) = self.st.panels.sound.as_mut() {
+                    for i in &mut s.inputs {
+                        i.current = i.id == *id;
+                    }
+                }
+            }
+            PanelAction::SetMicLevel(lv) => {
+                if let Some(m) = self.st.panels.sound.as_mut().and_then(|s| s.mic.as_mut()) {
+                    m.level = lv.clamp(0.0, 1.0);
+                    if *lv > 0.0 {
+                        m.muted = false;
+                    }
+                }
+            }
+            PanelAction::SetMicMute(on) => {
+                if let Some(m) = self.st.panels.sound.as_mut().and_then(|s| s.mic.as_mut()) {
+                    m.muted = *on;
+                }
+            }
+            PanelAction::SetAppVolume(app, lv) => {
+                if let Some(s) = self.st.panels.sound.as_mut() {
+                    if let Some(a) = s.apps.iter_mut().find(|a| a.name == *app) {
+                        a.level = lv.clamp(0.0, 1.0);
+                        if *lv > 0.0 {
+                            a.muted = false;
+                        }
+                    }
+                }
+            }
+            PanelAction::SetAppMute(app, on) => {
+                if let Some(s) = self.st.panels.sound.as_mut() {
+                    if let Some(a) = s.apps.iter_mut().find(|a| a.name == *app) {
+                        a.muted = *on;
+                    }
+                }
+            }
+            PanelAction::SetWifi(on) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    n.wifi = Some(if *on { RadioState::On } else { RadioState::Off });
+                }
+            }
+            PanelAction::SetBluetooth(on) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    n.bluetooth = Some(if *on { RadioState::On } else { RadioState::Off });
+                }
+            }
+            PanelAction::SetAirplane(on) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    if n.wifi.is_some_and(|r| r != RadioState::Locked) {
+                        n.wifi = Some(if *on { RadioState::Off } else { RadioState::On });
+                    }
+                    if *on && n.bluetooth.is_some_and(|r| r != RadioState::Locked) {
+                        n.bluetooth = Some(RadioState::Off);
+                    }
+                }
+            }
+            PanelAction::SetDarkMode(on) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    n.dark_mode = *on;
+                }
+            }
+            PanelAction::SetNightLight(on) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    if n.night_light.is_some() {
+                        n.night_light = Some(*on);
+                    }
+                }
+            }
+            PanelAction::SetPowerMode(mode) => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    n.power_mode = Some(*mode);
+                }
+            }
+            PanelAction::ScanWifi => {
+                if let Some(n) = self.st.panels.network.as_mut() {
+                    n.searching = true;
+                }
+            }
+            _ => {}
+        }
+        if let Some(svc) = self.panel_service.as_mut() {
+            svc.ask(act);
+        }
+        self.request_frame();
     }
 
     #[allow(dead_code)] // dùng cho các kế hoạch sau

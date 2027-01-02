@@ -78,7 +78,7 @@ impl App {
             let prev_body = self.island.body_rect_at(self.cx);
             let prev_tgt = self.island.target();
             let prev_lay = match self.mode {
-                Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Weather => {
+                Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Weather | Mode::Panel(_) => {
                     Rect::new(prev_body.center().x - prev_tgt.w / 2.0, prev_body.y, prev_tgt.w, prev_tgt.h)
                 }
                 _ => prev_body,
@@ -167,7 +167,7 @@ impl App {
         // viền đang chuyển động, để phần đầu và thân không bị trượt theo mép:
         // viền sẽ mở rộng ra để để lộ chúng.
         let lay = match mode {
-            Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Weather => {
+            Mode::Open(_) | Mode::Lyrics | Mode::Planner | Mode::Weather | Mode::Panel(_) => {
                 let tgt = self.island.target();
                 Rect::new(body.center().x - tgt.w / 2.0, body.y, tgt.w, tgt.h)
             }
@@ -1022,6 +1022,9 @@ impl App {
             if self.weather_open {
                 self.close_weather(false);
             }
+            if self.panel_open.is_some() {
+                self.close_panel(false);
+            }
             if self.text_focus {
                 self.blur_text();
             }
@@ -1066,7 +1069,9 @@ impl App {
             self.shown = true;
             self.raise();
             pinfo!("fullscreen: notch shown");
-            if std::mem::take(&mut self.pomodoro_pending) {
+            if std::mem::take(&mut self.timer_pending) && self.st.clocks.timer.rang() {
+                self.timer_alert();
+            } else if std::mem::take(&mut self.pomodoro_pending) {
                 self.pomodoro_alert();
             }
             self.show_next_alert();
@@ -1311,6 +1316,7 @@ impl App {
                             crate::events::LyricsResult::Found {
                                 lyrics: lyrics.clone(),
                                 source: self.st.lyrics.source.clone(),
+                                alternatives: self.st.lyrics.alternatives.clone(),
                             },
                         );
                     }
@@ -1350,6 +1356,7 @@ impl App {
                 crate::events::LyricsResult::Found {
                     lyrics: lyrics.clone(),
                     source: self.st.lyrics.source.clone(),
+                    alternatives: self.st.lyrics.alternatives.clone(),
                 },
             );
         }

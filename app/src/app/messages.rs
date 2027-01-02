@@ -346,6 +346,15 @@ impl App {
                 let vk = VIRTUAL_KEY(wp.0 as u16);
                 // Nhấn Escape khi không chọn ô chữ nào sẽ đóng menu hoặc trình
                 // sửa danh sách đang mở, nếu không có thì đóng bảng kế hoạch (D63, D72).
+                if self.panel_open.is_some() && vk == VK_ESCAPE && self.input.focused.is_none() {
+                    if self.st.ui.panels.picker.take().is_none() && self.st.ui.panels.typing_ssid.is_none() {
+                        self.close_panel(true);
+                    } else {
+                        self.st.ui.panels.clear_secret();
+                    }
+                    self.request_frame();
+                    return Some(LRESULT(0));
+                }
                 if self.weather_open && vk == VK_ESCAPE {
                     self.close_weather(true);
                     self.request_frame();
@@ -412,6 +421,9 @@ impl App {
                 }
                 if (wp.0 & 0xffff) as u32 == WA_INACTIVE && self.weather_open {
                     self.close_weather(false);
+                }
+                if (wp.0 & 0xffff) as u32 == WA_INACTIVE && self.panel_open.is_some() {
+                    self.close_panel(false);
                 }
                 None
             }
@@ -1116,6 +1128,7 @@ impl App {
                                     crate::events::LyricsResult::Found {
                                         lyrics: lyr.clone(),
                                         source: self.st.lyrics.source.clone(),
+                                        alternatives: self.st.lyrics.alternatives.clone(),
                                     },
                                 );
                             }
@@ -1192,6 +1205,17 @@ impl App {
                 }
                 if let Some(hub) = &self.musichub {
                     hub.on_system_volume(self.st.volume.level, muted);
+                }
+            }
+            AppEvent::HubSelectLyricsSource { track_key, source } => {
+                if self.st.lyrics.track_key == track_key && self.st.lyrics.select_source(&source) {
+                    self.schedule_lyrics_deadline();
+                }
+            }
+            AppEvent::HubTrackLyricsOffset { track_key, offset_s } => {
+                if self.st.lyrics.track_key == track_key {
+                    self.st.lyrics.track_offset_s = if offset_s.is_finite() { offset_s.clamp(-10.0, 10.0) } else { 0.0 };
+                    self.schedule_lyrics_deadline();
                 }
             }
             AppEvent::HubWebPush(json_str) => {
@@ -1408,8 +1432,20 @@ impl App {
                     Err(e) => pwarn!("sim: bad settings ({e})"),
                 }
             }
+            AppEvent::Panel { snapshot, done } => {
+                if self.panel_service.as_ref().is_some_and(|svc| svc.is_current(done)) {
+                    self.st.panels.apply(snapshot);
+                    self.request_frame();
+                }
+            }
+            AppEvent::CalendarsUpdated => {
+                self.refresh_settings_window();
+                self.request_frame();
+            }
             AppEvent::Resumed => {
                 self.resumed_at = Some(clock::mono());
+                self.st.store.drain.pause();
+                services::calendars::nudge();
                 // Khi vừa thức dậy, quét lại pin một lượt (spec thiết bị, 5.3).
                 if let Some(s) = &self.services {
                     s.refresh_devices();
@@ -1440,9 +1476,18 @@ impl App {
                 let now = clock::mono();
                 let id = r.id.clone();
                 let was_known = self.st.devices.get(&id).is_some();
-                let announce_source = r.source != notchneik_core::devices::Source::Bluetooth;
+                let announce_source = !matches!(
+                    r.source,
+                    notchneik_core::devices::Source::Bluetooth | notchneik_core::devices::Source::Present
+                );
                 let (name, kind, battery, asleep) = (r.name.clone(), r.kind, r.battery.map(|b| b.percent), r.asleep);
-                if self.st.devices.upsert(r, now) {
+                let changed = self.st.devices.upsert(r, now);
+                if let Some(dev) = self.st.devices.get(&id) {
+                    if self.st.store.drain.see(&dev, now) {
+                        self.store_changed();
+                    }
+                }
+                if changed {
                     self.check_low_battery(&id, now);
                     self.refresh_settings_window();
                     self.request_frame();
@@ -1454,6 +1499,9 @@ impl App {
             }
             AppEvent::DeviceGone { id, source } => {
                 if self.st.devices.gone(&id, source) {
+                    if self.st.devices.get(&id).is_none() {
+                        self.st.store.drain.gone(&id);
+                    }
                     self.refresh_settings_window();
                     self.request_frame();
                 }
@@ -1461,6 +1509,7 @@ impl App {
             AppEvent::Network { online, wifi } => {
                 if online {
                     self.last_wifi = wifi;
+                    services::calendars::nudge();
                     if self.st.weather.is_none() {
                         if let Some(s) = &self.services {
                             s.refresh_weather();

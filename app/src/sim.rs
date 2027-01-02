@@ -7,7 +7,7 @@
 use crate::events::AppEvent;
 use crate::gfx::{Image, ImageData};
 use crate::state::{MediaSession, PowerState};
-use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Source};
+use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Link, Parts, Source, Via};
 use notchneik_core::timeline::Timeline;
 use serde_json::Value;
 
@@ -113,11 +113,22 @@ fn source(s: &str) -> Option<Source> {
         "hid" => Source::HidStandard,
         "bluetooth" => Source::Bluetooth,
         "gamepad" => Source::Gamepad,
+        "present" => Source::Present,
         _ => return None,
     })
 }
 
-/// `{"id","source","name","kind","battery","charging","asleep"}`; phần trăm
+fn via(s: &str) -> Option<Via> {
+    Some(match s {
+        "receiver" => Via::Receiver,
+        "bluetooth" => Via::Bluetooth,
+        "cable" => Via::Cable,
+        "usb" => Via::Usb,
+        _ => return None,
+    })
+}
+
+/// `{"id","source","name","kind","battery","charging","asleep","via","address","left","right","case"}`; phần trăm
 /// lớn hơn 100 sẽ không hợp lệ.
 fn device(d: &Value, byte: impl Fn(&Value) -> Option<u8>) -> Option<DeviceReading> {
     let battery = match d.get("battery") {
@@ -133,7 +144,19 @@ fn device(d: &Value, byte: impl Fn(&Value) -> Option<u8>) -> Option<DeviceReadin
         name: d.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
         kind: serde_json::from_value::<DeviceKind>(d.get("kind")?.clone()).ok()?,
         battery,
+        parts: Parts {
+            left: d.get("left").and_then(&byte),
+            right: d.get("right").and_then(&byte),
+            case: d.get("case").and_then(&byte),
+        },
         asleep: d.get("asleep").and_then(Value::as_bool).unwrap_or(false),
+        link: Link {
+            via: match d.get("via") {
+                Some(v) => Some(via(v.as_str()?)?),
+                None => None,
+            },
+            address: d.get("address").and_then(Value::as_str).map(str::to_string),
+        },
     })
 }
 

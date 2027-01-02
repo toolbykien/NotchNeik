@@ -9,8 +9,10 @@ use crate::musichub_window::sp_auth::{self, SpAuthSession};
 use crate::musichub_window::yt_auth::{self, YtAuthSession};
 use crate::paths;
 use crate::services::http::{self, Client};
-use crate::services::wasapi_player::{PlayerEvent, WasapiPlayer};
+use crate::services::sing::{self, SingProcessor, SingStreamOpener, SingUiStatus};
+use crate::services::wasapi_player::{PcmDecodeReader, PlayerEvent, WasapiPlayer};
 use crate::state::MediaSession;
+use notchneik_core::audio_dsp::{eq_preset_bands, DspConfig};
 use notchneik_core::lrc::Lyrics;
 use notchneik_core::musichub::{
     annotate_recommendations, extract_local_cover, extract_sc_client_id, extract_zing_bundle_url, extract_zing_client_config,
@@ -29,11 +31,17 @@ use notchneik_core::spotify::{
 use notchneik_core::store::{load_json, save_json_atomic};
 use notchneik_core::timeline::Timeline;
 use notchneik_core::urlenc;
+use notchneik_core::ytcipher::{
+    apply_deciphered_signature, extract_adts_from_hls_segment, extract_cipher_plan, extract_player_id, parse_hls_media_segments,
+    pick_best_hls_audio_playlist, player_base_js_url, CipherPlan,
+};
 use notchneik_core::ytmusic::{
-    build_account_menu_body, build_browse_body, build_general_search_body, build_next_body, build_sapisidhash, build_search_body,
-    extract_playlist_browse_id, extract_visitor_data, parse_account_info, parse_browse_result, parse_library_playlists, parse_next_tracks,
-    parse_player_audio_stream, parse_search_collections, parse_search_songs, PlayerProfile, YtAccountInfo, YtSearchFilter, WEB_REMIX_UA,
-    YTM_ACCOUNT_MENU_URL, YTM_BROWSE_URL, YTM_NEXT_URL, YTM_ORIGIN, YTM_SEARCH_URL, YTM_SW_DATA_URL, YT_PLAYER_URL,
+    build_account_menu_body, build_android_vr_album_body, build_browse_body, build_general_search_body, build_next_body, build_sapisidhash,
+    build_search_body, build_signed_web_player_body, extract_playlist_browse_id, extract_visitor_data, parse_account_info,
+    parse_browse_result, parse_library_playlists, parse_next_tracks, parse_player_response, parse_search_collections, parse_search_songs,
+    AudioStream, PlayerProfile, YtAccountInfo, YtSearchFilter, ANDROID_VR_CLIENT_NAME, ANDROID_VR_NEXT_URL, ANDROID_VR_UA, WEB_REMIX_UA,
+    YTM_ACCOUNT_MENU_URL, YTM_BROWSE_URL, YTM_NEXT_URL, YTM_ORIGIN, YTM_PLAYER_URL, YTM_SEARCH_URL, YTM_SW_DATA_URL, YT_IFRAME_API_URL,
+    YT_PLAYER_URL,
 };
 use notchneik_core::{i18n, t, tf};
 use serde::{Deserialize, Serialize};
@@ -58,6 +66,36 @@ const HUB_APP_ID: &str = "NotchNeik.MusicHub";
 const HUB_APP_NAME: &str = "Music Hub";
 
 static VISITOR_CACHE: OnceLock<Mutex<Option<(String, Instant)>>> = OnceLock::new();
+static YT_CIPHER_CACHE: OnceLock<Mutex<Option<(CipherPlan, Instant)>>> = OnceLock::new();
+static YT_AUTH_FOR_STREAM: OnceLock<Mutex<Option<YtAuthSession>>> = OnceLock::new();
+static TRACK_LOUDNESS_CACHE: OnceLock<Mutex<HashMap<String, f32>>> = OnceLock::new();
+
+pub(crate) fn remember_track_loudness(key: &str, loudness_db: Option<f32>) {
+    let Some(db) = loudness_db.filter(|v| v.is_finite()) else {
+        return;
+    };
+    let map = TRACK_LOUDNESS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut g) = map.lock() {
+        if g.len() > 512 {
+            g.clear();
+        }
+        g.insert(key.to_string(), db);
+    }
+}
+
+pub(crate) fn lookup_track_loudness(key: &str) -> Option<f32> {
+    TRACK_LOUDNESS_CACHE
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| g.get(key).copied())
+}
+
+fn sync_global_yt_auth(auth: Option<&YtAuthSession>) {
+    let slot = YT_AUTH_FOR_STREAM.get_or_init(|| Mutex::new(None));
+    if let Ok(mut g) = slot.lock() {
+        *g = auth.cloned();
+    }
+}
 
 /// Lệnh từ giao diện WebView2 gửi xuống dịch vụ thông qua `postMessage`.
 #[derive(Clone, Debug, Deserialize)]
@@ -170,6 +208,55 @@ pub enum HubUiCmd {
     OpenExternal {
         track: HubTrack,
     },
+    SelectLyricsSource {
+        source: String,
+    },
+    AdjustTrackLyricsOffset {
+        #[serde(default)]
+        delta_s: f64,
+        #[serde(default)]
+        reset: bool,
+    },
+    SetDspOptions {
+        #[serde(default)]
+        loudness_norm: Option<bool>,
+        #[serde(default)]
+        soft_fade: Option<bool>,
+        #[serde(default)]
+        gapless: Option<bool>,
+        #[serde(default)]
+        eq_enabled: Option<bool>,
+        #[serde(default)]
+        eq_preset: Option<String>,
+        #[serde(default)]
+        eq_bands: Option<Vec<f32>>,
+    },
+    SetAbLoop {
+        #[serde(default)]
+        point: String,
+    },
+    SetSingVocal {
+        #[serde(default)]
+        enabled: Option<bool>,
+        #[serde(default)]
+        vocal_level: Option<f32>,
+        #[serde(default)]
+        mode: Option<String>,
+    },
+    DownloadSingModel {
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        auto_enable: bool,
+        #[serde(default)]
+        vocal_level: Option<f32>,
+    },
+    CancelSingDownload,
+    UninstallSing,
+    SetSleepTimer {
+        /// `0` = hủy hẹn giờ, `-1` = dừng khi hết bài hiện tại, `> 0` = số phút đếm ngược.
+        minutes: i32,
+    },
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -194,6 +281,7 @@ pub struct HubLyricsDto {
     pub status: &'static str,
     pub synced: bool,
     pub source: String,
+    pub sources: Vec<String>,
     pub lines: Vec<LyricLineDto>,
 }
 
@@ -204,6 +292,7 @@ impl Default for HubLyricsDto {
             status: "idle",
             synced: false,
             source: String::new(),
+            sources: Vec::new(),
             lines: Vec::new(),
         }
     }
@@ -262,6 +351,18 @@ struct HubSnapshot<'a> {
     sp_loading: bool,
     lyrics: &'a HubLyricsDto,
     lyrics_offset_s: f64,
+    track_lyrics_offset_s: f64,
+    loudness_norm: bool,
+    soft_fade: bool,
+    gapless: bool,
+    eq_enabled: bool,
+    eq_preset: &'a str,
+    eq_bands: [f32; 10],
+    ab_loop_a: Option<f64>,
+    ab_loop_b: Option<f64>,
+    sing: SingUiStatus,
+    sleep_remaining_s: Option<u32>,
+    sleep_end_of_track: bool,
     toast: Option<&'a str>,
     toast_seq: u64,
 }
@@ -272,6 +373,7 @@ enum ResolvedAudio {
         source: Box<dyn MediaSource>,
         duration_s: f64,
         ext: &'static str,
+        sing_handle: Option<SingTrackHandle>,
     },
 }
 
@@ -349,6 +451,12 @@ enum WorkerMsg {
         track: HubTrack,
         result: Result<ResolvedAudio, String>,
     },
+    PrefetchReady {
+        gen: u64,
+        track_id: String,
+        resolved: ResolvedAudio,
+        activator: Option<PrefetchActivator>,
+    },
     ArtDecoded {
         track_key: String,
         art: Option<crate::gfx::Image>,
@@ -356,6 +464,12 @@ enum WorkerMsg {
     PlayerOpened {
         duration_s: f64,
     },
+    PlayerGaplessTransition {
+        track_id: String,
+        duration_s: f64,
+    },
+    SingModelDownloadDone(Result<(), String>),
+    SingUninstalled(Result<(), String>),
     PlayerEnded,
     PlayerFailed(String),
     Shutdown,
@@ -752,9 +866,20 @@ struct HubWorker {
     sp_loading: bool,
     sp_gen: u64,
     lyrics: HubLyricsDto,
+    lyrics_alternatives: Vec<(String, Lyrics)>,
     toast: Option<(String, Instant)>,
     toast_seq: u64,
     consecutive_skip_fails: u8,
+    prefetched_next: Option<PrefetchedTrack>,
+    prefetch_in_flight: Option<String>,
+    prefetch_gen: u64,
+    gapless_armed_id: Option<String>,
+
+    sing_auto_enable_after_dl: Option<f32>,
+    ab_point_a: Option<f64>,
+    ab_point_b: Option<f64>,
+    sleep_deadline: Option<Instant>,
+    sleep_end_of_track: bool,
 
     rng_seed: u64,
     play_gen: u64,
@@ -784,12 +909,31 @@ impl HubWorker {
             }
         }
         lib.sanitize();
+        sing::set_mode(&lib.vocal_mode);
+        sing::set_level(lib.vocal_level);
+        if lib.sing_enabled && !sing::is_installed() {
+            lib.sing_enabled = false;
+        }
+        sing::set_on(lib.sing_enabled);
 
         let player = init_wasapi_player(&tx);
+        if let Some(ref p) = player {
+            p.set_dsp_config(DspConfig {
+                loudness_norm: lib.loudness_norm,
+                soft_fade: lib.soft_fade,
+                eq_enabled: lib.eq_enabled,
+                eq_bands_db: lib.eq_bands,
+            });
+            // Gắn cố định `SingProcessor` chuẩn mẫu lên luồng WASAPI (chi phí 0% khi `sing_enabled == false`).
+            p.set_vocal_filter(Some(Box::new(SingProcessor::new())));
+        }
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x9E37_79B9_7F4A_7C15);
+
+        let initial_yt_auth = yt_auth::load_session();
+        sync_global_yt_auth(initial_yt_auth.as_ref());
 
         let w = Self {
             sink,
@@ -833,7 +977,7 @@ impl HubWorker {
             spotify_charts: Vec::new(),
             spotify_charts_fetched: false,
             local_scanning: false,
-            yt_auth: yt_auth::load_session(),
+            yt_auth: initial_yt_auth,
             yt_account: None,
             yt_playlists: Vec::new(),
             yt_loading: false,
@@ -841,12 +985,22 @@ impl HubWorker {
             sp_auth: sp_auth::load_session(),
             sp_account: None,
             sp_playlists: Vec::new(),
-            sp_loading: false,
+            sp_loading: bool::default(),
             sp_gen: 0,
             lyrics: HubLyricsDto::default(),
+            lyrics_alternatives: Vec::new(),
             toast: None,
             toast_seq: 0,
             consecutive_skip_fails: 0,
+            prefetched_next: None,
+            prefetch_in_flight: None,
+            prefetch_gen: 0,
+            gapless_armed_id: None,
+            sing_auto_enable_after_dl: None,
+            ab_point_a: None,
+            ab_point_b: None,
+            sleep_deadline: None,
+            sleep_end_of_track: false,
             rng_seed: seed,
             play_gen: 0,
             search_gen: 0,
@@ -860,9 +1014,9 @@ impl HubWorker {
     fn run(&mut self, rx: Receiver<WorkerMsg>) {
         loop {
             let ext_playing = self.ext_active && self.ext_session.as_ref().is_some_and(|s| s.is_playing());
-            let timeout = if self.playing || self.loading || ext_playing {
+            let timeout = if self.playing || self.loading || ext_playing || sing::is_downloading() {
                 Duration::from_millis(250)
-            } else if self.lib_dirty || self.toast.is_some() {
+            } else if self.lib_dirty || self.toast.is_some() || self.sleep_deadline.is_some() {
                 Duration::from_millis(450)
             } else {
                 Duration::from_secs(30)
@@ -871,6 +1025,7 @@ impl HubWorker {
             match rx.recv_timeout(timeout) {
                 Ok(WorkerMsg::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
                     self.flush_library_now();
+                    sing::shutdown_worker();
                     if let Some(p) = self.player.take() {
                         p.pause();
                     }
@@ -891,40 +1046,80 @@ impl HubWorker {
                 self.push_event_json(json!({ "event": "toast_clear" }));
             }
         }
+        if let Some(deadline) = self.sleep_deadline {
+            if Instant::now() >= deadline {
+                self.sleep_deadline = None;
+                self.sleep_end_of_track = false;
+                if self.playing {
+                    if let Some(ref p) = self.player {
+                        p.pause();
+                    }
+                    self.playing = false;
+                    self.publish_notch_timeline();
+                } else if self.ext_active && self.ext_session.as_ref().is_some_and(|s| s.is_playing()) {
+                    self.sink.send(AppEvent::HubExternalMediaCmd(MediaCmd::PlayPause));
+                }
+                self.show_toast(t!("Sleep timer: playback paused", "Hẹn giờ ngủ: đã tạm dừng phát nhạc"));
+                self.push_full_state();
+            }
+        }
         if self.lib_dirty && self.last_save.elapsed() >= Duration::from_millis(1200) {
             self.flush_library_now();
         }
+        let now_mono = crate::clock::mono();
         if self.playing && self.player_ready {
             self.sample_player_timeline();
+            if self.duration_s > 10.0 && self.duration_s - self.position_s <= 12.0 {
+                self.maybe_arm_gapless_next();
+            }
             if self.last_notch_sync.elapsed() >= Duration::from_secs(2) {
                 self.publish_notch_timeline();
             }
             self.push_tick();
-        } else if self.ext_active {
-            if let Some(ext) = &self.ext_session {
-                if ext.is_playing() {
-                    let now = crate::clock::mono();
-                    let pos = ext.timeline.position_at(now);
-                    self.push_event_json(json!({
-                        "event": "tick",
-                        "position_s": pos,
-                        "duration_s": ext.timeline.duration_s,
-                        "playing": true,
-                        "loading": false,
-                    }));
+        } else {
+            if self.ext_active {
+                if let Some(ext) = &self.ext_session {
+                    if ext.is_playing() {
+                        let pos = ext.timeline.position_at(now_mono);
+                        let sing_st = sing::ui_status();
+                        self.push_event_json(json!({
+                            "event": "tick",
+                            "position_s": pos,
+                            "duration_s": ext.timeline.duration_s,
+                            "playing": true,
+                            "loading": false,
+                            "sleep_remaining_s": self.sleep_remaining_secs(),
+                            "sing_dl_pct": sing_st.download_pct,
+                            "sing_dl_done": sing_st.download_done_bytes,
+                            "sing_dl_total": sing_st.download_total_bytes,
+                            "sing_ai": sing_st.ai_active,
+                            "sing_prep": sing_st.preparing,
+                            "sing_backend": sing_st.backend,
+                        }));
+                    }
                 }
+            } else if sing::is_downloading() {
+                self.push_tick();
             }
         }
     }
 
     fn push_tick(&self) {
         if self.window_open.load(Ordering::Relaxed) {
+            let sing_st = sing::ui_status();
             self.push_event_json(json!({
                 "event": "tick",
                 "position_s": self.position_s,
                 "duration_s": self.duration_s,
                 "playing": self.playing,
                 "loading": self.loading,
+                "sleep_remaining_s": self.sleep_remaining_secs(),
+                "sing_dl_pct": sing_st.download_pct,
+                "sing_dl_done": sing_st.download_done_bytes,
+                "sing_dl_total": sing_st.download_total_bytes,
+                "sing_ai": sing_st.ai_active,
+                "sing_prep": sing_st.preparing,
+                "sing_backend": sing_st.backend,
             }));
         }
     }
@@ -970,6 +1165,7 @@ impl HubWorker {
                 }
             }
             WorkerMsg::SetYtAuth(session) => {
+                sync_global_yt_auth(session.as_ref());
                 self.yt_auth = session;
                 self.yt_account = None;
                 self.yt_playlists.clear();
@@ -988,6 +1184,7 @@ impl HubWorker {
                     if account.is_none() && playlists.is_empty() && self.yt_auth.is_some() {
                         // Phiên cookie đã hết hạn — tự động xóa để người dùng đăng nhập lại.
                         self.yt_auth = None;
+                        sync_global_yt_auth(None);
                         yt_auth::clear_session();
                         self.show_toast(t!(
                             "YouTube Music session expired, please sign in again",
@@ -1141,9 +1338,11 @@ impl HubWorker {
             }
             WorkerMsg::SetLyricsOffset(offset_s) => {
                 self.lyrics_offset_s = offset_s;
+                let track_off = self.current_track_lyrics_offset();
                 self.push_event_json(json!({
                     "event": "lyrics_offset",
                     "lyrics_offset_s": self.lyrics_offset_s,
+                    "track_lyrics_offset_s": track_off,
                 }));
             }
             WorkerMsg::Ui(cmd) => self.handle_ui_cmd(cmd),
@@ -1154,19 +1353,42 @@ impl HubWorker {
                 MediaCmd::Seek(s) => self.seek_to(s),
             },
             WorkerMsg::LyricsUpdated { track_key, result } => {
-                let matches_cur = if self.ext_active {
-                    self.ext_session.as_ref().is_some_and(|e| e.track_key == track_key)
-                } else {
-                    self.current
-                        .as_ref()
-                        .is_some_and(|c| MediaSession::make_track_key(&c.title, &c.artist, &c.album) == track_key)
-                };
+                let matches_cur = self.active_track_key().as_deref() == Some(track_key.as_str());
                 if matches_cur {
+                    match &result {
+                        LyricsResult::Found { alternatives, .. } => {
+                            self.lyrics_alternatives = alternatives.clone();
+                        }
+                        _ => self.lyrics_alternatives.clear(),
+                    }
                     self.lyrics = lyrics_result_to_dto(&track_key, &result);
+                    if let Some(pref_src) = self.lib.track_lyric_sources.get(&track_key).cloned() {
+                        if !pref_src.eq_ignore_ascii_case(&self.lyrics.source) {
+                            if let Some((src, lyr)) = self
+                                .lyrics_alternatives
+                                .iter()
+                                .find(|(s, _)| s.eq_ignore_ascii_case(&pref_src))
+                                .cloned()
+                            {
+                                let all_names = self.lyrics_alternatives.iter().map(|(s, _)| s.clone()).collect();
+                                self.lyrics = lyrics_to_dto(&track_key, &lyr, &src, all_names);
+                                self.sink.send(AppEvent::HubSelectLyricsSource {
+                                    track_key: track_key.clone(),
+                                    source: src,
+                                });
+                            }
+                        }
+                    }
+                    let track_off = self.lib.track_lyric_offsets.get(&track_key).copied().unwrap_or(0.0);
+                    self.sink.send(AppEvent::HubTrackLyricsOffset {
+                        track_key: track_key.clone(),
+                        offset_s: track_off,
+                    });
                     self.push_event_json(json!({
                         "event": "lyrics",
                         "lyrics": self.lyrics,
                         "lyrics_offset_s": self.lyrics_offset_s,
+                        "track_lyrics_offset_s": track_off,
                     }));
                 }
             }
@@ -1190,11 +1412,13 @@ impl HubWorker {
                             self.ext_has_art = false;
                         }
                         if key_changed && !self.playing && !self.loading {
+                            self.lyrics_alternatives.clear();
                             self.lyrics = HubLyricsDto {
                                 track_key: s.track_key.clone(),
                                 status: "loading",
                                 synced: false,
                                 source: String::new(),
+                                sources: Vec::new(),
                                 lines: Vec::new(),
                             };
                         }
@@ -1442,17 +1666,27 @@ impl HubWorker {
                         if track.duration_s > 0 {
                             self.duration_s = track.duration_s as f64;
                         }
+                        self.ab_point_a = None;
+                        self.ab_point_b = None;
+                        self.gapless_armed_id = None;
                         self.current = Some(track.clone());
+                        let loudness_db = lookup_track_loudness(&track.video_id);
                         if let Some(ref player) = self.player {
                             match resolved {
                                 ResolvedAudio::File(audio_path) => {
-                                    player.open_file(audio_path, true);
+                                    player.open_file_with_loudness(audio_path, true, loudness_db);
                                 }
-                                ResolvedAudio::Stream { source, duration_s, ext } => {
+                                ResolvedAudio::Stream {
+                                    source,
+                                    duration_s,
+                                    ext,
+                                    sing_handle,
+                                } => {
                                     if duration_s > 0.5 {
                                         self.duration_s = duration_s;
                                     }
-                                    player.open_source(source, ext, self.duration_s, true);
+                                    let opener = sing_handle.map(|h| Arc::new(h) as Arc<dyn SingStreamOpener>);
+                                    player.open_source_with_loudness(source, ext, self.duration_s, true, loudness_db, opener);
                                 }
                             }
                             self.playing = true;
@@ -1464,6 +1698,7 @@ impl HubWorker {
                             self.mark_dirty();
                             self.publish_notch_session();
                             self.spawn_notch_art_fetch(&track);
+                            self.maybe_prefetch_next();
                             if self.recommendations.len() < 4 || self.recommendations.iter().any(|r| r.track.id == track.id) {
                                 self.recommendations.retain(|r| r.track.id != track.id);
                                 self.spawn_recommendations_for(&track, false);
@@ -1517,6 +1752,23 @@ impl HubWorker {
                     }
                 }
             }
+            WorkerMsg::PrefetchReady {
+                gen,
+                track_id,
+                resolved,
+                activator,
+            } => {
+                if gen == self.prefetch_gen {
+                    self.prefetch_in_flight = None;
+                    if self.queue.first().is_some_and(|q| q.id == track_id) {
+                        self.prefetched_next = Some(PrefetchedTrack {
+                            track_id,
+                            resolved,
+                            activator,
+                        });
+                    }
+                }
+            }
             WorkerMsg::ArtDecoded { track_key, art } => {
                 self.sink.send(AppEvent::HubMediaArt { track_key, art });
             }
@@ -1537,10 +1789,127 @@ impl HubWorker {
                 self.publish_notch_session();
                 self.publish_notch_timeline();
                 self.push_full_state();
+                self.maybe_prefetch_next();
+            }
+            WorkerMsg::PlayerGaplessTransition { track_id, duration_s } => {
+                self.gapless_armed_id = None;
+                self.ab_point_a = None;
+                self.ab_point_b = None;
+                if self.queue.first().is_some_and(|q| q.id == track_id) {
+                    if let Some(prev_cur) = self.current.take() {
+                        self.past_stack.push(prev_cur);
+                        if self.past_stack.len() > 200 {
+                            self.past_stack.remove(0);
+                        }
+                    }
+                    let mut next_trk = self.queue.remove(0);
+                    self.decorate_track(&mut next_trk);
+                    if duration_s > 0.5 {
+                        self.duration_s = duration_s;
+                        if next_trk.duration_s == 0 {
+                            next_trk.duration_s = duration_s.round() as u32;
+                        }
+                    } else if next_trk.duration_s > 0 {
+                        self.duration_s = next_trk.duration_s as f64;
+                    }
+                    self.position_s = 0.0;
+                    self.playing = true;
+                    self.loading = false;
+                    self.player_ready = true;
+                    self.sampled_at = crate::clock::mono();
+
+                    let track_key = MediaSession::make_track_key(&next_trk.title, &next_trk.artist, &next_trk.album);
+                    self.lyrics_alternatives.clear();
+                    self.lyrics = HubLyricsDto {
+                        track_key: track_key.clone(),
+                        status: "loading",
+                        synced: false,
+                        source: String::new(),
+                        sources: Vec::new(),
+                        lines: Vec::new(),
+                    };
+                    let track_off = self.lib.track_lyric_offsets.get(&track_key).copied().unwrap_or(0.0);
+                    self.sink.send(AppEvent::HubTrackLyricsOffset {
+                        track_key,
+                        offset_s: track_off,
+                    });
+
+                    let now_unix = crate::clock::unix_now();
+                    let hour = crate::clock::local_now().hour;
+                    self.lib.record_play(&next_trk, now_unix, hour);
+                    self.current = Some(next_trk.clone());
+                    self.mark_dirty();
+                    self.publish_notch_session();
+                    self.publish_notch_timeline();
+                    self.spawn_notch_art_fetch(&next_trk);
+                    self.push_full_state();
+                    self.maybe_prefetch_next();
+                }
+            }
+            WorkerMsg::SingModelDownloadDone(res) => {
+                match res {
+                    Ok(()) => {
+                        if let Some(target_lvl) = self.sing_auto_enable_after_dl.take() {
+                            self.lib.sing_enabled = true;
+                            self.lib.vocal_level = target_lvl.clamp(0.0, 0.95);
+                            sing::set_level(self.lib.vocal_level);
+                            sing::set_on(true);
+                            self.mark_dirty();
+                            self.show_toast(t!(
+                                "Sing installed — Vocal separation enabled!",
+                                "Đã cài đặt xong Sing và bật tách lời Karaoke!"
+                            ));
+                        } else {
+                            self.show_toast(t!("Sing vocal engine ready!", "Đã tải xong bộ tách lời Sing!"));
+                        }
+                    }
+                    Err(e) if e == "cancelled" => {
+                        self.sing_auto_enable_after_dl = None;
+                        self.show_toast(t!("Sing download cancelled", "Đã huỷ tải bộ tách lời Sing"));
+                    }
+                    Err(e) => {
+                        self.sing_auto_enable_after_dl = None;
+                        crate::pwarn!("musichub: Sing install failed ({e})");
+                        self.show_toast(t!(
+                            "Could not install Sing vocal engine, please check your connection",
+                            "Không tải được bộ tách lời Sing, vui lòng kiểm tra kết nối mạng"
+                        ));
+                    }
+                }
+                self.push_full_state();
+            }
+            WorkerMsg::SingUninstalled(res) => {
+                self.lib.sing_enabled = false;
+                self.mark_dirty();
+                match res {
+                    Ok(()) => self.show_toast(t!(
+                        "Removed Sing models and ONNX Runtime files",
+                        "Đã gỡ bộ mô hình tách lời Sing và giải phóng dung lượng"
+                    )),
+                    Err(e) => {
+                        crate::pwarn!("musichub: Sing uninstall failed ({e})");
+                        self.show_toast(t!("Could not remove all Sing files right now", "Chưa thể xoá hết tệp Sing lúc này"));
+                    }
+                }
+                self.push_full_state();
             }
             WorkerMsg::PlayerEnded => {
                 if self.player_ready {
-                    self.play_next_in_flow(true);
+                    if self.sleep_end_of_track {
+                        self.sleep_end_of_track = false;
+                        self.sleep_deadline = None;
+                        self.playing = false;
+                        self.position_s = 0.0;
+                        self.sampled_at = crate::clock::mono();
+                        self.publish_notch_timeline();
+                        self.show_toast(t!(
+                            "Sleep timer: stopped at end of song",
+                            "Hẹn giờ ngủ: đã dừng sau khi hết bài hát"
+                        ));
+                        self.push_full_state();
+                    } else {
+                        self.play_next_in_flow(true);
+                    }
                 }
             }
             WorkerMsg::PlayerFailed(msg) => {
@@ -1746,6 +2115,7 @@ impl HubWorker {
                 self.show_toast(t!("Added to queue", "Đã thêm vào hàng đợi"));
                 self.publish_notch_session();
                 self.push_full_state();
+                self.maybe_prefetch_next();
             }
             HubUiCmd::PlayQueueIndex { index } => {
                 if index < self.queue.len() {
@@ -1769,6 +2139,7 @@ impl HubWorker {
                     self.queue.remove(index);
                     self.publish_notch_session();
                     self.push_full_state();
+                    self.maybe_prefetch_next();
                 }
             }
             HubUiCmd::PlayPastIndex { index } => {
@@ -1796,11 +2167,14 @@ impl HubWorker {
                     self.queue.insert(to, item);
                     self.publish_notch_session();
                     self.push_full_state();
+                    self.maybe_prefetch_next();
                 }
             }
             HubUiCmd::ClearQueue => {
                 self.past_stack.clear();
                 self.queue.clear();
+                self.prefetched_next = None;
+                self.prefetch_in_flight = None;
                 self.publish_notch_session();
                 self.push_full_state();
             }
@@ -1961,7 +2335,374 @@ impl HubWorker {
                 }
                 _ => {}
             },
+            HubUiCmd::SelectLyricsSource { source } => {
+                let Some(track_key) = self.active_track_key() else {
+                    return;
+                };
+                if let Some((src, lyr)) = self
+                    .lyrics_alternatives
+                    .iter()
+                    .find(|(s, _)| s.eq_ignore_ascii_case(source.trim()))
+                    .cloned()
+                {
+                    let all_names = self.lyrics_alternatives.iter().map(|(s, _)| s.clone()).collect();
+                    self.lyrics = lyrics_to_dto(&track_key, &lyr, &src, all_names);
+                    self.lib.track_lyric_sources.insert(track_key.clone(), src.clone());
+                    self.mark_dirty();
+                    self.sink.send(AppEvent::HubSelectLyricsSource {
+                        track_key: track_key.clone(),
+                        source: src,
+                    });
+                    let track_off = self.current_track_lyrics_offset();
+                    self.push_event_json(json!({
+                        "event": "lyrics",
+                        "lyrics": self.lyrics,
+                        "lyrics_offset_s": self.lyrics_offset_s,
+                        "track_lyrics_offset_s": track_off,
+                    }));
+                }
+            }
+            HubUiCmd::AdjustTrackLyricsOffset { delta_s, reset } => {
+                let Some(track_key) = self.active_track_key() else {
+                    return;
+                };
+                let next_off = if reset {
+                    0.0
+                } else {
+                    let cur = self.lib.track_lyric_offsets.get(&track_key).copied().unwrap_or(0.0);
+                    let d = if delta_s.is_finite() { delta_s } else { 0.0 };
+                    ((cur + d) * 10.0).round() / 10.0
+                }
+                .clamp(-10.0, 10.0);
+                if next_off.abs() < 0.01 {
+                    self.lib.track_lyric_offsets.remove(&track_key);
+                } else {
+                    self.lib.track_lyric_offsets.insert(track_key.clone(), next_off);
+                }
+                self.mark_dirty();
+                self.sink.send(AppEvent::HubTrackLyricsOffset {
+                    track_key,
+                    offset_s: next_off,
+                });
+                self.push_event_json(json!({
+                    "event": "lyrics_offset",
+                    "lyrics_offset_s": self.lyrics_offset_s,
+                    "track_lyrics_offset_s": next_off,
+                }));
+            }
+            HubUiCmd::SetDspOptions {
+                loudness_norm,
+                soft_fade,
+                gapless,
+                eq_enabled,
+                eq_preset,
+                eq_bands,
+            } => {
+                if let Some(v) = loudness_norm {
+                    self.lib.loudness_norm = v;
+                }
+                if let Some(v) = soft_fade {
+                    self.lib.soft_fade = v;
+                }
+                if let Some(v) = gapless {
+                    self.lib.gapless = v;
+                    if !v {
+                        self.gapless_armed_id = None;
+                        if let Some(ref p) = self.player {
+                            p.clear_gapless();
+                        }
+                    }
+                }
+                if let Some(v) = eq_enabled {
+                    self.lib.eq_enabled = v;
+                }
+                if let Some(preset) = eq_preset {
+                    let clean = preset.trim().to_ascii_lowercase();
+                    if let Some(bands) = eq_preset_bands(&clean) {
+                        self.lib.eq_bands = bands;
+                        self.lib.eq_preset = clean;
+                    } else {
+                        self.lib.eq_preset = "custom".to_string();
+                    }
+                }
+                if let Some(bands_vec) = eq_bands {
+                    if bands_vec.len() == 10 {
+                        for (dst, &src) in self.lib.eq_bands.iter_mut().zip(bands_vec.iter()) {
+                            *dst = if src.is_finite() { src.clamp(-12.0, 12.0) } else { 0.0 };
+                        }
+                        self.lib.eq_preset = "custom".to_string();
+                    }
+                }
+                self.mark_dirty();
+                if let Some(ref p) = self.player {
+                    p.set_dsp_config(DspConfig {
+                        loudness_norm: self.lib.loudness_norm,
+                        soft_fade: self.lib.soft_fade,
+                        eq_enabled: self.lib.eq_enabled,
+                        eq_bands_db: self.lib.eq_bands,
+                    });
+                }
+                self.push_full_state();
+            }
+            HubUiCmd::SetAbLoop { point } => {
+                if self.player_ready {
+                    self.sample_player_timeline();
+                }
+                let pos = self.position_s.max(0.0);
+                match point.trim().to_ascii_lowercase().as_str() {
+                    "a" => {
+                        self.ab_point_a = Some(pos);
+                        if self.ab_point_b.is_some_and(|b| b <= pos + 0.3) {
+                            self.ab_point_b = None;
+                        }
+                    }
+                    "b" => {
+                        let a = self.ab_point_a.unwrap_or(0.0);
+                        if pos > a + 0.3 {
+                            self.ab_point_a = Some(a);
+                            self.ab_point_b = Some(pos);
+                        }
+                    }
+                    _ => {
+                        self.ab_point_a = None;
+                        self.ab_point_b = None;
+                    }
+                }
+                if let Some(ref p) = self.player {
+                    let pair = match (self.ab_point_a, self.ab_point_b) {
+                        (Some(a), Some(b)) if b > a + 0.3 => Some((a, b)),
+                        _ => None,
+                    };
+                    p.set_ab_loop(pair);
+                }
+                self.push_full_state();
+            }
+            HubUiCmd::SetSingVocal {
+                enabled,
+                vocal_level,
+                mode,
+            } => {
+                let next_mode = match mode.as_deref() {
+                    Some(m) if m.trim().eq_ignore_ascii_case("lead") => "lead".to_string(),
+                    Some(_) => "all".to_string(),
+                    None => self.lib.vocal_mode.clone(),
+                };
+                let clean_lvl = vocal_level.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+                let want_enabled = match enabled {
+                    Some(b) => b,
+                    None => match clean_lvl {
+                        Some(v) => v < 0.995,
+                        None => self.lib.sing_enabled,
+                    },
+                };
+
+                self.lib.vocal_mode = next_mode.clone();
+                sing::set_mode(&next_mode);
+
+                if want_enabled && !sing::is_installed() {
+                    self.lib.sing_enabled = false;
+                    sing::set_on(false);
+                    let desired =
+                        clean_lvl
+                            .filter(|v| *v < 0.995)
+                            .unwrap_or(if self.lib.vocal_level < 0.995 { self.lib.vocal_level } else { 0.0 });
+                    if sing::is_downloading() {
+                        self.sing_auto_enable_after_dl = Some(desired);
+                        self.show_toast(&tf!(
+                            "Downloading Sing engine ({}%)… Will enable automatically!",
+                            "Đang tải bộ tách lời Sing ({}%)… Sẽ tự động bật ngay khi hoàn tất!",
+                            sing::progress_pct()
+                        ));
+                    } else {
+                        let need_bytes = sing::remaining_download_bytes(sing::model_for_mode(&next_mode));
+                        let need_mb = ((need_bytes as f64) / (1024.0 * 1024.0)).ceil().max(1.0) as u32;
+                        self.push_event_json(json!({
+                            "event": "prompt_sing_download",
+                            "mode": self.lib.vocal_mode,
+                            "size_mb": need_mb,
+                            "desired_level": desired,
+                        }));
+                    }
+                    self.mark_dirty();
+                    self.push_full_state();
+                    return;
+                }
+
+                self.lib.sing_enabled = want_enabled;
+                if let Some(v) = clean_lvl {
+                    self.lib.vocal_level = v;
+                } else if want_enabled && self.lib.vocal_level >= 0.995 {
+                    self.lib.vocal_level = 0.0;
+                }
+                sing::set_level(self.lib.vocal_level);
+                sing::set_on(self.lib.sing_enabled);
+                self.mark_dirty();
+                self.push_full_state();
+            }
+            HubUiCmd::DownloadSingModel {
+                mode,
+                auto_enable,
+                vocal_level,
+            } => {
+                if let Some(m) = mode {
+                    let clean = if m.trim().eq_ignore_ascii_case("lead") { "lead" } else { "all" };
+                    self.lib.vocal_mode = clean.to_string();
+                }
+                if auto_enable {
+                    let desired = vocal_level.filter(|v| v.is_finite() && *v < 0.995).unwrap_or(0.0).clamp(0.0, 0.95);
+                    self.sing_auto_enable_after_dl = Some(desired);
+                }
+                let tx = self.tx.clone();
+                let dl_mode = self.lib.vocal_mode.clone();
+                if sing::spawn_model_install(Some(&dl_mode), move |res| {
+                    let _ = tx.send(WorkerMsg::SingModelDownloadDone(res));
+                }) {
+                    self.show_toast(t!(
+                        "Downloading ONNX Runtime (DirectML GPU) + MDX-Net model…",
+                        "Đang tải ONNX Runtime (DirectML GPU) + mô hình tách lời MDX-Net…"
+                    ));
+                }
+                self.mark_dirty();
+                self.push_full_state();
+            }
+            HubUiCmd::CancelSingDownload => {
+                self.sing_auto_enable_after_dl = None;
+                sing::cancel_download();
+                self.push_full_state();
+            }
+            HubUiCmd::UninstallSing => {
+                self.lib.sing_enabled = false;
+                let tx = self.tx.clone();
+                std::thread::Builder::new()
+                    .name("notchneik-sing-uninstall".into())
+                    .spawn(move || {
+                        let res = sing::uninstall_all().map_err(|e| e.to_string());
+                        let _ = tx.send(WorkerMsg::SingUninstalled(res));
+                    })
+                    .ok();
+                self.mark_dirty();
+                self.push_full_state();
+            }
+            HubUiCmd::SetSleepTimer { minutes } => {
+                if minutes < 0 {
+                    self.sleep_deadline = None;
+                    self.sleep_end_of_track = true;
+                    if let Some(ref p) = self.player {
+                        p.clear_gapless();
+                    }
+                    self.gapless_armed_id = None;
+                    self.show_toast(t!(
+                        "Sleep timer: will stop at end of current track",
+                        "Hẹn giờ ngủ: sẽ dừng khi hết bài hiện tại"
+                    ));
+                } else if minutes == 0 {
+                    self.sleep_deadline = None;
+                    self.sleep_end_of_track = false;
+                    self.show_toast(t!("Sleep timer cancelled", "Đã tắt hẹn giờ ngủ"));
+                } else {
+                    let mins = (minutes as u64).min(24 * 60);
+                    self.sleep_end_of_track = false;
+                    self.sleep_deadline = Some(Instant::now() + Duration::from_secs(mins * 60));
+                    self.show_toast(&tf!("Sleep timer set for {} min", "Đã đặt hẹn giờ ngủ sau {} phút", mins));
+                }
+                self.push_full_state();
+            }
         }
+    }
+
+    fn sleep_remaining_secs(&self) -> Option<u32> {
+        self.sleep_deadline
+            .and_then(|dl| dl.checked_duration_since(Instant::now()))
+            .map(|d| d.as_secs().min(u32::MAX as u64) as u32)
+    }
+
+    fn cached_file_for_track(&self, track: &HubTrack) -> Option<PathBuf> {
+        match track.source {
+            TrackSource::Local => {
+                let p = PathBuf::from(&track.file_path);
+                p.is_file().then_some(p)
+            }
+            TrackSource::YtMusic if !track.video_id.is_empty() => {
+                let p = paths::audio_cache_dir().join(format!("{}.m4a", track.video_id));
+                p.is_file().then_some(p)
+            }
+            TrackSource::ZingMp3 if !track.video_id.is_empty() => {
+                let p = paths::audio_cache_dir().join(format!("zing_{}.mp3", track.video_id));
+                p.is_file().then_some(p)
+            }
+            TrackSource::SoundCloud if !track.video_id.is_empty() => {
+                let mp3 = paths::audio_cache_dir().join(format!("sc_{}.mp3", track.video_id));
+                if mp3.is_file() {
+                    Some(mp3)
+                } else {
+                    let m4a = paths::audio_cache_dir().join(format!("sc_{}.m4a", track.video_id));
+                    m4a.is_file().then_some(m4a)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn maybe_arm_gapless_next(&mut self) {
+        if !self.lib.gapless || self.sleep_end_of_track || self.lib.repeat == RepeatMode::One {
+            return;
+        }
+        let Some(next_track) = self.queue.first() else {
+            return;
+        };
+        if self.gapless_armed_id.as_deref() == Some(next_track.id.as_str()) {
+            return;
+        }
+        let Some(ref player) = self.player else {
+            return;
+        };
+        if next_track.source == TrackSource::Local {
+            let p = PathBuf::from(&next_track.file_path);
+            if p.is_file() {
+                player.queue_gapless_file(next_track.id.clone(), p, None);
+                self.gapless_armed_id = Some(next_track.id.clone());
+            }
+            return;
+        }
+        if self.prefetched_next.as_ref().is_some_and(|p| p.track_id == next_track.id) {
+            if let Some(pref) = self.prefetched_next.take() {
+                if let Some(act) = pref.activator {
+                    act.activate();
+                }
+                let loudness_db = lookup_track_loudness(&next_track.video_id);
+                match pref.resolved {
+                    ResolvedAudio::File(path) => {
+                        player.queue_gapless_file(pref.track_id.clone(), path, loudness_db);
+                    }
+                    ResolvedAudio::Stream {
+                        source,
+                        duration_s,
+                        ext,
+                        sing_handle,
+                    } => {
+                        let opener = sing_handle.map(|h| Arc::new(h) as Arc<dyn SingStreamOpener>);
+                        player.queue_gapless_source(pref.track_id.clone(), source, ext, duration_s, loudness_db, opener);
+                    }
+                }
+                self.gapless_armed_id = Some(pref.track_id);
+            }
+        }
+    }
+
+    fn active_track_key(&self) -> Option<String> {
+        if self.ext_active {
+            self.ext_session.as_ref().map(|e| e.track_key.clone())
+        } else {
+            self.current
+                .as_ref()
+                .map(|c| MediaSession::make_track_key(&c.title, &c.artist, &c.album))
+        }
+    }
+
+    fn current_track_lyrics_offset(&self) -> f64 {
+        self.active_track_key()
+            .and_then(|k| self.lib.track_lyric_offsets.get(&k).copied())
+            .unwrap_or(0.0)
     }
 
     // ------------------------------------------------------------ Điều khiển phát & hàng đợi
@@ -1989,20 +2730,32 @@ impl HubWorker {
         self.player_ready = false;
         self.retried_ytdlp = false;
 
-        if let Some(p) = &self.player {
-            p.pause();
+        let has_instant_ready = track.source == TrackSource::Local
+            || self.prefetched_next.as_ref().is_some_and(|p| p.track_id == track.id)
+            || self.cached_file_for_track(&track).is_some();
+        if !has_instant_ready {
+            if let Some(p) = &self.player {
+                p.pause();
+            }
         }
 
         let track_key = MediaSession::make_track_key(&track.title, &track.artist, &track.album);
         if self.lyrics.track_key != track_key {
+            self.lyrics_alternatives.clear();
             self.lyrics = HubLyricsDto {
                 track_key: track_key.clone(),
                 status: "loading",
                 synced: false,
                 source: String::new(),
+                sources: Vec::new(),
                 lines: Vec::new(),
             };
         }
+        let track_off = self.lib.track_lyric_offsets.get(&track_key).copied().unwrap_or(0.0);
+        self.sink.send(AppEvent::HubTrackLyricsOffset {
+            track_key: track_key.clone(),
+            offset_s: track_off,
+        });
 
         self.current = Some(track.clone());
         self.loading = true;
@@ -2029,6 +2782,23 @@ impl HubWorker {
             return;
         }
 
+        // Nếu bài hát này đã được tải trước 2 block đầu (~20 giây âm thanh) trong `prefetched_next`,
+        // kích hoạt luồng tải nền ngay và phát tức thì với độ trễ mạng 0 ms!
+        if let Some(pref) = self.prefetched_next.take() {
+            if pref.track_id == track.id {
+                if let Some(act) = pref.activator {
+                    act.activate();
+                }
+                crate::pinfo!("musichub: instant start from prefetched buffer for {}", track.id);
+                let _ = self.tx.send(WorkerMsg::StreamResolved {
+                    gen,
+                    track,
+                    result: Ok(pref.resolved),
+                });
+                return;
+            }
+        }
+
         let tx = self.tx.clone();
         std::thread::Builder::new()
             .name("notchneik-musichub-stream".into())
@@ -2041,6 +2811,56 @@ impl HubWorker {
                     _ => resolve_ytmusic_stream(&track.video_id),
                 };
                 let _ = tx.send(WorkerMsg::StreamResolved { gen, track, result: res });
+            })
+            .ok();
+    }
+
+    /// Tải sẵn 2 block đầu (`64 KB + 256 KB` ≈ 20 giây âm thanh) của bài hát đứng đầu hàng đợi
+    /// để chuyển bài kế tiếp tức thì mà không ngốn RAM tải cả bài khi chưa phát tới.
+    fn maybe_prefetch_next(&mut self) {
+        let Some(next_track) = self.queue.first().cloned() else {
+            self.prefetched_next = None;
+            self.prefetch_in_flight = None;
+            return;
+        };
+        if next_track.source == TrackSource::Local || !next_track.is_valid() {
+            return;
+        }
+        if self.prefetched_next.as_ref().is_some_and(|p| p.track_id == next_track.id) {
+            return;
+        }
+        if self.prefetch_in_flight.as_deref() == Some(next_track.id.as_str()) {
+            return;
+        }
+        self.prefetched_next = None;
+        self.prefetch_gen = self.prefetch_gen.wrapping_add(1);
+        let gen = self.prefetch_gen;
+        let track_id = next_track.id.clone();
+        self.prefetch_in_flight = Some(track_id.clone());
+        let tx = self.tx.clone();
+
+        std::thread::Builder::new()
+            .name("notchneik-musichub-prefetch".into())
+            .spawn(move || {
+                super::background_thread();
+                let _mta = http::MtaGuard::new();
+                let res = match next_track.source {
+                    TrackSource::YtMusic => resolve_ytmusic_stream_with_mode(&next_track.video_id, true),
+                    TrackSource::ZingMp3 => resolve_zing_stream(&next_track.video_id).map(|r| (r, None)),
+                    TrackSource::SoundCloud => resolve_soundcloud_stream(&next_track.video_id).map(|r| (r, None)),
+                    TrackSource::Spotify | TrackSource::AppleMusic | TrackSource::NhacCuaTui => {
+                        resolve_spotify_bridge_stream(&next_track).map(|r| (r, None))
+                    }
+                    _ => return,
+                };
+                if let Ok((resolved, activator)) = res {
+                    let _ = tx.send(WorkerMsg::PrefetchReady {
+                        gen,
+                        track_id,
+                        resolved,
+                        activator,
+                    });
+                }
             })
             .ok();
     }
@@ -2528,6 +3348,18 @@ impl HubWorker {
             sp_loading: self.sp_loading,
             lyrics: &self.lyrics,
             lyrics_offset_s: self.lyrics_offset_s,
+            track_lyrics_offset_s: self.current_track_lyrics_offset(),
+            loudness_norm: self.lib.loudness_norm,
+            soft_fade: self.lib.soft_fade,
+            gapless: self.lib.gapless,
+            eq_enabled: self.lib.eq_enabled,
+            eq_preset: &self.lib.eq_preset,
+            eq_bands: self.lib.eq_bands,
+            ab_loop_a: self.ab_point_a,
+            ab_loop_b: self.ab_point_b,
+            sing: sing::ui_status(),
+            sleep_remaining_s: self.sleep_remaining_secs(),
+            sleep_end_of_track: self.sleep_end_of_track,
             toast: self.toast.as_ref().map(|(m, _)| m.as_str()),
             toast_seq: self.toast_seq,
         };
@@ -2970,6 +3802,35 @@ impl HubWorker {
                     if let Ok(resp) = ytm_post_json(&client, YTM_BROWSE_URL, &body, auth.as_ref()) {
                         if resp.status == 200 {
                             parsed = parse_browse_result(&resp.body);
+                        }
+                    }
+                }
+                // Với playlist dạng Album (`OLAK5uy_...`), ưu tiên lấy danh sách bản thu âm studio sạch
+                // từ `ANDROID_VR` `/next` thay vì MV có intro/hội thoại mà `WEB_REMIX` hay trả về.
+                let raw_album_pl = browse_id.strip_prefix("VL").unwrap_or(&browse_id);
+                if raw_album_pl.starts_with("OLAK5uy_") {
+                    if let Ok(vr_client) = Client::new(ANDROID_VR_UA) {
+                        let vr_body = build_android_vr_album_body(raw_album_pl);
+                        if let Ok(vr_resp) = vr_client.post_json_with_headers(
+                            ANDROID_VR_NEXT_URL,
+                            &vr_body,
+                            &[("X-YouTube-Client-Name", ANDROID_VR_CLIENT_NAME)],
+                            Duration::from_secs(8),
+                        ) {
+                            if vr_resp.status == 200 {
+                                let studio_tracks = parse_next_tracks(&vr_resp.body, "");
+                                if !studio_tracks.is_empty() && studio_tracks.len() >= parsed.tracks.len() {
+                                    parsed.tracks = studio_tracks;
+                                } else if studio_tracks.len() == parsed.tracks.len() {
+                                    for (dst, src) in parsed.tracks.iter_mut().zip(studio_tracks) {
+                                        dst.video_id = src.video_id;
+                                        dst.id = format!("yt:{}", dst.video_id);
+                                        if src.duration_s > 0 {
+                                            dst.duration_s = src.duration_s;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -3527,6 +4388,7 @@ fn init_wasapi_player(tx: &Sender<WorkerMsg>) -> Option<WasapiPlayer> {
     match WasapiPlayer::start(move |ev| {
         let msg = match ev {
             PlayerEvent::Opened { duration_s } => WorkerMsg::PlayerOpened { duration_s },
+            PlayerEvent::GaplessTransition { track_id, duration_s } => WorkerMsg::PlayerGaplessTransition { track_id, duration_s },
             PlayerEvent::Ended => WorkerMsg::PlayerEnded,
             PlayerEvent::Failed(e) => WorkerMsg::PlayerFailed(e),
         };
@@ -3569,9 +4431,53 @@ fn invalidate_visitor_data() {
     }
 }
 
+/// Đoạn đầu tiên nhỏ gọn (64 KB): chứa trọn `ftyp + moov + sidx` và ~4 giây âm thanh AAC đầu tiên
+/// giúp decoder khởi động phát gần như tức thì (~40–80 ms).
+const FIRST_CHUNK_SIZE: u64 = 64 * 1024;
+/// Các đoạn tiếp theo tải theo khối 256 KB bằng tối đa 4 luồng song song.
 const STREAM_CHUNK_SIZE: u64 = 256 * 1024;
 const FULL_CACHE_LIMIT_BYTES: u64 = 16 * 1024 * 1024;
-const PREFETCH_AHEAD_CHUNKS: usize = 10;
+/// Với các bản mix / album dài trên 40 MB, dùng cửa sổ trượt trên sparse file (chỉ giữ vùng quanh con trỏ phát).
+const WINDOWED_STREAM_BYTES: u64 = 40 * 1024 * 1024;
+const PREFETCH_AHEAD_CHUNKS: usize = 12;
+const WINDOW_BEHIND_CHUNKS: usize = 10;
+/// Số đoạn tải sẵn cho bài hát kế tiếp trong hàng đợi (`64 KB + 256 KB` ≈ 20 giây nhạc).
+const PREFETCH_HEAD_CHUNKS: usize = 2;
+/// Số lần xoay `visitorData` mới tối đa cho `VISIONOS` khi YouTube cắt HTTP 403 sau 1–2 MB.
+const VISIONOS_VISITOR_ROTATIONS: usize = 3;
+
+fn chunk_byte_start(idx: usize) -> u64 {
+    if idx == 0 {
+        0
+    } else {
+        FIRST_CHUNK_SIZE + (idx as u64 - 1) * STREAM_CHUNK_SIZE
+    }
+}
+
+fn chunk_byte_end_inclusive(idx: usize, total_len: u64) -> u64 {
+    let raw_end = if idx == 0 {
+        FIRST_CHUNK_SIZE - 1
+    } else {
+        FIRST_CHUNK_SIZE + (idx as u64) * STREAM_CHUNK_SIZE - 1
+    };
+    raw_end.min(total_len.saturating_sub(1))
+}
+
+fn chunk_index_of(byte_pos: u64) -> usize {
+    if byte_pos < FIRST_CHUNK_SIZE {
+        0
+    } else {
+        1 + ((byte_pos - FIRST_CHUNK_SIZE) / STREAM_CHUNK_SIZE) as usize
+    }
+}
+
+fn chunk_count_for(total_len: u64) -> usize {
+    if total_len == 0 {
+        1
+    } else {
+        chunk_index_of(total_len - 1) + 1
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RangeMode {
@@ -3590,49 +4496,104 @@ enum ChunkState {
 }
 
 struct ProgressiveState {
+    blocks: Vec<Option<Arc<[u8]>>>,
     chunks: Vec<ChunkState>,
     priority: Option<usize>,
     playhead: usize,
+    head_only: bool,
     cancelled: bool,
     cache_saved: bool,
-    writer: fs::File,
 }
 
-/// Đánh dấu tệp tạm là sparse file trên NTFS (best-effort) để `set_len(total_len)` +
-/// ghi tại cuối tệp (khi `symphonia` đọc `moov`/tag cuối bài dài > 50 MB) không bị
-/// Windows zero-fill đồng bộ cả trăm MB gây khựng lúc mở bài.
-fn try_mark_sparse(file: &fs::File) {
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::IO::DeviceIoControl;
-    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
-    let mut bytes_returned: u32 = 0;
-    unsafe {
-        let _ = DeviceIoControl(
-            HANDLE(file.as_raw_handle()),
-            FSCTL_SET_SPARSE,
-            None,
-            0,
-            None,
-            0,
-            Some(&mut bytes_returned),
-            None,
-        );
+/// Tay cầm kích hoạt bộ đệm tải trước (chuyển từ chỉ giữ 2 đoạn đầu sang tải toàn bài khi bài bắt đầu phát).
+#[derive(Clone)]
+struct PrefetchActivator {
+    shared: Arc<(Mutex<ProgressiveState>, Condvar)>,
+}
+
+impl PrefetchActivator {
+    fn activate(&self) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut st) = lock.lock() {
+            st.head_only = false;
+            cvar.notify_all();
+        }
     }
 }
 
-/// Nguồn phát trực tuyến theo đoạn (Progressive HTTP Range `MediaSource`):
-/// - Chỉ cần tải xong đoạn đầu tiên (256 KB, ~150ms) là `WasapiPlayer` phát ngay lập tức
-///   dù bài hát dài 3 phút hay 3 tiếng!
-/// - Các luồng nền tự động tải trước 10 đoạn (~2.5 MB) phía trước con trỏ phát; khi người dùng
-///   tua tới bất kỳ vị trí nào, đoạn tại vị trí tua được ưu tiên tải ngay tức thì.
-/// - Bài ngắn/vừa (≤ 16 MB) được tự động lưu nguyên vẹn vào bộ nhớ đệm đĩa để lần sau phát 0ms.
+struct PrefetchedTrack {
+    track_id: String,
+    resolved: ResolvedAudio,
+    activator: Option<PrefetchActivator>,
+}
+
+#[derive(Clone)]
+struct ProgressiveSingHandle {
+    total_len: u64,
+    cache_path: PathBuf,
+    ext: &'static str,
+    duration_s: f64,
+    shared: Arc<(Mutex<ProgressiveState>, Condvar)>,
+}
+
+#[derive(Clone)]
+struct HlsSingHandle {
+    shared: Arc<(Mutex<HlsStreamState>, Condvar)>,
+    total_segs: usize,
+    ext: &'static str,
+    duration_s: f64,
+}
+
+#[derive(Clone)]
+enum SingTrackHandle {
+    Progressive(ProgressiveSingHandle),
+    Hls(HlsSingHandle),
+}
+
+impl SingStreamOpener for SingTrackHandle {
+    fn open_reader(&self) -> Result<PcmDecodeReader, String> {
+        match self {
+            SingTrackHandle::Progressive(h) => {
+                // Luôn đọc trực tiếp từ bộ đệm khối RAM `h.shared` bằng `open_source`
+                // để có 0 ms I/O đĩa và khớp 100% cơ chế nhảy `sidx` với `WasapiPlayer` khi tua.
+                let src = Box::new(ProgressiveHttpSource {
+                    total_len: h.total_len,
+                    pos: 0,
+                    cache_path: h.cache_path.clone(),
+                    ext: h.ext,
+                    shared: Arc::clone(&h.shared),
+                    is_primary: false,
+                });
+                PcmDecodeReader::open_source(src, h.ext, h.duration_s)
+            }
+            SingTrackHandle::Hls(h) => {
+                let src = Box::new(ProgressiveHlsSource {
+                    shared: Arc::clone(&h.shared),
+                    total_segs: h.total_segs,
+                    cur_seg: 0,
+                    cur_buf: Arc::new(Vec::new()),
+                    cur_off: 0,
+                    is_primary: false,
+                });
+                PcmDecodeReader::open_source(src, h.ext, h.duration_s)
+            }
+        }
+    }
+}
+
+/// Nguồn phát trực tuyến bộ đệm khối trong RAM (tương đương `Aeri/src/stream.rs`):
+/// - Đoạn đầu chỉ **64 KB** giúp `WasapiPlayer` khởi động phát ngay lập tức (~40–80ms).
+/// - Lưu trực tiếp các khối 256 KB trong RAM (`Vec<Option<Arc<[u8]>>>`): **0 ms I/O đĩa** khi
+///   `WasapiPlayer` và luồng tách lời `sing-feed` cùng giải mã song song trên 1 nguồn chia sẻ!
+/// - Hỗ trợ chế độ `head_only` (chỉ giữ 2 khối đầu cho bài kế tiếp), cửa sổ trượt RAM cho bài > 40 MB,
+///   và ghi cache đĩa một lần duy nhất ở nền sau khi tải trọn bài `<= 16 MB`.
 struct ProgressiveHttpSource {
     total_len: u64,
     pos: u64,
-    reader: fs::File,
-    temp_path: PathBuf,
+    cache_path: PathBuf,
+    ext: &'static str,
     shared: Arc<(Mutex<ProgressiveState>, Condvar)>,
+    is_primary: bool,
 }
 
 impl ProgressiveHttpSource {
@@ -3645,66 +4606,73 @@ impl ProgressiveHttpSource {
         cache_path: PathBuf,
         ext: &'static str,
     ) -> Result<Self, String> {
-        let num_chunks = total_len.div_ceil(STREAM_CHUNK_SIZE).max(1) as usize;
-        if let Some(parent) = cache_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let temp_path = cache_path.with_extension(format!("stream.{nonce}.{ext}"));
+        Self::start_with_mode(url, user_agent, range_mode, total_len, chunk0, cache_path, ext, false).map(|(s, _)| s)
+    }
 
-        let mut writer = fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .read(true)
-            .write(true)
-            .open(&temp_path)
-            .map_err(|e| format!("create stream temp file: {e}"))?;
-        if total_len > FULL_CACHE_LIMIT_BYTES {
-            try_mark_sparse(&writer);
-        }
-        writer.set_len(total_len).map_err(|e| format!("set_len: {e}"))?;
-        writer.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        writer.write_all(chunk0).map_err(|e| e.to_string())?;
-        let _ = writer.flush();
-
-        let reader = fs::File::open(&temp_path).map_err(|e| format!("open stream reader: {e}"))?;
-
+    #[allow(clippy::too_many_arguments)]
+    fn start_with_mode(
+        url: String,
+        user_agent: String,
+        range_mode: RangeMode,
+        total_len: u64,
+        chunk0: &[u8],
+        cache_path: PathBuf,
+        ext: &'static str,
+        head_only: bool,
+    ) -> Result<(Self, PrefetchActivator), String> {
+        let num_chunks = chunk_count_for(total_len);
+        let init_len = chunk0.len().min(total_len as usize);
+        let mut blocks: Vec<Option<Arc<[u8]>>> = vec![None; num_chunks];
         let mut chunks = vec![ChunkState::Empty; num_chunks];
-        let ready_chunks = (chunk0.len() as u64 / STREAM_CHUNK_SIZE).max(1) as usize;
-        for c in chunks.iter_mut().take(ready_chunks.min(num_chunks)) {
-            *c = ChunkState::Ready;
+
+        for i in 0..num_chunks {
+            let s = chunk_byte_start(i) as usize;
+            let e_excl = (chunk_byte_end_inclusive(i, total_len) + 1) as usize;
+            if e_excl <= init_len && s < e_excl {
+                blocks[i] = Some(Arc::from(&chunk0[s..e_excl]));
+                chunks[i] = ChunkState::Ready;
+            } else {
+                break;
+            }
+        }
+        if init_len > 0 && chunks[0] != ChunkState::Ready && init_len as u64 >= total_len {
+            blocks[0] = Some(Arc::from(&chunk0[..init_len]));
+            chunks[0] = ChunkState::Ready;
         }
         let full_cache = total_len <= FULL_CACHE_LIMIT_BYTES;
+        let windowed = total_len > WINDOWED_STREAM_BYTES;
 
         let shared = Arc::new((
             Mutex::new(ProgressiveState {
+                blocks,
                 chunks,
                 priority: None,
                 playhead: 0,
+                head_only,
                 cancelled: false,
                 cache_saved: false,
-                writer,
             }),
             Condvar::new(),
         ));
+        let activator = PrefetchActivator {
+            shared: Arc::clone(&shared),
+        };
 
         let worker_count = if num_chunks <= 2 {
             1
-        } else if num_chunks <= 8 {
+        } else if num_chunks <= 6 {
             2
         } else {
-            3
+            4
         };
         for w_idx in 0..worker_count {
             let shared_bg = Arc::clone(&shared);
             let url_bg = url.clone();
             let ua_bg = user_agent.clone();
-            let temp_bg = temp_path.clone();
             let cache_bg = cache_path.clone();
             let _ = std::thread::Builder::new()
                 .name(format!("notchneik-stream-dl-{w_idx}"))
                 .spawn(move || {
-                    super::background_thread();
                     let _mta = http::MtaGuard::new();
                     let Ok(client) = Client::new(&ua_bg) else { return };
                     loop {
@@ -3725,8 +4693,7 @@ impl ProgressiveHttpSource {
                                     }
                                     break Some(idx);
                                 }
-                                // Nếu là bài ≤ 16 MB và đã tải xong hết, kết thúc luồng nền.
-                                if full_cache && st.chunks.iter().all(|c| *c == ChunkState::Ready || *c == ChunkState::Failed) {
+                                if !st.head_only && full_cache && st.chunks.iter().all(|c| *c == ChunkState::Ready) {
                                     break None;
                                 }
                                 let (g, _) = match cvar.wait_timeout(st, Duration::from_millis(400)) {
@@ -3738,12 +4705,12 @@ impl ProgressiveHttpSource {
                         };
 
                         let Some(idx) = next_idx else { return };
-                        let start = idx as u64 * STREAM_CHUNK_SIZE;
-                        let end = ((idx as u64 + 1) * STREAM_CHUNK_SIZE - 1).min(total_len.saturating_sub(1));
+                        let start = chunk_byte_start(idx);
+                        let end = chunk_byte_end_inclusive(idx, total_len);
                         let expected = (end - start + 1) as usize;
 
                         let mut got_bytes: Option<Vec<u8>> = None;
-                        for _attempt in 0..2 {
+                        for _attempt in 0..3 {
                             let fetched = match range_mode {
                                 RangeMode::QueryParam => {
                                     let seg_url = format!("{url_bg}&range={start}-{end}");
@@ -3761,7 +4728,7 @@ impl ProgressiveHttpSource {
                             }
                         }
 
-                        let mut should_save_cache = false;
+                        let mut cache_snapshot: Option<Vec<Arc<[u8]>>> = None;
                         {
                             let (lock, cvar) = &*shared_bg;
                             if let Ok(mut st) = lock.lock() {
@@ -3770,15 +4737,23 @@ impl ProgressiveHttpSource {
                                 }
                                 if let Some(bytes) = got_bytes {
                                     let slice = &bytes[..bytes.len().min(expected)];
-                                    if st.writer.seek(SeekFrom::Start(start)).is_ok() && st.writer.write_all(slice).is_ok() {
-                                        let _ = st.writer.flush();
-                                        st.chunks[idx] = ChunkState::Ready;
-                                        if full_cache && !st.cache_saved && st.chunks.iter().all(|c| *c == ChunkState::Ready) {
-                                            st.cache_saved = true;
-                                            should_save_cache = true;
+                                    st.blocks[idx] = Some(Arc::from(slice));
+                                    st.chunks[idx] = ChunkState::Ready;
+                                    // Cửa sổ trượt RAM cho bản thu > 40 MB: luôn giữ chunk 0 (`ftyp+moov+sidx`)
+                                    // và giải phóng các khối quá xa phía sau con trỏ phát.
+                                    if windowed && st.playhead > WINDOW_BEHIND_CHUNKS + 2 {
+                                        let evict_end = st.playhead - WINDOW_BEHIND_CHUNKS;
+                                        for old_i in 1..evict_end.min(st.chunks.len()) {
+                                            if st.chunks[old_i] == ChunkState::Ready {
+                                                st.blocks[old_i] = None;
+                                                st.chunks[old_i] = ChunkState::Empty;
+                                            }
                                         }
-                                    } else {
-                                        st.chunks[idx] = ChunkState::Failed;
+                                    }
+                                    if full_cache && !st.cache_saved && st.chunks.iter().all(|c| *c == ChunkState::Ready) {
+                                        st.cache_saved = true;
+                                        let all: Option<Vec<Arc<[u8]>>> = st.blocks.iter().map(|b| b.as_ref().map(Arc::clone)).collect();
+                                        cache_snapshot = all;
                                     }
                                 } else {
                                     st.chunks[idx] = ChunkState::Failed;
@@ -3787,46 +4762,80 @@ impl ProgressiveHttpSource {
                             }
                         }
 
-                        if should_save_cache {
+                        if let Some(parts) = cache_snapshot {
+                            if let Some(parent) = cache_bg.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
                             let tmp_done = cache_bg.with_extension(format!("done.tmp.{ext}"));
-                            if fs::copy(&temp_bg, &tmp_done).is_ok() {
-                                let _ = fs::remove_file(&cache_bg);
-                                let _ = fs::rename(&tmp_done, &cache_bg);
+                            if let Ok(mut f) = fs::File::create(&tmp_done) {
+                                let mut ok = true;
+                                for part in &parts {
+                                    if f.write_all(part).is_err() {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                                if ok && f.flush().is_ok() {
+                                    drop(f);
+                                    let _ = fs::remove_file(&cache_bg);
+                                    let _ = fs::rename(&tmp_done, &cache_bg);
+                                } else {
+                                    let _ = fs::remove_file(&tmp_done);
+                                }
                             }
                         }
                     }
                 });
         }
 
-        Ok(Self {
-            total_len,
-            pos: 0,
-            reader,
-            temp_path,
-            shared,
+        Ok((
+            Self {
+                total_len,
+                pos: 0,
+                cache_path,
+                ext,
+                shared,
+                is_primary: true,
+            },
+            activator,
+        ))
+    }
+
+    fn sing_handle(&self, duration_s: f64) -> SingTrackHandle {
+        SingTrackHandle::Progressive(ProgressiveSingHandle {
+            total_len: self.total_len,
+            cache_path: self.cache_path.clone(),
+            ext: self.ext,
+            duration_s,
+            shared: Arc::clone(&self.shared),
         })
     }
 
-    fn wait_for_chunk(&self, idx: usize) -> std::io::Result<()> {
+    fn wait_and_get_block(&self, idx: usize) -> std::io::Result<Arc<[u8]>> {
         let (lock, cvar) = &*self.shared;
         let mut st = lock.lock().map_err(|_| std::io::Error::other("stream lock poisoned"))?;
         if idx >= st.chunks.len() {
-            return Ok(());
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "chunk out of bounds"));
         }
-        st.playhead = idx;
-        if st.chunks[idx] == ChunkState::Ready {
+        st.head_only = false;
+        if self.is_primary {
+            st.playhead = idx;
+        }
+        if let Some(ref b) = st.blocks[idx] {
+            let out = Arc::clone(b);
             cvar.notify_all();
-            return Ok(());
+            return Ok(out);
         }
         if st.chunks[idx] == ChunkState::Failed {
-            // Thử tải lại đoạn vừa lỗi nếu người dùng đang đọc đúng đoạn đó.
             st.chunks[idx] = ChunkState::Empty;
         }
-        st.priority = Some(idx);
+        if self.is_primary || st.priority.is_none() {
+            st.priority = Some(idx);
+        }
         cvar.notify_all();
 
         let deadline = Instant::now() + Duration::from_secs(18);
-        while !st.cancelled && st.chunks[idx] != ChunkState::Ready {
+        while !st.cancelled && st.blocks[idx].is_none() {
             if st.chunks[idx] == ChunkState::Failed {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::BrokenPipe,
@@ -3847,11 +4856,18 @@ impl ProgressiveHttpSource {
         if st.cancelled {
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stream cancelled"));
         }
-        Ok(())
+        st.blocks[idx]
+            .as_ref()
+            .map(Arc::clone)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "missing stream block"))
     }
 }
 
 fn pick_next_chunk(st: &ProgressiveState, full_cache: bool) -> Option<usize> {
+    if st.head_only {
+        let limit = PREFETCH_HEAD_CHUNKS.min(st.chunks.len());
+        return (0..limit).find(|&i| st.chunks[i] == ChunkState::Empty);
+    }
     if let Some(p) = st.priority {
         if p < st.chunks.len() && st.chunks[p] == ChunkState::Empty {
             return Some(p);
@@ -3878,13 +4894,15 @@ impl Read for ProgressiveHttpSource {
         if self.pos >= self.total_len || buf.is_empty() {
             return Ok(0);
         }
-        let chunk_idx = (self.pos / STREAM_CHUNK_SIZE) as usize;
-        self.wait_for_chunk(chunk_idx)?;
-
-        let chunk_end = ((chunk_idx as u64 + 1) * STREAM_CHUNK_SIZE).min(self.total_len);
-        let max_read = (chunk_end - self.pos).min(buf.len() as u64) as usize;
-        self.reader.seek(SeekFrom::Start(self.pos))?;
-        let n = self.reader.read(&mut buf[..max_read])?;
+        let chunk_idx = chunk_index_of(self.pos);
+        let block = self.wait_and_get_block(chunk_idx)?;
+        let chunk_start = chunk_byte_start(chunk_idx);
+        let off = (self.pos - chunk_start) as usize;
+        if off >= block.len() {
+            return Ok(0);
+        }
+        let n = (block.len() - off).min(buf.len());
+        buf[..n].copy_from_slice(&block[off..off + n]);
         self.pos += n as u64;
         Ok(n)
     }
@@ -3916,24 +4934,21 @@ impl MediaSource for ProgressiveHttpSource {
 
 impl Drop for ProgressiveHttpSource {
     fn drop(&mut self) {
+        if !self.is_primary {
+            return;
+        }
         let (lock, cvar) = &*self.shared;
         if let Ok(mut st) = lock.lock() {
             st.cancelled = true;
             cvar.notify_all();
         }
-        let path = self.temp_path.clone();
-        // Đợi các luồng tải nền thả handle rồi dọn tệp tạm.
-        let _ = std::thread::Builder::new().name("notchneik-stream-cleanup".into()).spawn(move || {
-            std::thread::sleep(Duration::from_millis(350));
-            let _ = fs::remove_file(path);
-        });
     }
 }
 
-/// Nguồn phát trực tuyến HLS theo đoạn (dành cho bản nhạc/mix dài trên SoundCloud).
-/// Chỉ cần tải xong vài đoạn đầu (~30 giây âm thanh) là phát ngay, các luồng nền tải tiếp theo cửa sổ trượt.
+/// Nguồn phát trực tuyến HLS theo đoạn (dành cho SoundCloud HLS và dự phòng YouTube HLS ADTS AAC).
+/// Chỉ cần tải xong vài đoạn đầu (~15–30 giây âm thanh) là phát ngay, các luồng nền tải tiếp theo cửa sổ trượt.
 struct HlsStreamState {
-    segments: Vec<Option<Vec<u8>>>,
+    segments: Vec<Option<Arc<Vec<u8>>>>,
     failed: Vec<bool>,
     fetching: Vec<bool>,
     cursor_seg: usize,
@@ -3944,17 +4959,31 @@ struct ProgressiveHlsSource {
     shared: Arc<(Mutex<HlsStreamState>, Condvar)>,
     total_segs: usize,
     cur_seg: usize,
-    cur_buf: Vec<u8>,
+    cur_buf: Arc<Vec<u8>>,
     cur_off: usize,
+    is_primary: bool,
 }
 
 impl ProgressiveHlsSource {
     fn start(urls: Vec<String>, initial_ready: Vec<(usize, Vec<u8>)>) -> Self {
+        Self::start_with_options(urls, initial_ready, WEB_REMIX_UA, false)
+    }
+
+    fn sing_handle(&self, ext: &'static str, duration_s: f64) -> SingTrackHandle {
+        SingTrackHandle::Hls(HlsSingHandle {
+            shared: Arc::clone(&self.shared),
+            total_segs: self.total_segs,
+            ext,
+            duration_s,
+        })
+    }
+
+    fn start_with_options(urls: Vec<String>, initial_ready: Vec<(usize, Vec<u8>)>, user_agent: &'static str, unpack_yt_adts: bool) -> Self {
         let total_segs = urls.len();
         let mut segments = vec![None; total_segs];
         for (i, bytes) in initial_ready {
             if i < total_segs {
-                segments[i] = Some(bytes);
+                segments[i] = Some(Arc::new(bytes));
             }
         }
         let shared = Arc::new((
@@ -3978,7 +5007,7 @@ impl ProgressiveHlsSource {
                 .spawn(move || {
                     super::background_thread();
                     let _mta = http::MtaGuard::new();
-                    let Ok(client) = Client::new(WEB_REMIX_UA) else { return };
+                    let Ok(client) = Client::new(user_agent) else { return };
                     const HLS_PREFETCH_WINDOW: usize = 8;
                     loop {
                         let next_i = {
@@ -4017,8 +5046,11 @@ impl ProgressiveHlsSource {
                         for _ in 0..2 {
                             if let Ok((sc, b)) = client.get_bytes(&u_bg[idx], Duration::from_secs(12), 4 * 1024 * 1024) {
                                 if matches!(sc, 200 | 206) && !b.is_empty() {
-                                    got = Some(b);
-                                    break;
+                                    let payload = if unpack_yt_adts { extract_adts_from_hls_segment(&b) } else { b };
+                                    if !payload.is_empty() {
+                                        got = Some(payload);
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -4026,7 +5058,7 @@ impl ProgressiveHlsSource {
                         if let Ok(mut st) = lock.lock() {
                             st.fetching[idx] = false;
                             if let Some(b) = got {
-                                st.segments[idx] = Some(b);
+                                st.segments[idx] = Some(Arc::new(b));
                             } else {
                                 st.failed[idx] = true;
                             }
@@ -4040,8 +5072,9 @@ impl ProgressiveHlsSource {
             shared,
             total_segs,
             cur_seg: 0,
-            cur_buf: Vec::new(),
+            cur_buf: Arc::new(Vec::new()),
             cur_off: 0,
+            is_primary: true,
         }
     }
 }
@@ -4065,8 +5098,10 @@ impl Read for ProgressiveHlsSource {
             let idx = self.cur_seg;
             let (lock, cvar) = &*self.shared;
             let mut st = lock.lock().map_err(|_| std::io::Error::other("hls lock poisoned"))?;
-            st.cursor_seg = idx;
-            cvar.notify_all();
+            if self.is_primary || idx > st.cursor_seg {
+                st.cursor_seg = idx;
+                cvar.notify_all();
+            }
 
             let deadline = Instant::now() + Duration::from_secs(18);
             while !st.cancelled && st.segments[idx].is_none() && !st.failed[idx] {
@@ -4084,12 +5119,18 @@ impl Read for ProgressiveHlsSource {
             if st.cancelled {
                 return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "hls cancelled"));
             }
-            if let Some(seg) = st.segments[idx].take() {
-                self.cur_buf = seg;
+            if let Some(ref seg) = st.segments[idx] {
+                self.cur_buf = Arc::clone(seg);
                 self.cur_off = 0;
                 self.cur_seg += 1;
-                st.cursor_seg = self.cur_seg;
-                cvar.notify_all();
+                if self.is_primary {
+                    st.cursor_seg = self.cur_seg;
+                    // Với bản thu HLS rất dài (> 36 đoạn), giải phóng các đoạn cũ đã phát qua > 8 đoạn.
+                    if self.total_segs > 36 && idx >= 8 {
+                        st.segments[idx - 8] = None;
+                    }
+                    cvar.notify_all();
+                }
             } else {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::BrokenPipe,
@@ -4117,6 +5158,9 @@ impl MediaSource for ProgressiveHlsSource {
 
 impl Drop for ProgressiveHlsSource {
     fn drop(&mut self) {
+        if !self.is_primary {
+            return;
+        }
         let (lock, cvar) = &*self.shared;
         if let Ok(mut st) = lock.lock() {
             st.cancelled = true;
@@ -4151,7 +5195,244 @@ fn remember_working_yt_profile(profile: PlayerProfile) {
     }
 }
 
+/// Lấy và lưu đệm `CipherPlan` (`sts` + quy tắc giải mã chữ ký) từ `base.js` (TTL 1 giờ).
+fn fetch_cached_yt_cipher_plan() -> Option<CipherPlan> {
+    const CIPHER_TTL: Duration = Duration::from_secs(3600);
+    let lock = YT_CIPHER_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(g) = lock.lock() {
+        if let Some((ref plan, exp)) = *g {
+            if Instant::now() < exp {
+                return Some(plan.clone());
+            }
+        }
+    }
+    let client = Client::new(WEB_REMIX_UA).ok()?;
+    let iframe = client.get(YT_IFRAME_API_URL, Duration::from_secs(6)).ok()?;
+    if iframe.status != 200 {
+        return None;
+    }
+    let player_id = extract_player_id(&iframe.body)?;
+    let js_url = player_base_js_url(&player_id);
+    let js_resp = client.get(&js_url, Duration::from_secs(10)).ok()?;
+    if js_resp.status != 200 {
+        return None;
+    }
+    let plan = extract_cipher_plan(&player_id, &js_resp.body)?;
+    if let Ok(mut g) = lock.lock() {
+        *g = Some((plan.clone(), Instant::now() + CIPHER_TTL));
+    }
+    Some(plan)
+}
+
+/// Thử mở một `AudioStream` bằng cách tải đoạn đầu 64 KB song song với kiểm tra mốc 2 MB.
+#[allow(clippy::too_many_arguments)]
+fn try_open_verified_yt_stream(
+    vid: &str,
+    stream: AudioStream,
+    ua: &'static str,
+    cache_dir: &std::path::Path,
+    head_only: bool,
+    tag: &str,
+) -> Result<(ResolvedAudio, Option<PrefetchActivator>), String> {
+    if stream.content_length == 0 {
+        return Err(format!("{tag}: missing contentLength"));
+    }
+    let t0 = Instant::now();
+    let end0 = (FIRST_CHUNK_SIZE - 1).min(stream.content_length.saturating_sub(1));
+    let seg0_url = format!("{}&range=0-{end0}", stream.url);
+    let need_probe = stream.content_length > 4 * STREAM_CHUNK_SIZE;
+    let probe_len: u64 = 32_768;
+    let p_start = if stream.content_length > 2 * 1024 * 1024 + probe_len {
+        2 * 1024 * 1024
+    } else {
+        stream.content_length.saturating_sub(probe_len)
+    };
+    let p_end = (p_start + probe_len - 1).min(stream.content_length.saturating_sub(1));
+    let probe_url = format!("{}&range={p_start}-{p_end}", stream.url);
+
+    let client = Client::new(ua).map_err(|e| format!("{tag} client: {e}"))?;
+    let (chunk0_res, probe_ok) = std::thread::scope(|s| {
+        let h_probe = if need_probe {
+            Some(s.spawn(move || {
+                let _mta = http::MtaGuard::new();
+                let Ok(c) = Client::new(ua) else {
+                    return Err("probe client".to_string());
+                };
+                match c.get_bytes(&probe_url, Duration::from_secs(4), probe_len + 16_384) {
+                    Ok((pcode, pbytes)) if matches!(pcode, 200 | 206) && pbytes.len() >= 4096 => Ok(()),
+                    Ok((pcode, _)) => Err(format!("2MB probe HTTP {pcode}")),
+                    Err(e) => Err(format!("2MB probe: {e}")),
+                }
+            }))
+        } else {
+            None
+        };
+        let c0 = client.get_bytes(&seg0_url, Duration::from_secs(5), FIRST_CHUNK_SIZE + 32_768);
+        let p_res = match h_probe {
+            Some(h) => h.join().unwrap_or(Err("probe panicked".to_string())),
+            None => Ok(()),
+        };
+        (c0, p_res)
+    });
+
+    match chunk0_res {
+        Ok((code, chunk0)) if matches!(code, 200 | 206) && chunk0.len() >= 8_192 => {
+            if let Err(pe) = probe_ok {
+                return Err(format!("{tag} {pe}"));
+            }
+            remember_track_loudness(vid, stream.loudness_db);
+            let ext = if stream.clean_mime.contains("webm") { "webm" } else { "m4a" };
+            let cache_path = cache_dir.join(format!("{vid}.{ext}"));
+            if stream.content_length <= FIRST_CHUNK_SIZE {
+                let tmp = cache_path.with_extension(format!("part.{ext}"));
+                if fs::write(&tmp, &chunk0).is_ok() {
+                    let _ = fs::remove_file(&cache_path);
+                    if fs::rename(&tmp, &cache_path).is_ok() {
+                        return Ok((ResolvedAudio::File(cache_path), None));
+                    }
+                }
+            }
+            let dur_s = crate::services::wasapi_player::parse_mp4_mvhd_duration(&chunk0)
+                .filter(|d| *d > 0.5)
+                .unwrap_or(stream.duration_s as f64);
+            let (src, activator) = ProgressiveHttpSource::start_with_mode(
+                stream.url,
+                ua.to_string(),
+                RangeMode::QueryParam,
+                stream.content_length,
+                &chunk0,
+                cache_path,
+                ext,
+                head_only,
+            )
+            .map_err(|e| format!("{tag} stream init: {e}"))?;
+            let sing_handle = Some(src.sing_handle(dur_s));
+            crate::pinfo!(
+                "musichub: streaming {vid} ({tag}, itag={}, {} kbps, total={} KB, 64KB ready in {} ms)",
+                stream.itag,
+                stream.bitrate / 1000,
+                stream.content_length / 1024,
+                t0.elapsed().as_millis()
+            );
+            Ok((
+                ResolvedAudio::Stream {
+                    source: Box::new(src),
+                    duration_s: dur_s,
+                    ext,
+                    sing_handle,
+                },
+                Some(activator),
+            ))
+        }
+        Ok((code, _)) => Err(format!("{tag} chunk0 HTTP {code}")),
+        Err(e) => Err(format!("{tag} chunk0: {e}")),
+    }
+}
+
+/// Dự phòng luồng phân đoạn HLS của YouTube (`hlsManifestUrl` từ `VISIONOS` / `IOS`):
+/// các phân đoạn HLS không bị YouTube cắt 403 sau 1–2 MB theo `visitorData`.
+fn try_resolve_yt_hls_stream(vid: &str, hls_manifest_url: &str, fallback_dur_s: u32) -> Result<ResolvedAudio, String> {
+    let ua = PlayerProfile::VisionOs.user_agent();
+    let client = Client::new(ua).map_err(|e| e.to_string())?;
+    let master_resp = client.get(hls_manifest_url, Duration::from_secs(7)).map_err(|e| e.to_string())?;
+    if master_resp.status != 200 {
+        return Err(format!("HLS master HTTP {}", master_resp.status));
+    }
+    let media_url =
+        pick_best_hls_audio_playlist(&master_resp.body, hls_manifest_url).ok_or_else(|| "no audio playlist in HLS master".to_string())?;
+    let media_resp = client.get(&media_url, Duration::from_secs(7)).map_err(|e| e.to_string())?;
+    if media_resp.status != 200 {
+        return Err(format!("HLS media HTTP {}", media_resp.status));
+    }
+    let (seg_urls, m3u8_dur_s) =
+        parse_hls_media_segments(&media_resp.body, &media_url).ok_or_else(|| "empty HLS media segments".to_string())?;
+
+    let preload_count = 3.min(seg_urls.len());
+    let preloaded: Arc<Mutex<Vec<Option<Vec<u8>>>>> = Arc::new(Mutex::new(vec![None; preload_count]));
+    let head_slice = &seg_urls[..preload_count];
+    std::thread::scope(|s| {
+        for (i, u) in head_slice.iter().enumerate() {
+            let pre_bg = Arc::clone(&preloaded);
+            s.spawn(move || {
+                let _mta = http::MtaGuard::new();
+                let Ok(c) = Client::new(ua) else { return };
+                if let Ok((sc, b)) = c.get_bytes(u, Duration::from_secs(8), 4 * 1024 * 1024) {
+                    if matches!(sc, 200 | 206) && !b.is_empty() {
+                        let adts = extract_adts_from_hls_segment(&b);
+                        if !adts.is_empty() {
+                            if let Ok(mut g) = pre_bg.lock() {
+                                g[i] = Some(adts);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    let mut init_ready = Vec::with_capacity(preload_count);
+    if let Ok(mut g) = preloaded.lock() {
+        for (i, slot) in g.iter_mut().enumerate() {
+            let Some(b) = slot.take() else {
+                return Err(format!("HLS preload segment {i} failed"));
+            };
+            init_ready.push((i, b));
+        }
+    }
+    let dur_s = if m3u8_dur_s > 0.5 { m3u8_dur_s } else { fallback_dur_s as f64 };
+    crate::pinfo!(
+        "musichub: streaming {vid} via YouTube HLS ADTS fallback ({} segments, {:.1}s)",
+        seg_urls.len(),
+        dur_s
+    );
+    let src = ProgressiveHlsSource::start_with_options(seg_urls, init_ready, ua, true);
+    let sing_handle = Some(src.sing_handle("aac", dur_s));
+    Ok(ResolvedAudio::Stream {
+        source: Box::new(src),
+        duration_s: dur_s,
+        ext: "aac",
+        sing_handle,
+    })
+}
+
+/// Thử lấy luồng 256 kbps AAC (`itag=141`) hoặc bài giới hạn tuổi qua phiên đăng nhập `WEB_REMIX` + `ytcipher`.
+fn try_resolve_signed_web_remix_stream(
+    vid: &str,
+    auth: &YtAuthSession,
+    visitor_data: Option<&str>,
+    cache_dir: &std::path::Path,
+    head_only: bool,
+) -> Result<(ResolvedAudio, Option<PrefetchActivator>), String> {
+    let client = Client::new(WEB_REMIX_UA).map_err(|e| e.to_string())?;
+    let plan = fetch_cached_yt_cipher_plan();
+    let sts = plan.as_ref().and_then(|p| p.sts);
+    let body = build_signed_web_player_body(vid, sts, visitor_data);
+    let resp = ytm_post_json(&client, YTM_PLAYER_URL, &body, Some(auth)).map_err(|e| e.to_string())?;
+    if resp.status != 200 {
+        return Err(format!("WEB_REMIX HTTP {}", resp.status));
+    }
+    let parsed = parse_player_response(&resp.body)?;
+    remember_track_loudness(vid, parsed.loudness_db);
+
+    if let Some((mut c_stream, sc)) = parsed.ciphered {
+        if let Some(ref cipher_plan) = plan {
+            c_stream.url = apply_deciphered_signature(&sc, cipher_plan);
+            if let Ok(ok) = try_open_verified_yt_stream(vid, c_stream, WEB_REMIX_UA, cache_dir, head_only, "SignedWebCipher") {
+                return Ok(ok);
+            }
+        }
+    }
+    if let Some(d_stream) = parsed.direct {
+        return try_open_verified_yt_stream(vid, d_stream, WEB_REMIX_UA, cache_dir, head_only, "SignedWebDirect");
+    }
+    Err("WEB_REMIX had no usable MP4 stream".into())
+}
+
 fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
+    resolve_ytmusic_stream_with_mode(video_id, false).map(|(r, _)| r)
+}
+
+fn resolve_ytmusic_stream_with_mode(video_id: &str, head_only: bool) -> Result<(ResolvedAudio, Option<PrefetchActivator>), String> {
     let vid: String = video_id
         .trim()
         .chars()
@@ -4165,136 +5446,131 @@ fn resolve_ytmusic_stream(video_id: &str) -> Result<ResolvedAudio, String> {
     let _ = fs::create_dir_all(&cache_dir);
     let cached_m4a = cache_dir.join(format!("{vid}.m4a"));
     if cached_m4a.is_file() && cached_m4a.metadata().map(|m| m.len() > 32_768).unwrap_or(false) {
-        return Ok(ResolvedAudio::File(cached_m4a));
+        return Ok((ResolvedAudio::File(cached_m4a), None));
     }
-    prune_audio_cache_dir(&cache_dir, 20);
+    static PRUNE_TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if PRUNE_TICK.fetch_add(1, Ordering::Relaxed).is_multiple_of(16) {
+        prune_audio_cache_dir(&cache_dir, 24);
+    }
 
     let mut visitor_data = fetch_cached_visitor_data();
     let mut last_err = String::new();
-    let profiles = ordered_yt_profiles();
+    let mut fallback_hls: Option<(String, u32)> = None;
+    let signed_auth = YT_AUTH_FOR_STREAM.get().and_then(|m| m.lock().ok()).and_then(|g| g.clone());
 
-    for attempt in 0..2 {
-        for &profile in &profiles {
-            let Ok(client) = Client::new(profile.user_agent()) else {
-                continue;
-            };
-            let body = profile.build_player_body(&vid, visitor_data.as_deref());
-            let mut headers = vec![("X-YouTube-Client-Name", profile.client_name_header())];
-            if let Some(ref vd) = visitor_data {
-                headers.push(("X-Goog-Visitor-Id", vd.as_str()));
-            }
-            match client.post_json_with_headers(YT_PLAYER_URL, &body, &headers, Duration::from_secs(8)) {
-                Ok(resp) if resp.status == 200 => match parse_player_audio_stream(&resp.body) {
-                    Ok(stream) if stream.content_length > 0 => {
-                        let t0 = Instant::now();
-                        let end0 = (STREAM_CHUNK_SIZE - 1).min(stream.content_length.saturating_sub(1));
-                        let seg0_url = format!("{}&range=0-{end0}", stream.url);
-                        // YouTube thường cho tải 1 MB đầu hoặc probe 1 KB nhưng chặn HTTP 403 từ mốc ~2 MB trở đi
-                        // ở các hồ sơ ANDROID/IOS. Vì vậy luôn probe 64 KB tại mốc >= 2 MB (hoặc cuối bài nếu bài 1–2 MB)
-                        // song song với chunk 0 để loại bỏ ngay hồ sơ bị chặn trên cả bài ngắn lẫn bài dài.
-                        let need_probe = stream.content_length > 4 * STREAM_CHUNK_SIZE;
-                        let probe_len: u64 = 65_536;
-                        let p_start = if stream.content_length > 2 * 1024 * 1024 + probe_len {
-                            2 * 1024 * 1024
-                        } else {
-                            stream.content_length.saturating_sub(probe_len)
-                        };
-                        let p_end = (p_start + probe_len - 1).min(stream.content_length.saturating_sub(1));
-                        let probe_url = format!("{}&range={p_start}-{p_end}", stream.url);
-                        let ua = profile.user_agent();
-
-                        // Tải song song chunk 0 (256 KB) và kiểm tra 64 KB ở mốc 2 MB để cắt bỏ 1 vòng RTT tuần tự.
-                        let (chunk0_res, probe_ok) = std::thread::scope(|s| {
-                            let h_probe = if need_probe {
-                                Some(s.spawn(move || {
-                                    let _mta = http::MtaGuard::new();
-                                    let Ok(c) = Client::new(ua) else {
-                                        return Err("probe client".to_string());
-                                    };
-                                    match c.get_bytes(&probe_url, Duration::from_secs(6), probe_len + 16_384) {
-                                        Ok((pcode, pbytes)) if matches!(pcode, 200 | 206) && pbytes.len() >= 4096 => Ok(()),
-                                        Ok((pcode, _)) => Err(format!("2MB probe HTTP {pcode}")),
-                                        Err(e) => Err(format!("2MB probe: {e}")),
-                                    }
-                                }))
-                            } else {
-                                None
-                            };
-                            let c0 = client.get_bytes(&seg0_url, Duration::from_secs(10), STREAM_CHUNK_SIZE + 65_536);
-                            let p_res = match h_probe {
-                                Some(h) => h.join().unwrap_or(Err("probe panicked".to_string())),
-                                None => Ok(()),
-                            };
-                            (c0, p_res)
-                        });
-
-                        match chunk0_res {
-                            Ok((code, chunk0)) if matches!(code, 200 | 206) && chunk0.len() >= 16_384 => {
-                                if let Err(pe) = probe_ok {
-                                    last_err = format!("{profile:?} {pe}");
-                                    continue;
-                                }
-                                let ext = if stream.clean_mime.contains("webm") { "webm" } else { "m4a" };
-                                let cache_path = cache_dir.join(format!("{vid}.{ext}"));
-                                // Bài cực ngắn gọn trong 1 đoạn: lưu thẳng bộ nhớ đệm.
-                                if stream.content_length <= STREAM_CHUNK_SIZE {
-                                    let tmp = cache_path.with_extension(format!("part.{ext}"));
-                                    if fs::write(&tmp, &chunk0).is_ok() {
-                                        let _ = fs::remove_file(&cache_path);
-                                        if fs::rename(&tmp, &cache_path).is_ok() {
-                                            remember_working_yt_profile(profile);
-                                            return Ok(ResolvedAudio::File(cache_path));
-                                        }
-                                    }
-                                }
-                                let dur_s = crate::services::wasapi_player::parse_mp4_mvhd_duration(&chunk0)
-                                    .filter(|d| *d > 0.5)
-                                    .unwrap_or(stream.duration_s as f64);
-                                match ProgressiveHttpSource::start(
-                                    stream.url,
-                                    profile.user_agent().to_string(),
-                                    RangeMode::QueryParam,
-                                    stream.content_length,
-                                    &chunk0,
-                                    cache_path,
-                                    ext,
-                                ) {
-                                    Ok(src) => {
-                                        remember_working_yt_profile(profile);
-                                        crate::pinfo!(
-                                            "musichub: streaming {vid} ({profile:?}, itag={}, total={} KB, chunk0 ready in {} ms)",
-                                            stream.itag,
-                                            stream.content_length / 1024,
-                                            t0.elapsed().as_millis()
-                                        );
-                                        return Ok(ResolvedAudio::Stream {
-                                            source: Box::new(src),
-                                            duration_s: dur_s,
-                                            ext,
-                                        });
-                                    }
-                                    Err(e) => last_err = format!("{profile:?} stream init: {e}"),
-                                }
-                            }
-                            Ok((code, _)) => last_err = format!("{profile:?} chunk0 HTTP {code}"),
-                            Err(e) => last_err = format!("{profile:?} chunk0: {e}"),
+    // 1. Ưu tiên tuyệt đối `VisionOs` trước tiên (~120–200 ms, URL trực tiếp không cipher, không bị bóp băng thông `n`-throttle):
+    // Nếu gặp HTTP 403 ở mốc 2 MB do `visitorData`, xoay ngay `visitorData` mới mà không tốn thời gian thử tuần tự các hồ sơ chậm.
+    for attempt in 0..VISIONOS_VISITOR_ROTATIONS {
+        let profile = PlayerProfile::VisionOs;
+        let Ok(client) = Client::new(profile.user_agent()) else {
+            break;
+        };
+        let body = profile.build_player_body(&vid, visitor_data.as_deref());
+        let mut headers = vec![("X-YouTube-Client-Name", profile.client_name_header())];
+        if let Some(ref vd) = visitor_data {
+            headers.push(("X-Goog-Visitor-Id", vd.as_str()));
+        }
+        let mut saw_403 = false;
+        let mut unplayable = false;
+        match client.post_json_with_headers(YT_PLAYER_URL, &body, &headers, Duration::from_secs(5)) {
+            Ok(resp) if resp.status == 200 => match parse_player_response(&resp.body) {
+                Ok(parsed) => {
+                    remember_track_loudness(&vid, parsed.loudness_db);
+                    if fallback_hls.is_none() {
+                        if let Some(hls_url) = parsed.hls_manifest_url {
+                            fallback_hls = Some((hls_url, parsed.duration_s));
                         }
                     }
-                    Ok(_) => last_err = format!("{profile:?}: missing contentLength"),
-                    Err(e) => last_err = format!("{profile:?}: {e}"),
-                },
-                Ok(resp) => last_err = format!("{profile:?}: HTTP {}", resp.status),
-                Err(e) => last_err = format!("{profile:?}: {e}"),
-            }
+                    if let Some(stream) = parsed.direct {
+                        let tag = format!("VisionOs#{attempt}");
+                        match try_open_verified_yt_stream(&vid, stream, profile.user_agent(), &cache_dir, head_only, &tag) {
+                            Ok(ok) => {
+                                remember_working_yt_profile(profile);
+                                return Ok(ok);
+                            }
+                            Err(e) => {
+                                if e.contains("403") {
+                                    saw_403 = true;
+                                }
+                                last_err = e;
+                            }
+                        }
+                    } else {
+                        last_err = "VisionOs: no direct URL".to_string();
+                        unplayable = true;
+                    }
+                }
+                Err(e) => {
+                    last_err = format!("VisionOs: {e}");
+                    unplayable = true;
+                }
+            },
+            Ok(resp) => last_err = format!("VisionOs: HTTP {}", resp.status),
+            Err(e) => last_err = format!("VisionOs: {e}"),
         }
-        if attempt == 0 {
+        if unplayable || (!saw_403 && attempt >= 1) {
+            break;
+        }
+        if attempt + 1 < VISIONOS_VISITOR_ROTATIONS {
             invalidate_visitor_data();
             visitor_data = fetch_cached_visitor_data();
         }
     }
 
-    if let Ok(resolved) = resolve_via_ytdlp_stream_or_file(&vid) {
-        return Ok(resolved);
+    // 2. Nếu bài hát giới hạn tuổi / yêu cầu đăng nhập (hoặc `VisionOs` bị chặn), thử phiên đăng nhập `WEB_REMIX` + `ytcipher`.
+    if let Some(ref auth) = signed_auth {
+        match try_resolve_signed_web_remix_stream(&vid, auth, visitor_data.as_deref(), &cache_dir, head_only) {
+            Ok(res) => return Ok(res),
+            Err(e) => last_err = e,
+        }
+    }
+
+    // 3. Thử nhanh hồ sơ dự phòng `Ios` (1 lượt) trước khi chuyển sang HLS.
+    for &profile in &ordered_yt_profiles() {
+        if profile == PlayerProfile::VisionOs || profile == PlayerProfile::Android {
+            continue;
+        }
+        if let Ok(client) = Client::new(profile.user_agent()) {
+            let body = profile.build_player_body(&vid, visitor_data.as_deref());
+            let mut headers = vec![("X-YouTube-Client-Name", profile.client_name_header())];
+            if let Some(ref vd) = visitor_data {
+                headers.push(("X-Goog-Visitor-Id", vd.as_str()));
+            }
+            if let Ok(resp) = client.post_json_with_headers(YT_PLAYER_URL, &body, &headers, Duration::from_secs(5)) {
+                if resp.status == 200 {
+                    if let Ok(parsed) = parse_player_response(&resp.body) {
+                        remember_track_loudness(&vid, parsed.loudness_db);
+                        if fallback_hls.is_none() {
+                            if let Some(hls_url) = parsed.hls_manifest_url {
+                                fallback_hls = Some((hls_url, parsed.duration_s));
+                            }
+                        }
+                        if let Some(stream) = parsed.direct {
+                            if let Ok(ok) = try_open_verified_yt_stream(&vid, stream, profile.user_agent(), &cache_dir, head_only, "Ios#0")
+                            {
+                                remember_working_yt_profile(profile);
+                                return Ok(ok);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Dự phòng HLS ADTS AAC thuần Rust (`hlsManifestUrl`) khi URL progressive bị cắt 403 trên mọi visitor ID.
+    if let Some((hls_url, dur_s)) = fallback_hls {
+        match try_resolve_yt_hls_stream(&vid, &hls_url, dur_s) {
+            Ok(hls_resolved) => return Ok((hls_resolved, None)),
+            Err(e) => last_err = format!("{last_err}; HLS: {e}"),
+        }
+    }
+
+    // 4. Phương án dự phòng cuối cùng bằng `yt-dlp`.
+    if !head_only {
+        if let Ok(resolved) = resolve_via_ytdlp_stream_or_file(&vid) {
+            return Ok((resolved, None));
+        }
     }
 
     Err(tf!("Stream unavailable ({})", "Không lấy được luồng phát ({})", last_err))
@@ -4402,11 +5678,13 @@ fn resolve_via_ytdlp_stream_or_file(video_id: &str) -> Result<ResolvedAudio, Str
                             if let Ok(src) =
                                 ProgressiveHttpSource::start(url, WEB_REMIX_UA.to_string(), range_mode, total_len, &chunk0, cache_path, ext)
                             {
+                                let sing_handle = Some(src.sing_handle(dur_s));
                                 crate::pinfo!("musichub: streaming {vid} via yt-dlp direct URL (total={} KB)", total_len / 1024);
                                 return Ok(ResolvedAudio::Stream {
                                     source: Box::new(src),
                                     duration_s: dur_s,
                                     ext,
+                                    sing_handle,
                                 });
                             }
                         }
@@ -4588,12 +5866,24 @@ fn default_windows_music_dir() -> Option<String> {
 
 fn lyrics_result_to_dto(track_key: &str, result: &LyricsResult) -> HubLyricsDto {
     match result {
-        LyricsResult::Found { lyrics, source } => lyrics_to_dto(track_key, lyrics, source),
+        LyricsResult::Found {
+            lyrics,
+            source,
+            alternatives,
+        } => {
+            let sources = if alternatives.is_empty() {
+                vec![source.clone()]
+            } else {
+                alternatives.iter().map(|(s, _)| s.clone()).collect()
+            };
+            lyrics_to_dto(track_key, lyrics, source, sources)
+        }
         LyricsResult::Instrumental => HubLyricsDto {
             track_key: track_key.to_string(),
             status: "instrumental",
             synced: false,
             source: String::new(),
+            sources: Vec::new(),
             lines: Vec::new(),
         },
         LyricsResult::NotFound | LyricsResult::Error(_) => HubLyricsDto {
@@ -4601,12 +5891,13 @@ fn lyrics_result_to_dto(track_key: &str, result: &LyricsResult) -> HubLyricsDto 
             status: "not_found",
             synced: false,
             source: String::new(),
+            sources: Vec::new(),
             lines: Vec::new(),
         },
     }
 }
 
-fn lyrics_to_dto(track_key: &str, lyrics: &Lyrics, source: &str) -> HubLyricsDto {
+fn lyrics_to_dto(track_key: &str, lyrics: &Lyrics, source: &str, sources: Vec<String>) -> HubLyricsDto {
     let lines = lyrics
         .lines
         .iter()
@@ -4630,6 +5921,7 @@ fn lyrics_to_dto(track_key: &str, lyrics: &Lyrics, source: &str) -> HubLyricsDto
         status: "found",
         synced: lyrics.synced,
         source: source.to_string(),
+        sources,
         lines,
     }
 }
@@ -4934,12 +6226,11 @@ fn resolve_zing_stream(encode_id: &str) -> Result<ResolvedAudio, String> {
     }
     let stream_url = parse_zing_stream_url(&resp.body).ok_or_else(|| "Zing MP3 track is VIP-only or unavailable".to_string())?;
 
-    // Ưu tiên phát streaming theo đoạn HTTP Range (chỉ cần 256 KB đầu tiên để phát ngay,
-    // đặc biệt nhanh với liên khúc / bản thu dài hàng chục phút).
+    // Ưu tiên phát streaming theo đoạn HTTP Range (chỉ cần 64 KB đầu tiên để phát ngay).
     if let Ok((code, chunk0, Some(total_len))) =
-        client.get_range_bytes(&stream_url, 0, STREAM_CHUNK_SIZE - 1, Duration::from_secs(10), 64 * 1024 * 1024)
+        client.get_range_bytes(&stream_url, 0, FIRST_CHUNK_SIZE - 1, Duration::from_secs(8), 64 * 1024 * 1024)
     {
-        if code == 206 && total_len > STREAM_CHUNK_SIZE && chunk0.len() >= 16_384 {
+        if code == 206 && total_len > FIRST_CHUNK_SIZE && chunk0.len() >= 16_384 {
             if let Ok(src) = ProgressiveHttpSource::start(
                 stream_url.clone(),
                 WEB_REMIX_UA.to_string(),
@@ -4949,11 +6240,13 @@ fn resolve_zing_stream(encode_id: &str) -> Result<ResolvedAudio, String> {
                 cached_mp3.clone(),
                 "mp3",
             ) {
+                let sing_handle = Some(src.sing_handle(0.0));
                 crate::pinfo!("musichub: streaming Zing MP3 {sid} (total={} KB)", total_len / 1024);
                 return Ok(ResolvedAudio::Stream {
                     source: Box::new(src),
                     duration_s: 0.0,
                     ext: "mp3",
+                    sing_handle,
                 });
             }
         } else if code == 200 && chunk0.len() >= 16_384 {
@@ -5158,11 +6451,11 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
 
         if proto == "progressive" {
             let cached = cache_dir.join(format!("sc_{sc_id}.mp3"));
-            // Ưu tiên phát streaming theo đoạn HTTP Range để mix/bài dài phát ngay sau 256 KB đầu tiên.
+            // Ưu tiên phát streaming theo đoạn HTTP Range để phát ngay sau 64 KB đầu tiên.
             if let Ok((code, chunk0, Some(total_len))) =
-                client.get_range_bytes(media_url, 0, STREAM_CHUNK_SIZE - 1, Duration::from_secs(10), 64 * 1024 * 1024)
+                client.get_range_bytes(media_url, 0, FIRST_CHUNK_SIZE - 1, Duration::from_secs(8), 64 * 1024 * 1024)
             {
-                if code == 206 && total_len > STREAM_CHUNK_SIZE && chunk0.len() >= 16_384 {
+                if code == 206 && total_len > FIRST_CHUNK_SIZE && chunk0.len() >= 16_384 {
                     if let Ok(src) = ProgressiveHttpSource::start(
                         media_url.to_string(),
                         WEB_REMIX_UA.to_string(),
@@ -5172,11 +6465,13 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
                         cached.clone(),
                         "mp3",
                     ) {
+                        let sing_handle = Some(src.sing_handle(track_duration_s));
                         crate::pinfo!("musichub: streaming SoundCloud progressive {sc_id} (total={} KB)", total_len / 1024);
                         return Ok(ResolvedAudio::Stream {
                             source: Box::new(src),
                             duration_s: track_duration_s,
                             ext: "mp3",
+                            sing_handle,
                         });
                     }
                 } else if code == 200 && chunk0.len() >= 16_384 {
@@ -5218,9 +6513,9 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
             all_urls.extend(seg_urls);
             let ext = if mime.contains("mp4") { "m4a" } else { "mp3" };
 
-            // Bài dài (> 24 đoạn ≈ 4 phút): chỉ tải trước init + 3 đoạn đầu (~30 giây) rồi phát ngay!
-            if all_urls.len() > 24 {
-                let preload_count = if has_init { 4 } else { 3 }.min(all_urls.len());
+            // Phát ngay qua `ProgressiveHlsSource` chỉ sau 2–3 đoạn đầu (~20 giây âm thanh) thay vì đợi tải hết cả bài.
+            if all_urls.len() > 3 {
+                let preload_count = if has_init { 3 } else { 2 }.min(all_urls.len());
                 let preloaded: Arc<Mutex<Vec<Option<Vec<u8>>>>> = Arc::new(Mutex::new(vec![None; preload_count]));
                 let urls_slice = &all_urls[..preload_count];
                 std::thread::scope(|s| {
@@ -5229,7 +6524,7 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
                         s.spawn(move || {
                             let _mta = http::MtaGuard::new();
                             let Ok(c) = Client::new(WEB_REMIX_UA) else { return };
-                            if let Ok((sc, b)) = c.get_bytes(u, Duration::from_secs(10), 4 * 1024 * 1024) {
+                            if let Ok((sc, b)) = c.get_bytes(u, Duration::from_secs(8), 4 * 1024 * 1024) {
                                 if matches!(sc, 200 | 206) && !b.is_empty() {
                                     if let Ok(mut g) = pre_bg.lock() {
                                         g[i] = Some(b);
@@ -5258,10 +6553,12 @@ fn resolve_soundcloud_stream(track_id: &str) -> Result<ResolvedAudio, String> {
                         init_ready.len()
                     );
                     let src = ProgressiveHlsSource::start(all_urls, init_ready);
+                    let sing_handle = Some(src.sing_handle(ext, track_duration_s));
                     return Ok(ResolvedAudio::Stream {
                         source: Box::new(src),
                         duration_s: track_duration_s,
                         ext,
+                        sing_handle,
                     });
                 }
             }
@@ -5524,26 +6821,43 @@ fn resolve_spotify_bridge_stream(track: &HubTrack) -> Result<ResolvedAudio, Stri
         }
     }
 
-    // 2. Nếu YT Music Songs chưa khớp chắc chắn (nhiều bài V-Pop / album mới chỉ có trên Zing MP3,
-    // YouTube Videos hoặc SoundCloud), tìm thêm trên cả 3 nguồn và chọn bản khớp chính xác nhất.
-    let zing_cands = search_zing_mp3(&query);
-    push_scored(&mut ranked, zing_cands);
-
-    if let Some(ref client) = ytm_client {
-        let gen_body = build_general_search_body(&query, i18n::lang());
-        if let Ok(resp) = client.post_json_with_headers(
-            YTM_SEARCH_URL,
-            &gen_body,
-            &[("Origin", YTM_ORIGIN), ("Referer", "https://music.youtube.com/")],
-            Duration::from_secs(8),
-        ) {
-            if resp.status == 200 {
-                push_scored(&mut ranked, parse_search_songs(&resp.body));
+    // 2. Nếu YT Music Songs chưa khớp chắc chắn, chạy song song cả 3 nguồn (Zing MP3 + YouTube Videos + SoundCloud)
+    // để rút ngắn thời gian chuyển bài cầu nối từ vài giây xuống ~400 ms.
+    let lang_now = i18n::lang();
+    let (zing_cands, yt_gen_cands, sc_cands) = std::thread::scope(|s| {
+        let q_ref = &query;
+        let h_zing = s.spawn(move || {
+            let _mta = http::MtaGuard::new();
+            search_zing_mp3(q_ref)
+        });
+        let h_yt = s.spawn(move || {
+            let _mta = http::MtaGuard::new();
+            let Ok(c) = Client::new(WEB_REMIX_UA) else {
+                return Vec::new();
+            };
+            let gen_body = build_general_search_body(q_ref, lang_now);
+            match c.post_json_with_headers(
+                YTM_SEARCH_URL,
+                &gen_body,
+                &[("Origin", YTM_ORIGIN), ("Referer", "https://music.youtube.com/")],
+                Duration::from_secs(5),
+            ) {
+                Ok(resp) if resp.status == 200 => parse_search_songs(&resp.body),
+                _ => Vec::new(),
             }
-        }
-    }
-
-    let sc_cands = search_soundcloud(&query);
+        });
+        let h_sc = s.spawn(move || {
+            let _mta = http::MtaGuard::new();
+            search_soundcloud(q_ref)
+        });
+        (
+            h_zing.join().unwrap_or_default(),
+            h_yt.join().unwrap_or_default(),
+            h_sc.join().unwrap_or_default(),
+        )
+    });
+    push_scored(&mut ranked, zing_cands);
+    push_scored(&mut ranked, yt_gen_cands);
     push_scored(&mut ranked, sc_cands);
 
     // Sắp xếp mọi ứng viên hợp lệ theo điểm giảm dần và bỏ trùng (source, video_id).
@@ -5666,7 +6980,9 @@ mod tests {
         player.set_gain(0.0);
         match resolved {
             ResolvedAudio::File(path) => player.open_file(path, true),
-            ResolvedAudio::Stream { source, duration_s, ext } => player.open_source(source, ext, duration_s, true),
+            ResolvedAudio::Stream {
+                source, duration_s, ext, ..
+            } => player.open_source(source, ext, duration_s, true),
         }
 
         let deadline = Instant::now() + Duration::from_secs(6);
@@ -5722,7 +7038,9 @@ mod tests {
         player.set_gain(0.0);
         match resolved {
             ResolvedAudio::File(path) => player.open_file(path, true),
-            ResolvedAudio::Stream { source, duration_s, ext } => player.open_source(source, ext, duration_s, true),
+            ResolvedAudio::Stream {
+                source, duration_s, ext, ..
+            } => player.open_source(source, ext, duration_s, true),
         }
 
         let deadline = Instant::now() + Duration::from_secs(6);

@@ -20,12 +20,20 @@ test = false
 notchneik-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
+crossbeam-channel = "0.5"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+realfft = "3.5"
+rubato = "5.1.0"
 sha2 = "0.10"
+rustfft = "6"
 tract-onnx = "0.23"
 symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4", "mp3", "flac", "ogg", "vorbis", "wav", "pcm", "mkv", "opt-simd"] }
 
 [target.'cfg(windows)'.dependencies]
+notchneik-devices = { path = "../devices" }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
 windows-core = "=0.58.0"
 webview2-com = "=0.34.0"
 
@@ -39,6 +47,7 @@ features = [
     "Devices_Bluetooth_GenericAttributeProfile",
     "Devices_Enumeration",
     "Devices_Power",
+    "Devices_Radios",
     "Gaming_Input",
     "Storage_Streams",
     "System_Power",
@@ -73,11 +82,15 @@ features = [
     "Win32_Graphics_Imaging",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
     "Win32_Media_MediaFoundation",
     "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",
+    "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
@@ -87,6 +100,7 @@ features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
+    "Win32_System_Time",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
     "Win32_System_IO",

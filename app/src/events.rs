@@ -166,6 +166,13 @@ pub enum AppEvent {
     Resumed,
     /// Kết quả thời tiết mới nhất từ Open-Meteo.
     Weather(notchneik_core::weather::WeatherInfo),
+    /// Bản chụp dữ liệu mới nhất từ Bảng điều khiển nhanh đang mở.
+    Panel {
+        snapshot: notchneik_core::panels::PanelSnapshot,
+        done: u32,
+    },
+    /// Danh sách lịch iCal (`.ics`) hoặc dữ liệu sự kiện vừa được đồng bộ xong.
+    CalendarsUpdated,
     /// Số liệu tài nguyên hệ thống (CPU, RAM, GPU VRAM, Mạng).
     Telemetry(notchneik_core::telemetry::TelemetrySnapshot),
     /// Tiến độ quay video MP4 màn hình.
@@ -207,6 +214,16 @@ pub enum AppEvent {
     HubSetVolume(f32),
     /// Giao diện Music Hub bật/tắt tiếng hệ thống (đồng bộ 2 chiều với Notch).
     HubSetMute(bool),
+    /// Giao diện Music Hub chọn nguồn lời bài hát cụ thể cho `track_key` (đồng bộ 2 chiều với Notch).
+    HubSelectLyricsSource {
+        track_key: String,
+        source: String,
+    },
+    /// Giao diện Music Hub chỉnh độ bù trễ lời bài hát riêng của `track_key` (đồng bộ 2 chiều với Notch).
+    HubTrackLyricsOffset {
+        track_key: String,
+        offset_s: f64,
+    },
     /// Gói JSON đẩy sang giao diện WebView2 của cửa sổ Music Hub (nếu đang mở).
     HubWebPush(String),
     /// Thay đổi giao diện sáng/tối của thanh tiêu đề cửa sổ Music Hub.
@@ -222,7 +239,11 @@ pub enum AppEvent {
 /// Kết quả mà dịch vụ tìm lời bài hát tìm thấy.
 #[derive(Clone, Debug)]
 pub enum LyricsResult {
-    Found { lyrics: Lyrics, source: String },
+    Found {
+        lyrics: Lyrics,
+        source: String,
+        alternatives: Vec<(String, Lyrics)>,
+    },
     Instrumental,
     NotFound,
     Error(String),

@@ -7,6 +7,8 @@
 //! - Đồng hồ vị trí phát chính xác tới từng mili-giây (trừ đúng độ trễ đệm `GetCurrentPadding` của WASAPI) giúp lời bài hát Karaoke bám sát giọng hát.
 //! - Tự động chuyển thiết bị đầu ra mượt mà khi người dùng cắm/rút tai nghe Bluetooth giữa bài hát.
 
+use crate::services::sing::{FileSingOpener, SingStreamOpener};
+use notchneik_core::audio_dsp::{DspConfig, DspProcessor};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -66,9 +68,18 @@ impl IMMNotificationClient_Impl for DeviceSwitchClient_Impl {
     }
 }
 
+/// Bộ lọc tách lời Karaoke thời gian thực gắn vào luồng `WasapiPlayer`.
+/// Khi không bật Karaoke Sing (`None` hoặc Sing tắt), chi phí bằng 0.
+pub trait VocalFrameFilter: Send {
+    fn on_track_open(&mut self, sample_rate: u32, opener: Option<Arc<dyn SingStreamOpener>>);
+    fn on_track_seek(&mut self, sample_rate: u32, seek_time_s: f64);
+    fn filter_frames(&mut self, sample_rate: u32, head_time_s: f64, frames: &mut [(f32, f32)]);
+}
+
 #[derive(Debug)]
 pub enum PlayerEvent {
     Opened { duration_s: f64 },
+    GaplessTransition { track_id: String, duration_s: f64 },
     Ended,
     Failed(String),
 }
@@ -77,13 +88,34 @@ enum Cmd {
     Open {
         path: PathBuf,
         start_playing: bool,
+        loudness_db: Option<f32>,
     },
     OpenSource {
         source: Box<dyn MediaSource>,
         ext_hint: &'static str,
         known_duration_s: f64,
         start_playing: bool,
+        loudness_db: Option<f32>,
+        sing_opener: Option<Arc<dyn SingStreamOpener>>,
     },
+    QueueGaplessFile {
+        track_id: String,
+        path: PathBuf,
+        loudness_db: Option<f32>,
+    },
+    QueueGaplessSource {
+        track_id: String,
+        source: Box<dyn MediaSource>,
+        ext_hint: &'static str,
+        known_duration_s: f64,
+        loudness_db: Option<f32>,
+        sing_opener: Option<Arc<dyn SingStreamOpener>>,
+    },
+    ClearGapless,
+    SetDspConfig(DspConfig),
+    SetTrackLoudness(Option<f32>),
+    SetAbLoop(Option<(f64, f64)>),
+    SetVocalFilter(Option<Box<dyn VocalFrameFilter>>),
     Play,
     Pause,
     Seek(f64),
@@ -135,13 +167,35 @@ impl WasapiPlayer {
         Ok(Self { tx, clock })
     }
 
+    #[allow(dead_code)]
     pub fn open_file(&self, path: PathBuf, start_playing: bool) {
-        self.clock.ready.store(false, Ordering::Relaxed);
-        self.clock.pos_ms.store(0, Ordering::Relaxed);
-        let _ = self.tx.send(Cmd::Open { path, start_playing });
+        self.open_file_with_loudness(path, start_playing, None);
     }
 
+    pub fn open_file_with_loudness(&self, path: PathBuf, start_playing: bool, loudness_db: Option<f32>) {
+        self.clock.ready.store(false, Ordering::Relaxed);
+        self.clock.pos_ms.store(0, Ordering::Relaxed);
+        let _ = self.tx.send(Cmd::Open {
+            path,
+            start_playing,
+            loudness_db,
+        });
+    }
+
+    #[allow(dead_code)]
     pub fn open_source(&self, source: Box<dyn MediaSource>, ext_hint: &'static str, known_duration_s: f64, start_playing: bool) {
+        self.open_source_with_loudness(source, ext_hint, known_duration_s, start_playing, None, None);
+    }
+
+    pub fn open_source_with_loudness(
+        &self,
+        source: Box<dyn MediaSource>,
+        ext_hint: &'static str,
+        known_duration_s: f64,
+        start_playing: bool,
+        loudness_db: Option<f32>,
+        sing_opener: Option<Arc<dyn SingStreamOpener>>,
+    ) {
         self.clock.ready.store(false, Ordering::Relaxed);
         self.clock.pos_ms.store(0, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::OpenSource {
@@ -149,7 +203,57 @@ impl WasapiPlayer {
             ext_hint,
             known_duration_s,
             start_playing,
+            loudness_db,
+            sing_opener,
         });
+    }
+
+    pub fn queue_gapless_file(&self, track_id: String, path: PathBuf, loudness_db: Option<f32>) {
+        let _ = self.tx.send(Cmd::QueueGaplessFile {
+            track_id,
+            path,
+            loudness_db,
+        });
+    }
+
+    pub fn queue_gapless_source(
+        &self,
+        track_id: String,
+        source: Box<dyn MediaSource>,
+        ext_hint: &'static str,
+        known_duration_s: f64,
+        loudness_db: Option<f32>,
+        sing_opener: Option<Arc<dyn SingStreamOpener>>,
+    ) {
+        let _ = self.tx.send(Cmd::QueueGaplessSource {
+            track_id,
+            source,
+            ext_hint,
+            known_duration_s,
+            loudness_db,
+            sing_opener,
+        });
+    }
+
+    pub fn clear_gapless(&self) {
+        let _ = self.tx.send(Cmd::ClearGapless);
+    }
+
+    pub fn set_dsp_config(&self, cfg: DspConfig) {
+        let _ = self.tx.send(Cmd::SetDspConfig(cfg));
+    }
+
+    #[allow(dead_code)]
+    pub fn set_track_loudness(&self, loudness_db: Option<f32>) {
+        let _ = self.tx.send(Cmd::SetTrackLoudness(loudness_db));
+    }
+
+    pub fn set_ab_loop(&self, ab: Option<(f64, f64)>) {
+        let _ = self.tx.send(Cmd::SetAbLoop(ab));
+    }
+
+    pub fn set_vocal_filter(&self, filter: Option<Box<dyn VocalFrameFilter>>) {
+        let _ = self.tx.send(Cmd::SetVocalFilter(filter));
     }
 
     pub fn play(&self) {
@@ -856,6 +960,96 @@ fn decode_more_frames(track: &mut ActiveTrack, min_frames: usize) -> Result<(), 
     Ok(())
 }
 
+struct QueuedGaplessTrack {
+    track_id: String,
+    track: ActiveTrack,
+    loudness_db: Option<f32>,
+    sing_opener: Option<Arc<dyn SingStreamOpener>>,
+}
+
+/// Bộ đọc giải mã PCM dùng chung cho luồng tách giọng AI Karaoke (`sing.rs`),
+/// kế thừa trọn vẹn `fast_mp4_probe` (0 ms trên fMP4 trực tuyến), nhảy tức thì qua bảng `sidx`
+/// và đồng hồ `pkt_time_s` khớp tới từng mẫu với `WasapiPlayer`.
+pub struct PcmDecodeReader {
+    inner: ActiveTrack,
+}
+
+pub type DecodedFrameBatch = (f64, Vec<(f32, f32)>);
+
+impl PcmDecodeReader {
+    pub fn open_file(path: &Path) -> Result<Self, String> {
+        open_symphonia_track(path).map(|inner| Self { inner })
+    }
+
+    pub fn open_source(source: Box<dyn MediaSource>, ext_hint: &str, known_duration_s: f64) -> Result<Self, String> {
+        open_symphonia_from_source(source, ext_hint, known_duration_s, true).map(|inner| Self { inner })
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate
+    }
+
+    pub fn seek(&mut self, target_s: f64) -> f64 {
+        seek_track_in_place(&mut self.inner, target_s)
+    }
+
+    pub fn read_frames(&mut self, max_frames: usize) -> Result<Option<DecodedFrameBatch>, String> {
+        let want = max_frames.max(1);
+        decode_more_frames(&mut self.inner, want)?;
+        if self.inner.pcm_queue.is_empty() {
+            return Ok(None);
+        }
+        let head_s = self.inner.queue_head_time_s;
+        let n = want.min(self.inner.pcm_queue.len());
+        let mut out = Vec::with_capacity(n);
+        for _ in 0..n {
+            if let Some(pair) = self.inner.pcm_queue.pop_front() {
+                out.push(pair);
+            }
+        }
+        self.inner.queue_head_time_s += out.len() as f64 / self.inner.sample_rate.max(1) as f64;
+        Ok(Some((head_s, out)))
+    }
+}
+
+fn seek_track_in_place(trk: &mut ActiveTrack, target_s: f64) -> f64 {
+    let max_t = if trk.duration_s > 0.5 {
+        (trk.duration_s - 0.1).max(0.0)
+    } else {
+        target_s
+    };
+    let clamped = target_s.clamp(0.0, max_t);
+    if !try_sidx_jump(trk, clamped) {
+        let whole = clamped.floor() as u64;
+        let frac = clamped - whole as f64;
+        let track_id = Some(trk.track_id);
+        let _ = trk
+            .format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: Time::new(whole, frac),
+                    track_id,
+                },
+            )
+            .or_else(|_| {
+                trk.format.seek(
+                    SeekMode::Coarse,
+                    SeekTo::Time {
+                        time: Time::new(whole, frac),
+                        track_id,
+                    },
+                )
+            });
+        trk.decoder.reset();
+    }
+    trk.pcm_queue.clear();
+    trk.eof_reached = false;
+    trk.queue_head_time_s = clamped;
+    let _ = decode_more_frames(trk, 4096);
+    clamped
+}
+
 fn audio_thread<F>(rx: Receiver<Cmd>, notify_tx: Sender<Cmd>, clock: Arc<SharedClock>, on_event: F)
 where
     F: Fn(PlayerEvent),
@@ -873,12 +1067,18 @@ where
     });
 
     let mut active: Option<ActiveTrack> = None;
+    let mut queued_next: Option<QueuedGaplessTrack> = None;
     let mut sink: Option<WasapiSink> = None;
     let mut playing = false;
+    let mut pausing_fade = false;
     let mut gain = 1.0f32;
+    let mut dsp = DspProcessor::new(48_000);
+    let mut ab_loop: Option<(f64, f64)> = None;
+    let mut vocal_filter: Option<Box<dyn VocalFrameFilter>> = None;
+    let mut scratch_frames: Vec<(f32, f32)> = Vec::with_capacity(4096);
 
     'main_loop: loop {
-        let wait = if playing && active.is_some() {
+        let wait = if (playing || pausing_fade) && active.is_some() {
             Duration::from_millis(12)
         } else {
             Duration::from_secs(30)
@@ -891,9 +1091,14 @@ where
                     cmd,
                     enumerator.as_ref(),
                     &mut active,
+                    &mut queued_next,
                     &mut sink,
                     &mut playing,
+                    &mut pausing_fade,
                     &mut gain,
+                    &mut dsp,
+                    &mut ab_loop,
+                    &mut vocal_filter,
                     &clock,
                     &on_event,
                 );
@@ -905,9 +1110,14 @@ where
                         more,
                         enumerator.as_ref(),
                         &mut active,
+                        &mut queued_next,
                         &mut sink,
                         &mut playing,
+                        &mut pausing_fade,
                         &mut gain,
+                        &mut dsp,
+                        &mut ab_loop,
+                        &mut vocal_filter,
                         &clock,
                         &on_event,
                     );
@@ -916,20 +1126,24 @@ where
             Err(RecvTimeoutError::Timeout) => {}
         }
 
-        if !playing {
+        if !playing && !pausing_fade {
             continue;
         }
         let Some(track) = active.as_mut() else {
             playing = false;
+            pausing_fade = false;
             clock.playing.store(false, Ordering::Relaxed);
             continue;
         };
+
+        dsp.set_sample_rate(track.sample_rate);
 
         if sink.as_ref().is_none_or(|s| s.sample_rate != track.sample_rate) {
             match WasapiSink::open_with_retry(enumerator.as_ref(), track.sample_rate) {
                 Ok(s) => sink = Some(s),
                 Err(e) => {
                     playing = false;
+                    pausing_fade = false;
                     clock.playing.store(false, Ordering::Relaxed);
                     on_event(PlayerEvent::Failed(e));
                     continue;
@@ -941,13 +1155,13 @@ where
         let padding = match unsafe { ws.client.GetCurrentPadding() } {
             Ok(p) => p,
             Err(e) if e.code() == AUDCLNT_E_DEVICE_INVALIDATED => {
-                // Thiết bị âm thanh vừa bị rút/ngắt kết nối: mở lại thiết bị mặc định mới không làm ngắt bài hát.
                 crate::pinfo!("wasapi_player: active output invalidated, rebinding to default device");
                 sink = None;
                 continue;
             }
             Err(e) => {
                 playing = false;
+                pausing_fade = false;
                 clock.playing.store(false, Ordering::Relaxed);
                 on_event(PlayerEvent::Failed(format!("WASAPI padding: {e}")));
                 continue;
@@ -963,23 +1177,35 @@ where
 
             let to_write = avail.min(track.pcm_queue.len());
             if to_write > 0 {
-                match unsafe { ws.render.GetBuffer(to_write as u32) } {
+                let block_head_s = track.queue_head_time_s;
+                let sr = track.sample_rate;
+                scratch_frames.clear();
+                for _ in 0..to_write {
+                    if let Some(pair) = track.pcm_queue.pop_front() {
+                        scratch_frames.push(pair);
+                    }
+                }
+                if let Some(vf) = vocal_filter.as_mut() {
+                    vf.filter_frames(sr, block_head_s, &mut scratch_frames);
+                }
+
+                match unsafe { ws.render.GetBuffer(scratch_frames.len() as u32) } {
                     Ok(ptr) => {
-                        let out = unsafe { std::slice::from_raw_parts_mut(ptr as *mut f32, to_write * 2) };
+                        let written = scratch_frames.len();
+                        let out = unsafe { std::slice::from_raw_parts_mut(ptr as *mut f32, written * 2) };
                         let g = gain;
-                        for i in 0..to_write {
-                            if let Some((l, r)) = track.pcm_queue.pop_front() {
-                                out[i * 2] = l * g;
-                                out[i * 2 + 1] = r * g;
-                            }
+                        for (i, &(l, r)) in scratch_frames.iter().enumerate() {
+                            let (ol, or) = dsp.process_frame(l, r, g);
+                            out[i * 2] = ol;
+                            out[i * 2 + 1] = or;
                         }
-                        if let Err(e) = unsafe { ws.render.ReleaseBuffer(to_write as u32, 0) } {
+                        if let Err(e) = unsafe { ws.render.ReleaseBuffer(written as u32, 0) } {
                             if e.code() == AUDCLNT_E_DEVICE_INVALIDATED {
                                 sink = None;
                                 continue;
                             }
                         }
-                        track.queue_head_time_s += to_write as f64 / track.sample_rate.max(1) as f64;
+                        track.queue_head_time_s += written as f64 / sr.max(1) as f64;
                         ws.start();
                     }
                     Err(e) if e.code() == AUDCLNT_E_DEVICE_INVALIDATED => {
@@ -991,17 +1217,64 @@ where
             }
         }
 
+        // Hoàn tất Soft Pause Fade: dừng phần cứng WASAPI êm ái không tiếng "tách".
+        if pausing_fade && (dsp.is_faded_out() || (track.eof_reached && track.pcm_queue.is_empty())) {
+            pausing_fade = false;
+            playing = false;
+            ws.pause();
+            continue;
+        }
+
         // Tính vị trí phát thực tế tại màng loa = thời điểm đầu hàng đợi trừ đi phần đệm còn nằm trong WASAPI.
         let cur_padding = unsafe { ws.client.GetCurrentPadding() }.unwrap_or(0);
         let buffered_s = cur_padding as f64 / track.sample_rate.max(1) as f64;
         let heard_s = (track.queue_head_time_s - buffered_s).max(0.0);
         clock.pos_ms.store((heard_s * 1000.0).round() as u64, Ordering::Relaxed);
 
-        if track.eof_reached && track.pcm_queue.is_empty() && cur_padding == 0 {
-            ws.reset();
-            playing = false;
-            clock.playing.store(false, Ordering::Relaxed);
-            on_event(PlayerEvent::Ended);
+        // Vòng lặp đoạn A-B (A-B Repeat) chính xác ngay trên luồng âm thanh.
+        if let Some((a_s, b_s)) = ab_loop {
+            if b_s > a_s + 0.25 && heard_s >= b_s {
+                ws.reset();
+                let jumped = seek_track_in_place(track, a_s);
+                dsp.reset_filters();
+                if let Some(vf) = vocal_filter.as_mut() {
+                    vf.on_track_seek(track.sample_rate, jumped);
+                }
+                clock.pos_ms.store((jumped * 1000.0).round() as u64, Ordering::Relaxed);
+                continue;
+            }
+        }
+
+        // Chuyển bài Gapless không khoảng lặng ngay khi decoder bài cũ vừa giải mã hết mẫu cuối cùng!
+        if track.eof_reached && track.pcm_queue.is_empty() {
+            if let Some(next_q) = queued_next.take() {
+                let prev_sr = track.sample_rate;
+                let next_sr = next_q.track.sample_rate;
+                let next_dur = next_q.track.duration_s;
+                let next_id = next_q.track_id;
+                dsp.set_track_loudness(next_q.loudness_db, false);
+                if let Some(vf) = vocal_filter.as_mut() {
+                    vf.on_track_open(next_sr, next_q.sing_opener);
+                }
+                ab_loop = None;
+                clock.dur_ms.store((next_dur.max(0.0) * 1000.0).round() as u64, Ordering::Relaxed);
+                clock.pos_ms.store(0, Ordering::Relaxed);
+                if prev_sr != next_sr {
+                    sink = None;
+                }
+                active = Some(next_q.track);
+                on_event(PlayerEvent::GaplessTransition {
+                    track_id: next_id,
+                    duration_s: next_dur,
+                });
+                continue;
+            } else if cur_padding == 0 {
+                ws.reset();
+                playing = false;
+                pausing_fade = false;
+                clock.playing.store(false, Ordering::Relaxed);
+                on_event(PlayerEvent::Ended);
+            }
         }
     }
 
@@ -1030,9 +1303,14 @@ fn handle_cmd<F>(
     cmd: Cmd,
     enumerator: Option<&IMMDeviceEnumerator>,
     active: &mut Option<ActiveTrack>,
+    queued_next: &mut Option<QueuedGaplessTrack>,
     sink: &mut Option<WasapiSink>,
     playing: &mut bool,
+    pausing_fade: &mut bool,
     gain: &mut f32,
+    dsp: &mut DspProcessor,
+    ab_loop: &mut Option<(f64, f64)>,
+    vocal_filter: &mut Option<Box<dyn VocalFrameFilter>>,
     clock: &Arc<SharedClock>,
     on_event: &F,
 ) where
@@ -1046,21 +1324,86 @@ fn handle_cmd<F>(
         Cmd::SetGain(g) => {
             *gain = g.clamp(0.0, 1.0);
         }
-        Cmd::Open { path, start_playing } => {
+        Cmd::SetDspConfig(cfg) => {
+            dsp.set_config(cfg);
+        }
+        Cmd::SetTrackLoudness(db) => {
+            dsp.set_track_loudness(db, false);
+        }
+        Cmd::SetAbLoop(ab) => {
+            *ab_loop = ab.filter(|(a, b)| a.is_finite() && b.is_finite() && *a >= 0.0 && *b > *a + 0.25);
+        }
+        Cmd::SetVocalFilter(vf) => {
+            *vocal_filter = vf;
+        }
+        Cmd::ClearGapless => {
+            *queued_next = None;
+        }
+        Cmd::QueueGaplessFile {
+            track_id,
+            path,
+            loudness_db,
+        } => {
+            if let Ok(mut trk) = open_symphonia_track(&path) {
+                let _ = decode_more_frames(&mut trk, 4096);
+                let sing_opener: Option<Arc<dyn SingStreamOpener>> = Some(Arc::new(FileSingOpener(path)));
+                *queued_next = Some(QueuedGaplessTrack {
+                    track_id,
+                    track: trk,
+                    loudness_db,
+                    sing_opener,
+                });
+            }
+        }
+        Cmd::QueueGaplessSource {
+            track_id,
+            source,
+            ext_hint,
+            known_duration_s,
+            loudness_db,
+            sing_opener,
+        } => {
+            if let Ok(mut trk) = open_symphonia_from_source(source, ext_hint, known_duration_s, true) {
+                let _ = decode_more_frames(&mut trk, 4096);
+                *queued_next = Some(QueuedGaplessTrack {
+                    track_id,
+                    track: trk,
+                    loudness_db,
+                    sing_opener,
+                });
+            }
+        }
+        Cmd::Open {
+            path,
+            start_playing,
+            loudness_db,
+        } => {
             drop_sink_if_default_changed(enumerator, sink);
             if let Some(ws) = sink.as_mut() {
                 ws.reset();
             }
             *active = None;
+            *queued_next = None;
+            *ab_loop = None;
             *playing = false;
+            *pausing_fade = false;
             clock.playing.store(false, Ordering::Relaxed);
             clock.ready.store(false, Ordering::Relaxed);
             clock.pos_ms.store(0, Ordering::Relaxed);
 
             match open_symphonia_track(&path) {
                 Ok(mut trk) => {
+                    if let Some(vf) = vocal_filter.as_mut() {
+                        vf.on_track_open(trk.sample_rate, Some(Arc::new(FileSingOpener(path))));
+                    }
                     let _ = decode_more_frames(&mut trk, 4096);
                     let dur = trk.duration_s;
+                    dsp.set_sample_rate(trk.sample_rate);
+                    dsp.reset_filters();
+                    dsp.set_track_loudness(loudness_db, true);
+                    if start_playing {
+                        dsp.begin_fade_in();
+                    }
                     clock.dur_ms.store((dur.max(0.0) * 1000.0).round() as u64, Ordering::Relaxed);
                     clock.ready.store(true, Ordering::Relaxed);
                     *active = Some(trk);
@@ -1078,21 +1421,35 @@ fn handle_cmd<F>(
             ext_hint,
             known_duration_s,
             start_playing,
+            loudness_db,
+            sing_opener,
         } => {
             drop_sink_if_default_changed(enumerator, sink);
             if let Some(ws) = sink.as_mut() {
                 ws.reset();
             }
             *active = None;
+            *queued_next = None;
+            *ab_loop = None;
             *playing = false;
+            *pausing_fade = false;
             clock.playing.store(false, Ordering::Relaxed);
             clock.ready.store(false, Ordering::Relaxed);
             clock.pos_ms.store(0, Ordering::Relaxed);
 
             match open_symphonia_from_source(source, ext_hint, known_duration_s, true) {
                 Ok(mut trk) => {
+                    if let Some(vf) = vocal_filter.as_mut() {
+                        vf.on_track_open(trk.sample_rate, sing_opener);
+                    }
                     let _ = decode_more_frames(&mut trk, 4096);
                     let dur = trk.duration_s;
+                    dsp.set_sample_rate(trk.sample_rate);
+                    dsp.reset_filters();
+                    dsp.set_track_loudness(loudness_db, true);
+                    if start_playing {
+                        dsp.begin_fade_in();
+                    }
                     clock.dur_ms.store((dur.max(0.0) * 1000.0).round() as u64, Ordering::Relaxed);
                     clock.ready.store(true, Ordering::Relaxed);
                     *active = Some(trk);
@@ -1108,7 +1465,9 @@ fn handle_cmd<F>(
         Cmd::Play => {
             if active.is_some() {
                 drop_sink_if_default_changed(enumerator, sink);
+                *pausing_fade = false;
                 *playing = true;
+                dsp.begin_fade_in();
                 clock.playing.store(true, Ordering::Relaxed);
                 if let Some(ws) = sink.as_mut() {
                     ws.start();
@@ -1116,10 +1475,16 @@ fn handle_cmd<F>(
             }
         }
         Cmd::Pause => {
-            *playing = false;
             clock.playing.store(false, Ordering::Relaxed);
-            if let Some(ws) = sink.as_mut() {
-                ws.pause();
+            if *playing && active.is_some() && dsp.soft_fade_enabled() {
+                *pausing_fade = true;
+                dsp.begin_fade_out();
+            } else {
+                *playing = false;
+                *pausing_fade = false;
+                if let Some(ws) = sink.as_mut() {
+                    ws.pause();
+                }
             }
         }
         Cmd::Seek(target_s) => {
@@ -1127,40 +1492,11 @@ fn handle_cmd<F>(
                 if let Some(ws) = sink.as_mut() {
                     ws.reset();
                 }
-                let max_t = if trk.duration_s > 0.5 {
-                    (trk.duration_s - 0.1).max(0.0)
-                } else {
-                    target_s
-                };
-                let clamped = target_s.clamp(0.0, max_t);
-                if !try_sidx_jump(trk, clamped) {
-                    let whole = clamped.floor() as u64;
-                    let frac = clamped - whole as f64;
-                    let track_id = Some(trk.track_id);
-                    let _ = trk
-                        .format
-                        .seek(
-                            SeekMode::Accurate,
-                            SeekTo::Time {
-                                time: Time::new(whole, frac),
-                                track_id,
-                            },
-                        )
-                        .or_else(|_| {
-                            trk.format.seek(
-                                SeekMode::Coarse,
-                                SeekTo::Time {
-                                    time: Time::new(whole, frac),
-                                    track_id,
-                                },
-                            )
-                        });
-                    trk.decoder.reset();
+                let clamped = seek_track_in_place(trk, target_s);
+                dsp.reset_filters();
+                if let Some(vf) = vocal_filter.as_mut() {
+                    vf.on_track_seek(trk.sample_rate, clamped);
                 }
-                trk.pcm_queue.clear();
-                trk.eof_reached = false;
-                trk.queue_head_time_s = clamped;
-                let _ = decode_more_frames(trk, 4096);
                 clock.pos_ms.store((clamped * 1000.0).round() as u64, Ordering::Relaxed);
             }
         }

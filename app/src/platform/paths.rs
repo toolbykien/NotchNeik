@@ -97,6 +97,11 @@ pub fn sp_auth_path() -> PathBuf {
     data_dir().join("spotify_auth.bin")
 }
 
+/// Thư mục lưu danh sách URL lịch iCal (`.ics`) và bản sao sự kiện đã mã hóa DPAPI.
+pub fn calendars_dir() -> PathBuf {
+    data_dir().join("calendars")
+}
+
 /// Thư mục chứa công cụ nhị phân phụ trợ tự quản lý (vd `yt-dlp.exe` dự phòng).
 pub fn bin_dir() -> PathBuf {
     cache_dir().join("bin")

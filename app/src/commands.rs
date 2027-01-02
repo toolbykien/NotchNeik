@@ -28,6 +28,19 @@ pub enum PomodoroCmd {
     Adjust(i32),
 }
 
+/// Các lệnh cho Timer đếm ngược tự do và Stopwatch bấm giờ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClockCmd {
+    Choose(notchneik_core::stopclock::Choice),
+    ToggleTimer,
+    ResetTimer,
+    Snooze(u32),
+    SetMinutes(u32),
+    Turn(f32),
+    ToggleWatch,
+    ResetWatch,
+}
+
 /// Các lệnh thao tác với tác vụ (`data.json`, `store.todo`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TodoCmd {
@@ -88,6 +101,11 @@ pub enum Command {
     Note(NoteCmd),
     /// Yêu cầu một lượt đọc mức pin mới của các thiết bị.
     RefreshDevices,
+    /// Kết nối hoặc ngắt kết nối nhanh một thiết bị Bluetooth Audio từ trang Thiết bị.
+    LinkBtDevice {
+        address: String,
+        on: bool,
+    },
     /// Làm mới dữ liệu Thời tiết ngay lập tức.
     RefreshWeather,
     /// Tạm dừng / tiếp tục quay video màn hình.
@@ -114,11 +132,16 @@ pub enum Command {
     SetMute(bool),
     /// Bật/tắt `settings.lyrics_mode` và lưu lại.
     ToggleLyricsMode,
+    /// Chuyển sang nguồn lời bài hát kế tiếp cho bài đang phát.
+    CycleLyricsSource,
     #[allow(dead_code)] // được sử dụng bởi To-do, Nước và Shelf
     SaveStore,
     SetAutostart(bool),
     SetPage(PageKind),
     Pomodoro(PomodoroCmd),
+    Clock(ClockCmd),
+    /// Đóng thông báo nhanh đang hiển thị.
+    DismissPeek,
     /// Ghi nhận một ngụm `settings.water.sip_ml` ngay bây giờ.
     Drink,
     /// Bớt tối đa `settings.water.sip_ml` khỏi nhật ký hôm nay (phòng trường hợp bấm nhầm).
@@ -139,6 +162,14 @@ pub enum Command {
     OpenWeather,
     /// Đóng trang xem thời tiết chi tiết và quay lại trang trước đó.
     CloseWeather,
+    /// Mở Bảng điều khiển nhanh (Âm thanh hoặc Mạng & Tác vụ).
+    OpenPanel(notchneik_core::panels::PanelKind),
+    /// Đóng Bảng điều khiển nhanh và quay lại trang trước đó.
+    ClosePanel,
+    /// Gửi một hành động tới dịch vụ của Bảng điều khiển nhanh đang mở.
+    Panel(notchneik_core::panels::PanelAction),
+    /// Mở một trang `ms-settings:` cố định của Windows.
+    OpenSettingsUri(crate::platform::shell::SettingsUri),
     /// Ghim hoặc bỏ ghim notch để giữ luôn mở.
     TogglePin,
     Quit,

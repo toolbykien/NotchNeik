@@ -634,8 +634,13 @@ impl SettingsWindow {
             return done;
         }
         // Khi có ô nhập văn bản đang giữ tiêu điểm, phím thuộc về nó; Escape, Enter
-        // và Tab sẽ nhả tiêu điểm (D126).
+        // và Tab sẽ nhả tiêu điểm (D126), riêng ô nhập URL lịch iCal dùng Enter để thêm ngay.
         if self.input.edit.is_some() {
+            if k == VK_RETURN && self.input.focused == Some(sections::calendar_new_field()) {
+                self.input.keys.push(crate::ui::KeyInput::Enter);
+                self.invalidate();
+                return done;
+            }
             if matches!(k, VK_ESCAPE | VK_RETURN | VK_TAB) {
                 if k == VK_ESCAPE && self.input.focused == Some(crate::ui::wid("set.search")) && !self.search.is_empty() {
                     self.search.clear();
@@ -1000,6 +1005,7 @@ fn cancel_press(input: &mut Input) {
 
 impl Drop for SettingsWindow {
     fn drop(&mut self) {
+        sections::forget_calendar_input();
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
@@ -1433,8 +1439,11 @@ const SEARCH_INDEX: &[SearchEntry] = &[
     },
     SearchEntry {
         section: Section::Todo,
-        desc: notchneik_core::i18n::Text::new("Task alerts & snooze duration", "Thông báo công việc & thời gian báo lại"),
-        keywords: "todo tasks planner snooze alert reminder",
+        desc: notchneik_core::i18n::Text::new(
+            "Task alerts, snooze & iCal (.ics) calendar sync",
+            "Thông báo công việc, báo lại & đồng bộ lịch iCal (.ics)",
+        ),
+        keywords: "todo tasks planner snooze alert reminder ical ics google calendar outlook sync",
     },
     SearchEntry {
         section: Section::Capture,

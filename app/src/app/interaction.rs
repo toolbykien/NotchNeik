@@ -186,6 +186,9 @@ impl App {
         self.dismiss_hud();
         if !self.expanded {
             self.expanded = true;
+            if self.st.page == PageKind::Pomodoro {
+                self.st.clocks.open(self.st.pomodoro.is_running());
+            }
         }
         if self.hovering {
             self.track_leave();
@@ -218,6 +221,7 @@ impl App {
         self.cancel_tray_auto_close();
         self.st.pinned = false;
         self.st.ui.header.reset();
+        self.st.ui.devices.back();
         if self.expanded {
             self.expanded = false;
             if self.planner_open {
@@ -227,6 +231,11 @@ impl App {
             if self.weather_open {
                 self.weather_open = false;
                 pinfo!("weather: detail closed");
+            }
+            if self.panel_open.take().is_some() {
+                self.panel_service = None;
+                self.st.ui.panels.reset_on_close();
+                pinfo!("panel: closed");
             }
             if self.text_focus {
                 self.blur_text();
@@ -241,9 +250,9 @@ impl App {
         self.request_frame();
     }
 
-    /// Đang mở một trang mở rộng toàn màn hình (Bảng kế hoạch hoặc Thời tiết chi tiết).
+    /// Đang mở một trang mở rộng (Bảng kế hoạch, Thời tiết chi tiết hoặc Bảng điều khiển nhanh).
     pub(super) fn overlay_open(&self) -> bool {
-        self.planner_open || self.weather_open
+        self.planner_open || self.weather_open || self.panel_open.is_some()
     }
 
     /// Không có gì giữ notch mở: không có ô nhập chữ, không có nút đang nhấn,
@@ -442,6 +451,9 @@ impl App {
         self.st.ui.planner = pages::planner::PlannerUi::open_at(today, task.and_then(|id| self.st.store.todo.task(id)));
         if !self.planner_open {
             self.weather_open = false;
+            self.panel_open = None;
+            self.panel_service = None;
+            self.st.ui.panels.reset_on_close();
             self.planner_open = true;
             // Cửa sổ phình to ở khung hình tiếp theo, trước khi lò xo bắt đầu chạy.
             self.big_surface = true;
@@ -480,6 +492,9 @@ impl App {
         }
         if !self.weather_open {
             self.planner_open = false;
+            self.panel_open = None;
+            self.panel_service = None;
+            self.st.ui.panels.reset_on_close();
             self.weather_open = true;
             self.big_surface = true;
             pinfo!("weather: detail open");
@@ -498,6 +513,44 @@ impl App {
         }
         self.weather_open = false;
         pinfo!("weather: detail closed");
+        if restore_focus {
+            self.blur_text();
+        } else {
+            self.input.focused = None;
+            self.input.edit = None;
+        }
+        if !self.hovering {
+            self.pointer_left();
+        }
+        self.request_frame();
+    }
+
+    /// Mở hoặc chuyển Bảng điều khiển nhanh (`PanelKind::Sound` / `PanelKind::Network`).
+    pub(super) fn open_panel(&mut self, kind: notchneik_core::panels::PanelKind) {
+        if !self.expanded {
+            self.expand();
+        }
+        self.planner_open = false;
+        self.weather_open = false;
+        if self.panel_open != Some(kind) {
+            self.panel_open = Some(kind);
+            self.st.ui.panels.reset_on_close();
+            self.panel_service = services::panels::PanelService::start(kind, self.sink.clone());
+            self.big_surface = true;
+            pinfo!("panel: {:?} open", kind);
+        }
+        self.focus_text();
+        self.request_frame();
+    }
+
+    /// Đóng Bảng điều khiển nhanh và dừng ngay luồng `PanelService`.
+    pub(super) fn close_panel(&mut self, restore_focus: bool) {
+        if self.panel_open.take().is_none() {
+            return;
+        }
+        self.panel_service = None;
+        self.st.ui.panels.reset_on_close();
+        pinfo!("panel: closed");
         if restore_focus {
             self.blur_text();
         } else {
@@ -606,8 +659,13 @@ impl App {
     }
 
     pub(super) fn target_mode(&self) -> Mode {
-        if self.expanded && self.weather_open {
-            return Mode::Weather;
+        if self.expanded {
+            if let Some(kind) = self.panel_open {
+                return Mode::Panel(kind);
+            }
+            if self.weather_open {
+                return Mode::Weather;
+            }
         }
         target_mode_for(
             self.expanded,

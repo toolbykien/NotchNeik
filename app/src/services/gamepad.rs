@@ -1,28 +1,36 @@
-//! Pin của tay cầm Xbox (spec thiết bị, 5.1):
-//! `Windows.Gaming.Input`, không dùng HID. Được thread `notchneik-hidbat` gọi ở mỗi
-//! lượt. Danh sách tay cầm tự điền ngay sau lần truy cập đầu tiên,
-//! nên lượt đầu tiên có thể chưa thấy tay cầm nào.
+//! Pin và sự hiện diện của tay cầm Xbox / tay cầm tương thích `Windows.Gaming.Input`:
+//! được luồng `notchneik-hidbat` gọi ở mỗi lượt. Các hãng đã được bộ đọc BatTray xử lý
+//! (`skip_vendors`) sẽ được bỏ qua để không nhân đôi thiết bị khi thiếu PnP container.
 
-use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Source};
+use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Link, Source, Via};
 use notchneik_core::i18n::Text;
-use windows::Gaming::Input::{Gamepad, RawGameController};
+use windows::core::Interface;
+use windows::Gaming::Input::{Gamepad, IGameController, RawGameController};
 use windows::System::Power::BatteryStatus;
 
 const NAME: Text = Text::new("Xbox controller", "Tay cầm Xbox");
 
-/// Một bản đọc cho mỗi tay cầm đang kết nối có báo pin.
-pub fn read_all() -> Vec<DeviceReading> {
+/// Đọc pin tay cầm không dây và liệt kê tay cầm cắm cáp (`Source::Present`).
+pub fn read_all(skip_vendors: &[u16]) -> Vec<DeviceReading> {
     let Ok(pads) = Gamepad::Gamepads() else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for pad in pads {
+        let raw = RawGameController::FromGameController(&pad).ok();
+        let maker = raw.as_ref().and_then(|r| r.HardwareVendorId().ok());
+        if maker.is_some_and(|m| skip_vendors.contains(&m)) {
+            continue;
+        }
         let Ok(report) = pad.TryGetBatteryReport() else { continue };
         let full = report.FullChargeCapacityInMilliwattHours().and_then(|v| v.Value()).ok();
         let left = report.RemainingCapacityInMilliwattHours().and_then(|v| v.Value()).ok();
-        let Some(percent) = percent(left, full) else { continue };
         let charging = report.Status().ok().map(|s| s == BatteryStatus::Charging);
-        let raw = RawGameController::FromGameController(&pad).ok();
+        let battery = percent(left, full).map(|percent| Battery { percent, charging });
+        let wired = || pad.cast::<IGameController>().and_then(|c| c.IsWireless()) == Ok(false);
+        if battery.is_none() && !wired() {
+            continue;
+        }
         let id = raw
             .as_ref()
             .and_then(|r| r.NonRoamableId().ok())
@@ -35,11 +43,16 @@ pub fn read_all() -> Vec<DeviceReading> {
             .unwrap_or_else(|| NAME.to_string());
         out.push(DeviceReading {
             id,
-            source: Source::Gamepad,
+            source: if battery.is_some() { Source::Gamepad } else { Source::Present },
             name,
             kind: DeviceKind::Gamepad,
-            battery: Some(Battery { percent, charging }),
+            battery,
+            parts: Default::default(),
             asleep: false,
+            link: Link {
+                via: battery.is_none().then_some(Via::Usb),
+                address: None,
+            },
         });
     }
     out

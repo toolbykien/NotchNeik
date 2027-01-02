@@ -2,7 +2,7 @@
 //! khi đang phát nhạc (và ở các phần tiếp theo, linh vật, thông báo nhanh và
 //! các HUD).
 
-use crate::commands::{Command, TodoCmd};
+use crate::commands::{ClockCmd, Command, TodoCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::{AppState, HudKind, Mode, PeekKind, PowerState};
@@ -31,6 +31,8 @@ pub fn content_key(m: &Mode) -> u32 {
         Mode::Hud(_) => 40,
         Mode::Planner => 50,
         Mode::Weather => 51,
+        Mode::Panel(notchneik_core::panels::PanelKind::Sound) => 60,
+        Mode::Panel(notchneik_core::panels::PanelKind::Network) => 61,
     }
 }
 
@@ -164,7 +166,7 @@ pub fn system_peek_text(kind: &PeekKind) -> (String, String) {
             (head, sub)
         }
         PeekKind::LanDropReceived { name } => (name.clone(), RECEIVED_FROM_PHONE.to_string()),
-        PeekKind::Water | PeekKind::Task(_) => (String::new(), String::new()),
+        PeekKind::Water | PeekKind::TimerOver | PeekKind::Task(_) => (String::new(), String::new()),
     };
     (title, sub)
 }
@@ -252,7 +254,7 @@ pub fn draw_system_peek(ui: &mut Ui, body: Rect, kind: &PeekKind) {
             ui.c.stroke_circle(icon_c, 16.0, palette::GREEN.with_alpha(0.45), 1.0);
             ui.c.icon(Icon::Check, Rect::from_center(icon_c, 17.0, 17.0), palette::GREEN);
         }
-        PeekKind::Water | PeekKind::Task(_) => return,
+        PeekKind::Water | PeekKind::TimerOver | PeekKind::Task(_) => return,
     }
     let (title, sub) = system_peek_text(kind);
     ui.c.text(
@@ -344,6 +346,45 @@ pub fn draw_hud(ui: &mut Ui, body: Rect, k: &HudKind) {
             ui.c.text(&value, Rect::new(x0 + 24.0, body.y, sw + 2.0, body.h), &st);
             ui.c.text(layout, Rect::new(x0 + 32.0 + sw, body.y, lw + 2.0, body.h), &dim);
         }
+    }
+}
+
+/// Thông báo hết giờ đếm ngược tự do (310×60 dp): chuông cam, "Hết giờ", nút +1 phút và OK.
+pub fn draw_timer_peek(ui: &mut Ui, st: &mut AppState, body: Rect) {
+    let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(body.x + x, body.y + y, w, h);
+    let badge_c = Point::new(body.x + 30.0, body.y + 30.0);
+    let color = palette::ORANGE;
+    ui.c.fill_circle_glow(badge_c, 22.0, color.with_alpha(0.28));
+    ui.c.fill_circle(badge_c, 16.0, color.with_alpha(0.18));
+    ui.c.stroke_circle(badge_c, 16.0, color.with_alpha(0.36), 1.0);
+    ui.c.icon(Icon::Bell, Rect::from_center(badge_c, 17.0, 17.0), color);
+    ui.c.text(
+        notchneik_core::t!("Time's up", "Hết giờ hẹn"),
+        at(56.0, 14.0, 114.0, 18.0),
+        &TextStyle::new(13.0).weight(Weight::Semibold),
+    );
+    let sub = notchneik_core::tf!("{} min timer", "Hẹn giờ {} phút", st.clocks.timer.minutes());
+    ui.c.text(&sub, at(56.0, 32.0, 114.0, 14.0), &TextStyle::new(11.5).color(palette::TEXT_DIM));
+    let more = notchneik_core::tf!("+{} min", "+{} phút", 1);
+    if ui
+        .pill(wid("peek.timer_more"), at(174.0, 19.0, 68.0, 22.0), &more, None, PillStyle::Neutral)
+        .clicked
+    {
+        st.cmds.push(Command::Clock(ClockCmd::Snooze(1)));
+        st.cmds.push(Command::DismissPeek);
+    }
+    if ui
+        .pill(
+            wid("peek.timer_ok"),
+            at(248.0, 19.0, 48.0, 22.0),
+            notchneik_core::t!("OK", "Xong"),
+            None,
+            PillStyle::Primary(color),
+        )
+        .clicked
+    {
+        st.cmds.push(Command::Clock(ClockCmd::ResetTimer));
+        st.cmds.push(Command::DismissPeek);
     }
 }
 
@@ -579,7 +620,12 @@ pub fn draw_closed(ui: &mut Ui, st: &mut AppState, body: Rect) {
         draw_closed_word_line(ui.c, text_box, &style, &st.closed_title.shown, line_w, clips);
     } else {
         let text = closed_label(st);
-        ui.c.text(&text, text_box, &style);
+        let clocks = closed_clock_badges(st);
+        if clocks.is_empty() {
+            ui.c.text(&text, text_box, &style);
+        } else {
+            draw_closed_with_clocks(ui, text_box, &text, &style, &clocks, cy);
+        }
     }
     if let Some(snap) = prev_snap {
         ui.c.set_text_snap(snap);
@@ -773,7 +819,7 @@ fn tick_closed_lyric(st: &mut AppState) -> Option<(usize, f64, String)> {
         return None;
     }
     let lyrics = st.lyrics.lyrics.as_ref().filter(|l| l.synced && !l.is_empty())?;
-    let t = crate::pages::lyrics::sync_time_with_offset(smooth_t, st.settings.lyrics_sync_offset);
+    let t = crate::pages::lyrics::sync_time_with_track_offset(smooth_t, st.settings.lyrics_sync_offset, st.lyrics.track_offset_s);
     let idx = lyrics.line_index_at(t)?;
     let line = lyrics.lines.get(idx)?.text.trim();
     (!line.is_empty()).then(|| (idx, t, line.to_string()))
@@ -792,7 +838,7 @@ pub fn next_closed_lyric_wait_ms(st: &AppState) -> Option<u32> {
     }
     let lyrics = st.lyrics.lyrics.as_ref().filter(|l| l.synced && !l.is_empty())?;
     let raw_t = m.timeline.position_at(st.now);
-    let t = crate::pages::lyrics::sync_time_with_offset(raw_t, st.settings.lyrics_sync_offset);
+    let t = crate::pages::lyrics::sync_time_with_track_offset(raw_t, st.settings.lyrics_sync_offset, st.lyrics.track_offset_s);
     let next_s = lyrics.next_change_after(t)?;
     let wait_s = ((next_s - t) / rate).max(0.0);
     Some((wait_s * 1000.0).ceil().clamp(16.0, 60_000.0) as u32)
@@ -880,6 +926,63 @@ pub fn closed_label(st: &AppState) -> String {
         }
     }
     clock_label(st)
+}
+
+const CLOSED_CLOCK_GAP: f32 = 8.0;
+const CLOSED_CLOCK_ICON: f32 = 11.0;
+const CLOSED_CLOCK_ICON_PAD: f32 = 3.0;
+const CLOSED_CLOCK_LEAD: f32 = CLOSED_CLOCK_GAP + CLOSED_CLOCK_ICON + CLOSED_CLOCK_ICON_PAD;
+
+/// Danh sách các huy hiệu bộ đếm đang chạy song song trên thanh Notch đóng.
+pub fn closed_clock_badges(st: &AppState) -> Vec<(Icon, Color, String)> {
+    if st.closed_title.showing_lyric {
+        return Vec::new();
+    }
+    st.clocks
+        .closed_items(&st.pomodoro, st.wall)
+        .into_iter()
+        .map(|(choice, txt)| {
+            let icon = crate::pages::pomodoro::choice_icon(choice, st.pomodoro.phase);
+            let col = crate::pages::pomodoro::choice_accent(choice, st.pomodoro.phase);
+            (icon, col, txt)
+        })
+        .collect()
+}
+
+/// Độ rộng cộng thêm trên thanh Notch đóng để chứa các bộ đếm chạy song song.
+pub fn closed_clocks_extra_w(c: &mut crate::gfx::Canvas<'_>, st: &AppState) -> f32 {
+    let badges = closed_clock_badges(st);
+    if badges.is_empty() {
+        return 0.0;
+    }
+    let style = closed_style().align(crate::gfx::Align::Left);
+    badges
+        .iter()
+        .map(|(_, _, txt)| CLOSED_CLOCK_LEAD + c.measure(txt, &style, 10_000.0).0)
+        .sum()
+}
+
+fn draw_closed_with_clocks(ui: &mut Ui, text_box: Rect, text: &str, style: &TextStyle, clocks: &[(Icon, Color, String)], cy: f32) {
+    let left_st = style.align(crate::gfx::Align::Left);
+    let count_st = closed_style().align(crate::gfx::Align::Left);
+    let base_w = ui.c.measure(text, &left_st, 10_000.0).0;
+    let badge_ws: Vec<f32> = clocks.iter().map(|(_, _, t)| ui.c.measure(t, &count_st, 10_000.0).0).collect();
+    let extras_w: f32 = badge_ws.iter().map(|w| CLOSED_CLOCK_LEAD + *w).sum();
+    let total_w = base_w + extras_w;
+    let mut x = (text_box.center().x - total_w / 2.0).max(text_box.x);
+    ui.c.clip(text_box);
+    let avail_base = (text_box.right() - extras_w - x).max(0.0);
+    let drawn_base = base_w.min(avail_base);
+    ui.c.text(text, Rect::new(x, text_box.y, drawn_base + 2.0, text_box.h), &left_st);
+    x += drawn_base;
+    for ((icon, col, txt), &cw) in clocks.iter().zip(&badge_ws) {
+        let ic = Point::new(x + CLOSED_CLOCK_GAP + CLOSED_CLOCK_ICON / 2.0, cy);
+        ui.c.icon(*icon, Rect::from_center(ic, CLOSED_CLOCK_ICON, CLOSED_CLOCK_ICON), *col);
+        let tx = x + CLOSED_CLOCK_LEAD;
+        ui.c.text(txt, Rect::new(tx, text_box.y, cw + 2.0, text_box.h), &count_st.color(*col));
+        x = tx + cw;
+    }
+    ui.c.unclip();
 }
 
 pub fn closed_style() -> TextStyle {
@@ -1183,6 +1286,7 @@ mod tests {
             status: crate::state::LyricsStatus::Found,
             lyrics: Some(notchneik_core::lrc::parse_lrc("[00:05.00]First line\n[00:12.00]Second line")),
             source: "LRCLIB".into(),
+            ..Default::default()
         };
 
         st.now = 1.0; // pos 11.0 - lag 0.0 = 11.0 -> First line
@@ -1224,6 +1328,7 @@ mod tests {
             status: crate::state::LyricsStatus::Found,
             lyrics: Some(notchneik_core::lrc::parse_lrc("[00:01.00]<00:01.00>Hello <00:02.00>world")),
             source: "LRCLIB".into(),
+            ..Default::default()
         };
 
         st.now = 0.5; // t = 1.5 -> between Hello and world

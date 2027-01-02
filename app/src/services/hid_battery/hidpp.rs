@@ -9,7 +9,7 @@ use notchneik_core::devices::hidpp::{
     F_UNIFIED, F_VOLTAGE, REG_BATTERY_MILEAGE, REG_BATTERY_STATUS,
 };
 use notchneik_core::devices::schedule::QUERY_TIMEOUT_MS;
-use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Source};
+use notchneik_core::devices::{Battery, DeviceId, DeviceKind, DeviceReading, Link, Source, Via};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -74,12 +74,12 @@ fn same_interface(a: &HidInfo, b: &HidInfo) -> bool {
     base(&a.instance_id) == base(&b.instance_id)
 }
 
-struct Link {
+struct HidppLink {
     short: HidHandle,
     long: Option<HidHandle>,
 }
 
-impl Link {
+impl HidppLink {
     /// Gửi `req` và chờ phản hồi (`hidpp::is_reply_to`) qua collection ngắn
     /// hoặc dài.
     fn exchange(&self, req: &[u8; 7]) -> Option<Vec<u8>> {
@@ -177,7 +177,7 @@ impl Logitech {
         for short in infos.iter().filter(|i| is(i, 0x0001)) {
             let long = infos.iter().find(|i| is(i, 0x0002) && same_interface(i, short));
             let Some(sh) = hid::open(short, false) else { continue };
-            let link = Link {
+            let link = HidppLink {
                 short: sh,
                 long: long.and_then(|l| hid::open(l, false)),
             };
@@ -237,7 +237,12 @@ impl Logitech {
                     name,
                     kind: slot.kind,
                     battery,
+                    parts: Default::default(),
                     asleep: battery.is_none(),
+                    link: Link {
+                        via: Some(if has_receiver { Via::Receiver } else { Via::Usb }),
+                        address: None,
+                    },
                 });
             }
         }

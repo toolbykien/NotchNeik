@@ -103,6 +103,57 @@ pub fn open(path: &str) {
     }
 }
 
+/// Các trang Cài đặt Windows cố định được phép mở nhanh từ Quick Control Panels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum SettingsUri {
+    Sound,
+    Wifi,
+    Bluetooth,
+    Power,
+    NightLight,
+}
+
+impl SettingsUri {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SettingsUri::Sound => "ms-settings:sound",
+            SettingsUri::Wifi => "ms-settings:network-wifi",
+            SettingsUri::Bluetooth => "ms-settings:bluetooth",
+            SettingsUri::Power => "ms-settings:powersleep",
+            SettingsUri::NightLight => "ms-settings:nightlight",
+        }
+    }
+}
+
+/// Mở một trang `ms-settings:` cố định trên luồng STA riêng, không chặn UI.
+pub fn open_settings_uri(uri: SettingsUri) {
+    if IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        crate::pwarn!("shell: open_settings_uri refused ({MAX_IN_FLIGHT} calls still running)");
+        return;
+    }
+    let target = uri.as_str();
+    let spawned = std::thread::Builder::new().name("notchneik-shell".into()).spawn(move || {
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let r = ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL);
+            if (r.0 as isize) <= 32 {
+                crate::pwarn!("shell: open_settings_uri failed ({})", r.0 as isize);
+            }
+            if com {
+                CoUninitialize();
+            }
+        }
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    });
+    if let Err(e) = spawned {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        crate::pwarn!("shell: open_settings_uri thread failed to start: {e}");
+    }
+}
+
 /// Mở một liên kết `https://` hoặc `http://` bằng trình duyệt mặc định, không chờ.
 pub fn open_url(url: &str) {
     let valid_scheme = url.starts_with("https://") || url.starts_with("http://");

@@ -7,20 +7,23 @@
 //! căn lại tốc độ và chèn khoảng nghỉ cho đoạn nhạc cụ dài hơn 5 giây.
 
 use crate::sponsorblock;
+use serde::{Deserialize, Serialize};
 
-/// Một từ / âm tiết kèm mốc thời gian riêng (LRC nâng cao hoặc NetEase YRC).
-#[derive(Clone, Debug, PartialEq)]
+/// Một từ / âm tiết kèm mốc thời gian riêng (LRC nâng cao, TTML hoặc NetEase YRC).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LyricWord {
     pub time_s: f64,
     pub duration_s: f64,
     pub text: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LyricLine {
     pub time_s: f64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<LyricWord>,
 }
 
@@ -35,17 +38,23 @@ impl LyricLine {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lyrics {
     pub lines: Vec<LyricLine>,
     /// `true` khi các dòng có dấu thời gian thật.
+    #[serde(default)]
     pub synced: bool,
     /// `true` sau khi đã dịch chuyển theo phân đoạn `music_offtopic` của
     /// SponsorBlock để tránh dịch chuyển kép.
+    #[serde(default)]
     pub mv_shifted: bool,
 }
 
 impl Lyrics {
+    /// Có ít nhất một câu hát chứa mốc thời gian chi tiết đến từng từ / âm tiết.
+    pub fn is_word_synced(&self) -> bool {
+        self.synced && self.lines.iter().any(|l| !l.words.is_empty())
+    }
     /// Lời bài hát không đồng bộ từ văn bản thuần (mỗi dòng một hàng, tất cả tại t=0).
     pub fn plain(text: &str) -> Lyrics {
         let lines = text.lines().map(|l| LyricLine::new(0.0, l.trim())).collect();

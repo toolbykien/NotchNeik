@@ -5,9 +5,20 @@ use crate::lrc::{parse_lrc, parse_lyricsfile, LyricLine, Lyrics};
 use crate::lrclib::{speed_scale_ratio, timing_fits, LrclibRecord, SpeedVariant, MIN_LINES};
 use crate::netease::{self, NeteaseLyricPayload};
 use crate::sponsorblock;
+use crate::unison::is_garbled_against;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
+
+/// Một phương án nguồn lời bài hát bổ sung được lưu kèm trong bộ nhớ đệm
+/// (ví dụ `"Unison"`, `"YT Music"`, `"LRCLIB"`, `"NetEase"`) để người dùng chuyển đổi tức thì.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CachedLyricOption {
+    pub source: String,
+    pub lyrics: Lyrics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_s: Option<f64>,
+}
 
 /// Kết quả tìm thấy được kiểm tra lại sau 14 ngày để làm mới lời/bản dịch.
 pub const POSITIVE_TTL_S: i64 = 14 * 24 * 3600;
@@ -47,13 +58,16 @@ pub struct CacheEntry {
     /// Biến thể tốc độ phát hiện từ tiêu đề gốc.
     #[serde(default)]
     pub speed_variant: SpeedVariant,
+    /// Danh sách các nguồn lời bài hát khác tìm được cho bài hát này (Unison, YT Music, LRCLIB, NetEase...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<CachedLyricOption>,
 }
 
 impl CacheEntry {
     pub const VERSION: u32 = 1;
     /// Tăng giá trị này mỗi khi thuật toán tra cứu tìm được thêm bài hát từng
-    /// bị bỏ sót (8: ưu tiên bản khớp MV sẵn và lọc SponsorBlock chính xác hơn).
-    pub const LOOKUP: u32 = 8;
+    /// bị bỏ sót (10: giữ nguyên khoảng trắng giữa các `<span>` TTML của Unison).
+    pub const LOOKUP: u32 = 10;
 
     pub fn new(record: Option<LrclibRecord>, now: i64) -> Self {
         let source = if record.is_some() { "LRCLIB".to_string() } else { String::new() };
@@ -68,6 +82,7 @@ impl CacheEntry {
             duration_s,
             offtopic_segments: Vec::new(),
             speed_variant: SpeedVariant::Normal,
+            alternatives: Vec::new(),
         }
     }
 
@@ -102,11 +117,34 @@ impl CacheEntry {
             duration_s,
             offtopic_segments,
             speed_variant,
+            alternatives: Vec::new(),
+        }
+    }
+
+    pub fn from_candidates(
+        candidates: Vec<CachedLyricOption>,
+        offtopic_segments: Vec<(f64, f64)>,
+        speed_variant: SpeedVariant,
+        now: i64,
+    ) -> Self {
+        let primary_source = candidates.first().map(|c| c.source.clone()).unwrap_or_default();
+        let primary_dur = candidates.first().and_then(|c| c.duration_s);
+        Self {
+            v: Self::VERSION,
+            lookup: Self::LOOKUP,
+            fetched_at: now,
+            record: None,
+            source: primary_source,
+            netease: None,
+            duration_s: primary_dur,
+            offtopic_segments,
+            speed_variant,
+            alternatives: candidates,
         }
     }
 
     pub fn is_positive(&self) -> bool {
-        self.record.is_some() || self.netease.is_some()
+        self.record.is_some() || self.netease.is_some() || !self.alternatives.is_empty()
     }
 }
 
@@ -115,7 +153,8 @@ pub fn is_fresh(e: &CacheEntry, now: i64) -> bool {
     if e.lookup < CacheEntry::LOOKUP
         && (!e.is_positive()
             || !e.offtopic_segments.is_empty()
-            || e.record.as_ref().is_some_and(|r| !r.instrumental && !r.is_word_synced()))
+            || e.record.as_ref().is_some_and(|r| !r.instrumental && !r.is_word_synced())
+            || e.alternatives.iter().any(|a| a.source == crate::unison::SOURCE_UNISON))
     {
         // Làm mới lần hụt cũ, mục MV có SponsorBlock cũ, và bản LRCLIB chưa có Word Synced.
         return false;
@@ -216,48 +255,135 @@ pub fn should_apply_offtopic_to_lyrics(lyrics: &Lyrics, studio_dur: Option<f64>,
     should_apply_offtopic(studio_dur, playing_s, offtopic_s)
 }
 
-/// Dựng `Lyrics` hoàn chỉnh từ một mục cache (LRCLIB hoặc NetEase), áp dụng
-/// căn tốc độ `Slowed`/`SpedUp`, kiểm tra khớp thời lượng sau khi trừ đoạn
-/// `music_offtopic`, dịch chuyển SponsorBlock đúng một lần và chèn khoảng lặng
-/// nhạc cụ `> 5s`.
-pub fn build_entry_lyrics(e: &CacheEntry, playing_s: u32) -> Option<Lyrics> {
-    let studio_dur = e.duration_s.or_else(|| e.record.as_ref().and_then(|r| r.duration));
-    let mut lyrics = if let Some(r) = &e.record {
-        if r.instrumental {
-            return None;
-        }
-        lyrics_from_record(r)?
-    } else if let Some(n) = &e.netease {
-        netease::build_lyrics(n)?
-    } else {
-        return None;
-    };
-
+/// Căn chỉnh thời lượng, tốc độ `Slowed`/`SpedUp`, phân đoạn `music_offtopic` của SponsorBlock
+/// và khoảng nghỉ nhạc cụ `> 5s` cho một bản `Lyrics` thô.
+pub fn align_candidate_lyrics(
+    mut lyrics: Lyrics,
+    studio_dur: Option<f64>,
+    playing_s: u32,
+    speed_variant: SpeedVariant,
+    offtopic_segments: &[(f64, f64)],
+) -> Lyrics {
     if lyrics.synced {
-        let offtopic_s = sponsorblock::total_offtopic_s(&e.offtopic_segments);
-        let apply_sb = should_apply_offtopic_to_lyrics(&lyrics, studio_dur, playing_s, &e.offtopic_segments);
+        let offtopic_s = sponsorblock::total_offtopic_s(offtopic_segments);
+        let apply_sb = should_apply_offtopic_to_lyrics(&lyrics, studio_dur, playing_s, offtopic_segments);
         let eff_playing_s = if apply_sb && playing_s > 0 {
             (playing_s as f64 - offtopic_s).max(0.0).round() as u32
         } else {
             playing_s
         };
-        if let Some(ratio) = speed_scale_ratio(e.speed_variant, studio_dur, eff_playing_s) {
+        if let Some(ratio) = speed_scale_ratio(speed_variant, studio_dur, eff_playing_s) {
             lyrics.scale_timing(ratio);
         } else if !timing_fits(studio_dur, eff_playing_s) && !(apply_sb && timing_fits(studio_dur, playing_s)) {
-            // Chuyển về lời thuần nếu độ lệch quá lớn ngay cả sau khi trừ MV intro.
             let lines = lyrics.lines.into_iter().map(|x| LyricLine::new(0.0, x.text)).collect();
-            return Some(trim_blank_edges(Lyrics {
+            return trim_blank_edges(Lyrics {
                 lines,
                 synced: false,
                 mv_shifted: false,
-            }));
+            });
         }
         if apply_sb {
-            lyrics.apply_offtopic_segments(&e.offtopic_segments);
+            lyrics.apply_offtopic_segments(offtopic_segments);
         }
         lyrics.insert_instrumental_breaks();
+    } else {
+        lyrics = trim_blank_edges(lyrics);
     }
-    Some(lyrics)
+    lyrics
+}
+
+/// Dựng danh sách toàn bộ các nguồn `Lyrics` khả dụng từ `CacheEntry`, đã căn chỉnh thời gian
+/// và sắp xếp ưu tiên theo chất lượng (có dấu đầy đủ + đồng bộ từng từ > đồng bộ dòng > lời thuần).
+pub fn build_all_entry_sources(e: &CacheEntry, playing_s: u32) -> Vec<(String, Lyrics)> {
+    if e.record.as_ref().is_some_and(|r| r.instrumental) {
+        return Vec::new();
+    }
+
+    let mut raw_list: Vec<(String, Lyrics, Option<f64>)> = Vec::new();
+    let mut push_unique = |src: String, lyr: Lyrics, dur: Option<f64>| {
+        if lyr.is_empty() {
+            return;
+        }
+        if let Some(existing) = raw_list.iter_mut().find(|(s, _, _)| s.eq_ignore_ascii_case(&src)) {
+            // Giữ phiên bản chi tiết hơn nếu trùng tên nguồn.
+            let upgrade = (lyr.is_word_synced() && !existing.1.is_word_synced()) || (lyr.synced && !existing.1.synced);
+            if upgrade {
+                *existing = (src, lyr, dur);
+            }
+        } else {
+            raw_list.push((src, lyr, dur));
+        }
+    };
+
+    for opt in &e.alternatives {
+        push_unique(opt.source.clone(), opt.lyrics.clone(), opt.duration_s);
+    }
+    if let Some(r) = &e.record {
+        if !r.instrumental {
+            if let Some(lyr) = lyrics_from_record(r) {
+                let src = if e.source.is_empty() || e.alternatives.iter().any(|a| a.source == e.source) {
+                    "LRCLIB".to_string()
+                } else {
+                    e.source.clone()
+                };
+                push_unique(src, lyr, e.duration_s.or(r.duration));
+            }
+        }
+    }
+    if let Some(n) = &e.netease {
+        if let Some(lyr) = netease::build_lyrics(n) {
+            push_unique("NetEase".to_string(), lyr, e.duration_s);
+        }
+    }
+
+    let mut aligned: Vec<(String, Lyrics)> = raw_list
+        .into_iter()
+        .map(|(src, lyr, dur)| {
+            (
+                src,
+                align_candidate_lyrics(lyr, dur, playing_s, e.speed_variant, &e.offtopic_segments),
+            )
+        })
+        .collect();
+
+    if aligned.len() > 1 {
+        let snapshot: Vec<Lyrics> = aligned.iter().map(|(_, l)| l.clone()).collect();
+        let rank = |idx: usize, src: &str, lyr: &Lyrics| -> i32 {
+            let others: Vec<Lyrics> = snapshot
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != idx)
+                .map(|(_, l)| l.clone())
+                .collect();
+            let garbled_penalty = if is_garbled_against(lyr, &others) { -500 } else { 0 };
+            let sync_tier = if lyr.is_word_synced() {
+                300
+            } else if lyr.synced {
+                200
+            } else {
+                50
+            };
+            let trans_bonus = if lyr.lines.iter().any(|l| l.translation.is_some()) { 15 } else { 0 };
+            let provider_tiebreak = match src {
+                "Unison" => 8,
+                "LRCLIB" => 7,
+                "YT Music" => 6,
+                "NetEase" => 5,
+                _ => 4,
+            };
+            garbled_penalty + sync_tier + trans_bonus + provider_tiebreak
+        };
+        let mut indexed: Vec<(i32, String, Lyrics)> = aligned.into_iter().enumerate().map(|(i, (s, l))| (rank(i, &s, &l), s, l)).collect();
+        indexed.sort_by_key(|a| std::cmp::Reverse(a.0));
+        aligned = indexed.into_iter().map(|(_, s, l)| (s, l)).collect();
+    }
+
+    aligned
+}
+
+/// Dựng `Lyrics` hoàn chỉnh từ một mục cache (ưu tiên nguồn tốt nhất trong `build_all_entry_sources`).
+pub fn build_entry_lyrics(e: &CacheEntry, playing_s: u32) -> Option<Lyrics> {
+    build_all_entry_sources(e, playing_s).into_iter().next().map(|(_, l)| l)
 }
 
 /// Bỏ các dòng trống ở đầu và cuối lời không đồng bộ.

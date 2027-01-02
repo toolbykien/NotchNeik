@@ -34,12 +34,16 @@ pub enum Mode {
     Planner,
     /// Trang xem thời tiết chi tiết: mở rộng từ thẻ Thời tiết trên Dashboard.
     Weather,
+    /// Bảng điều khiển nhanh (Âm thanh hoặc Mạng & Tác vụ).
+    Panel(notchneik_core::panels::PanelKind),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeekKind {
     /// Đến giờ uống nước (D52): kèm nút Drink, kéo dài `PEEK_S`.
     Water,
+    /// Đếm ngược tự do vừa kết thúc: kèm nút +1 phút và OK.
+    TimerOver,
     /// "Time's up" của một tác vụ (đặc tả 6.4, D75): Snooze và Done.
     Task(u64),
     /// Bộ sạc vừa cắm (`charging`) hoặc rút ra, kèm phần trăm pin nếu biết.
@@ -163,9 +167,44 @@ pub struct LyricsState {
     pub track_key: String,
     pub status: LyricsStatus,
     pub lyrics: Option<Lyrics>,
-    /// Nguồn tìm được ("LRCLIB").
-    #[allow(dead_code)] // xuất hiện trong `Debug` của nhật ký; giao diện chưa hiển thị (D23)
+    /// Nguồn đang hiển thị ("Unison", "LRCLIB", "YT Music", "NetEase"...).
     pub source: String,
+    /// Tất cả các nguồn lời tìm được cho bài hát này để chuyển đổi trực tiếp.
+    pub alternatives: Vec<(String, Lyrics)>,
+    /// Độ bù trễ (giây) lưu riêng cho bài hát này (cộng thêm vào bù trễ chung).
+    pub track_offset_s: f64,
+}
+
+impl LyricsState {
+    /// Chọn nguồn lời bài hát theo tên `source` (không phân biệt hoa/thường).
+    pub fn select_source(&mut self, want: &str) -> bool {
+        if let Some((src, lyr)) = self.alternatives.iter().find(|(s, _)| s.eq_ignore_ascii_case(want.trim())).cloned() {
+            self.source = src;
+            self.lyrics = Some(lyr);
+            self.status = LyricsStatus::Found;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Xoay vòng sang nguồn lời bài hát kế tiếp nếu có từ 2 nguồn trở lên.
+    pub fn cycle_source(&mut self) -> Option<(String, Lyrics)> {
+        if self.alternatives.len() < 2 {
+            return None;
+        }
+        let cur_idx = self
+            .alternatives
+            .iter()
+            .position(|(s, _)| s.eq_ignore_ascii_case(&self.source))
+            .unwrap_or(0);
+        let next_idx = (cur_idx + 1) % self.alternatives.len();
+        let (src, lyr) = self.alternatives[next_idx].clone();
+        self.source = src.clone();
+        self.lyrics = Some(lyr.clone());
+        self.status = LyricsStatus::Found;
+        Some((src, lyr))
+    }
 }
 
 /// Âm lượng chính của Windows.
@@ -228,17 +267,33 @@ pub fn apply_lyrics(st: &mut AppState, track_key: &str, result: LyricsResult) {
     if st.media.as_ref().is_none_or(|m| m.track_key != track_key) {
         return;
     }
-    let (status, lyrics, source) = match result {
-        LyricsResult::Found { lyrics, source } => (LyricsStatus::Found, Some(lyrics), source),
-        LyricsResult::Instrumental => (LyricsStatus::Instrumental, None, String::new()),
-        LyricsResult::NotFound => (LyricsStatus::NotFound, None, String::new()),
-        LyricsResult::Error(e) => (LyricsStatus::Error(e), None, String::new()),
+    let prev_track_offset = if st.lyrics.track_key == track_key {
+        st.lyrics.track_offset_s
+    } else {
+        0.0
+    };
+    let (status, lyrics, source, alternatives) = match result {
+        LyricsResult::Found {
+            lyrics,
+            source,
+            mut alternatives,
+        } => {
+            if alternatives.is_empty() {
+                alternatives.push((source.clone(), lyrics.clone()));
+            }
+            (LyricsStatus::Found, Some(lyrics), source, alternatives)
+        }
+        LyricsResult::Instrumental => (LyricsStatus::Instrumental, None, String::new(), Vec::new()),
+        LyricsResult::NotFound => (LyricsStatus::NotFound, None, String::new(), Vec::new()),
+        LyricsResult::Error(e) => (LyricsStatus::Error(e), None, String::new(), Vec::new()),
     };
     st.lyrics = LyricsState {
         track_key: track_key.to_string(),
         status,
         lyrics,
         source,
+        alternatives,
+        track_offset_s: prev_track_offset,
     };
 }
 
@@ -304,6 +359,7 @@ pub struct ClosedTitleState {
 #[derive(Debug, Default)]
 pub struct PageUiState {
     pub header: crate::pages::header::HeaderUi,
+    pub clocks: crate::pages::pomodoro::ClocksUi,
     pub music: crate::pages::music::MusicUi,
     pub lyrics: crate::pages::lyrics::LyricsUi,
     pub todo: crate::pages::todo::TodoUi,
@@ -311,6 +367,8 @@ pub struct PageUiState {
     pub shelf: crate::pages::shelf::ShelfUi,
     pub clipboard: crate::pages::clipboard::ClipUi,
     pub dashboard: crate::pages::dashboard::DashboardUi,
+    pub panels: crate::pages::panels::PanelsUi,
+    pub devices: crate::pages::devices::DevicesUi,
 }
 
 pub struct AppState {
@@ -334,6 +392,8 @@ pub struct AppState {
     pub wall: f64,
     /// Pomodoro (không lưu giữa các lần khởi động, D43).
     pub pomodoro: Pomodoro,
+    /// Bộ đếm ngược tự do (1–180 phút) và bấm giờ đồng hành cùng Pomodoro.
+    pub clocks: notchneik_core::stopclock::Clocks,
     /// Giá trị đọc từ khóa Run (None cho tới khi đọc xong).
     pub autostart: Option<bool>,
     /// Phiên đa phương tiện đang hoạt động, nếu có.
@@ -384,6 +444,8 @@ pub struct AppState {
     pub capture_helper_state: crate::services::capture_helper::CaptureHelperState,
     /// Dữ liệu Thời tiết mới nhất (Open-Meteo).
     pub weather: Option<notchneik_core::weather::WeatherInfo>,
+    /// Dữ liệu lưu đệm của các Bảng điều khiển nhanh (Âm thanh / Mạng & Tác vụ).
+    pub panels: notchneik_core::panels::PanelsData,
     /// Số liệu giám sát hệ thống mới nhất (CPU/RAM/GPU/Mạng).
     pub telemetry: notchneik_core::telemetry::TelemetrySnapshot,
     /// Trạng thái quay GIF màn hình (hiện viên thuốc ghi hình trên Notch đóng).
@@ -421,6 +483,7 @@ impl AppState {
             local: LocalDateTime::default(),
             wall: 0.0,
             pomodoro,
+            clocks: notchneik_core::stopclock::Clocks::default(),
             autostart: None,
             media: None,
             lyrics: LyricsState::default(),
@@ -444,6 +507,7 @@ impl AppState {
             ocr_download: None,
             capture_helper_state: crate::services::capture_helper::CaptureHelperState::Off,
             weather: None,
+            panels: Default::default(),
             telemetry: Default::default(),
             recording: RecordingState::default(),
             recognize: RecognizeState::default(),
@@ -635,6 +699,7 @@ mod tests {
             LyricsResult::Found {
                 lyrics: Lyrics::plain("la\nla\nla\nla"),
                 source: "LRCLIB".into(),
+                alternatives: Vec::new(),
             },
         );
         assert_eq!(st.lyrics.status, LyricsStatus::Idle);
@@ -673,7 +738,9 @@ mod device_tests {
                     percent: 5,
                     charging: None,
                 }),
+                parts: Default::default(),
                 asleep: false,
+                link: Default::default(),
             },
             1.0,
         );

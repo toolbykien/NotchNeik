@@ -48,6 +48,15 @@ pub struct Response {
     pub retry_after_s: Option<u64>,
 }
 
+/// Kết quả đọc một trang bảo mật (không tự động đi theo redirect sang giao thức không mã hóa).
+#[derive(Clone, Debug)]
+pub enum Page {
+    Body(Vec<u8>),
+    Moved(String),
+    Status(u16),
+    TooBig,
+}
+
 /// Lý do một yêu cầu không nhận được phản hồi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FetchError {
@@ -150,6 +159,87 @@ impl Client {
             http,
             user_agent: user_agent.to_string(),
         })
+    }
+
+    /// Dành cho các URL chứa token bí mật (như lịch iCal `.ics`): không tự động theo dõi
+    /// HTTP redirect (để kiểm tra đích luôn là `https://`), không bật hộp thoại xác thực
+    /// và không bao giờ gọi `curl.exe` để tránh lộ URL qua đối số dòng lệnh tiến trình.
+    pub fn for_secrets(user_agent: &str) -> Result<Self, FetchError> {
+        let http = filter()
+            .and_then(|f| {
+                f.SetAllowAutoRedirect(false)?;
+                f.SetAllowUI(false)?;
+                HttpClient::Create(&f)
+            })
+            .map_err(|e| other("could not create an HTTP client", &e))?;
+        let headers = http
+            .DefaultRequestHeaders()
+            .map_err(|e| other("could not set request headers", &e))?;
+        let ua = HSTRING::from(user_agent);
+        let parsed = headers.UserAgent().and_then(|c| c.TryParseAdd(&ua)).unwrap_or(false);
+        if !parsed && !headers.TryAppendWithoutValidation(h!("User-Agent"), &ua).unwrap_or(false) {
+            crate::pwarn!("http: could not set the User-Agent header");
+        }
+        Ok(Self {
+            http,
+            user_agent: user_agent.to_string(),
+        })
+    }
+
+    /// GET tối đa `max_bytes` dữ liệu nhị phân mà không tự động theo redirect.
+    pub fn get_page(&self, url: &str, timeout: Duration, max_bytes: u64) -> Result<Page, FetchError> {
+        const CHUNK: u32 = 64 * 1024;
+        let deadline = Instant::now() + timeout;
+        let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| other("invalid URL", &e))?;
+        let op = self
+            .http
+            .GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead)
+            .map_err(classify)?;
+        let resp = wait(&op, deadline)?;
+        let out = (|| {
+            let status = resp.StatusCode().map_err(|e| other("response without a status", &e))?;
+            let status = status.0.clamp(0, u16::MAX as i32) as u16;
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                let to = header(&resp, "Location")
+                    .and_then(|loc| Uri::CreateWithRelativeUri(&uri.AbsoluteUri().ok()?, &HSTRING::from(loc)).ok())
+                    .and_then(|u| u.AbsoluteUri().ok());
+                return Ok(to.map_or(Page::Status(status), |u| Page::Moved(u.to_string_lossy())));
+            }
+            if status != 200 {
+                return Ok(Page::Status(status));
+            }
+            let content = resp.Content().map_err(|e| other("response without a body", &e))?;
+            if let Ok(len) = content.Headers().and_then(|h| h.ContentLength()).and_then(|r| r.Value()) {
+                if len > max_bytes {
+                    let _ = content.Close();
+                    return Ok(Page::TooBig);
+                }
+            }
+            let stream = wait(&content.ReadAsInputStreamAsync().map_err(classify)?, deadline)?;
+            let res = (|| {
+                let buf = Buffer::Create(CHUNK).map_err(classify)?;
+                let ibuf: IBuffer = buf.cast().map_err(classify)?;
+                let mut body = Vec::new();
+                loop {
+                    let read_op = stream.ReadAsync(&ibuf, CHUNK, InputStreamOptions::Partial).map_err(classify)?;
+                    let chunk = wait(&read_op, deadline)?;
+                    let len = chunk.Length().unwrap_or(0);
+                    if len == 0 {
+                        break;
+                    }
+                    if body.len() as u64 + u64::from(len) > max_bytes {
+                        return Ok(Page::TooBig);
+                    }
+                    body.extend_from_slice(&buffer_bytes(&chunk)?);
+                }
+                Ok(Page::Body(body))
+            })();
+            let _ = stream.Close();
+            let _ = content.Close();
+            res
+        })();
+        let _ = resp.Close();
+        out
     }
 
     /// GET `url` kèm các header tùy chỉnh (ví dụ `Referer` cho NetEase).

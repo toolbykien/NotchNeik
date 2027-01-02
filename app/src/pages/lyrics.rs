@@ -64,7 +64,12 @@ pub fn effective_sync_lag(offset: i32) -> f64 {
 }
 
 pub fn sync_time_with_offset(t: f64, offset: i32) -> f64 {
-    (t - effective_sync_lag(offset)).max(0.0)
+    sync_time_with_track_offset(t, offset, 0.0)
+}
+
+pub fn sync_time_with_track_offset(t: f64, offset: i32, track_offset_s: f64) -> f64 {
+    let extra = if track_offset_s.is_finite() { track_offset_s } else { 0.0 };
+    (t - (effective_sync_lag(offset) + extra)).max(0.0)
 }
 
 #[cfg(test)]
@@ -274,9 +279,10 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     ui.c.clip(area);
     if synced {
         let pos = m.timeline.position_at(now);
-        let t = sync_time_with_offset(
+        let t = sync_time_with_track_offset(
             lu.clock.tick(now, pos, m.is_playing(), m.timeline.rate),
             st.settings.lyrics_sync_offset,
+            st.lyrics.track_offset_s,
         );
         let current = lyrics.line_index_at(t);
         let progress = current.map_or(0.0, |i| lyrics.line_progress(i, t));
@@ -348,6 +354,26 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         }
     }
     ui.c.unclip();
+    // Huy hiệu chuyển nguồn lời bài hát nhanh ở góc trên-phải khi bài có từ 2 nguồn lời trở lên.
+    if st.lyrics.alternatives.len() > 1 && !st.lyrics.source.is_empty() {
+        let badge_label = format!("{} \u{21BB}", st.lyrics.source);
+        let badge_style = TextStyle::new(10.0).weight(Weight::Semibold).center();
+        let (tw, _) = ui.c.measure(&badge_label, &badge_style, 120.0);
+        let bw = (tw + 14.0).clamp(44.0, 108.0);
+        let bh = 18.0;
+        let br = Rect::new((area.right() - bw - 2.0).max(area.x), area.y + 1.0, bw, bh);
+        let resp = ui.button(crate::ui::wid("lyrics.source_switch"), br);
+        let bg_alpha = if resp.hovered { 0.24 } else { 0.14 };
+        ui.c.fill_rrect(br, 9.0, notchneik_core::geom::Color::white(bg_alpha));
+        ui.c.text(
+            &badge_label,
+            br,
+            &badge_style.color(palette::TEXT.with_alpha(if resp.hovered { 0.96 } else { 0.78 })),
+        );
+        if resp.clicked {
+            cmds.push(Command::CycleLyricsSource);
+        }
+    }
     st.cmds.extend(cmds);
 }
 

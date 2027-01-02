@@ -893,22 +893,41 @@ impl Worker {
             }
         } else if self.devices_on {
             self.battery_retries = 0;
-            if let Some(pct) = battery {
+            let dev_kind = kind_from(audio, &name);
+            let bt_addr = audio
+                .then(|| dev.endpoints.iter().find_map(|e| super::panels::bt::address_of(&e.id)))
+                .flatten()
+                .or_else(|| {
+                    if !audio {
+                        return None;
+                    }
+                    dev.container
+                        .as_ref()
+                        .and_then(|g| super::panels::bt::audio_address_by_container(&braced(g)).map(|(a, _)| a))
+                });
+            if battery.is_some() || dev_kind != notchneik_core::devices::DeviceKind::Other {
                 let r = notchneik_core::devices::DeviceReading {
                     id: device_id(key, dev.container),
                     source: notchneik_core::devices::Source::Bluetooth,
                     name: name.clone(),
-                    kind: kind_from(audio, &name),
-                    battery: Some(notchneik_core::devices::Battery {
+                    kind: dev_kind,
+                    battery: battery.map(|pct| notchneik_core::devices::Battery {
                         percent: pct,
                         charging: None,
                     }),
+                    parts: Default::default(),
                     asleep: false,
+                    link: notchneik_core::devices::Link {
+                        via: Some(notchneik_core::devices::Via::Bluetooth),
+                        address: bt_addr,
+                    },
                 };
                 if self.battery_sent.get(key) != Some(&r) {
                     self.battery_sent.insert(key.to_string(), r.clone());
                     self.sink.send(AppEvent::Device(r));
                 }
+            }
+            if battery.is_some() {
                 self.battery_due = Some(Instant::now() + Duration::from_secs_f64(notchneik_core::devices::schedule::POLL_EVERY_S));
             } else {
                 self.battery_due = Some(Instant::now() + Duration::from_secs(2));
@@ -926,10 +945,11 @@ impl Worker {
     /// những gì thay đổi; thiết bị đã ngắt thì gửi `DeviceGone`. Lượt tiếp theo sau
     /// `POLL_EVERY_S` nếu còn ít nhất một thiết bị kết nối (spec thiết bị, 5.3).
     fn battery_round(&mut self, now: Instant) {
-        use notchneik_core::devices::{Battery, DeviceReading, Source};
+        use notchneik_core::devices::{Battery, DeviceKind, DeviceReading, Link, Source, Via};
         let connected: Vec<String> = self.devices.iter().filter(|(_, d)| d.connected()).map(|(k, _)| k.clone()).collect();
         let mut seen = Vec::new();
         let mut any_missing = false;
+        let mut any_with_battery = false;
         for key in &connected {
             let Some(dev) = self.devices.get(key) else { continue };
             let snap = Snapshot {
@@ -951,20 +971,46 @@ impl Worker {
             if audio.is_some() {
                 dev.audio = audio;
             }
-            let Some(pct) = battery else {
+            let is_audio = audio.or(dev.audio).unwrap_or(false);
+            let dev_kind = kind_from(is_audio, &dev.name);
+            if battery.is_none() {
                 any_missing = true;
-                continue;
-            };
+                if dev_kind == DeviceKind::Other {
+                    continue;
+                }
+            } else {
+                any_with_battery = true;
+            }
+            let bt_addr = is_audio
+                .then(|| dev.endpoints.iter().find_map(|e| super::panels::bt::address_of(&e.id)))
+                .flatten()
+                .or_else(|| {
+                    if !is_audio {
+                        return None;
+                    }
+                    dev.container
+                        .as_ref()
+                        .and_then(|g| super::panels::bt::audio_address_by_container(&braced(g)).map(|(a, _)| a))
+                });
             let r = DeviceReading {
                 id: device_id(key, dev.container),
                 source: Source::Bluetooth,
-                name: dev.name.clone(),
-                kind: kind_from(audio.unwrap_or(false), &dev.name),
-                battery: Some(Battery {
+                name: if dev.name.is_empty() {
+                    FALLBACK_NAME.to_string()
+                } else {
+                    dev.name.clone()
+                },
+                kind: dev_kind,
+                battery: battery.map(|pct| Battery {
                     percent: pct,
                     charging: None,
                 }),
+                parts: Default::default(),
                 asleep: false,
+                link: Link {
+                    via: Some(Via::Bluetooth),
+                    address: bt_addr,
+                },
             };
             seen.push(key.clone());
             if self.battery_sent.get(key) != Some(&r) {
@@ -986,7 +1032,7 @@ impl Worker {
             let delay = BATTERY_RETRY_DELAYS[self.battery_retries as usize];
             self.battery_retries += 1;
             self.battery_due = Some(now + delay);
-        } else if !seen.is_empty() {
+        } else if any_with_battery {
             self.battery_retries = 0;
             self.battery_due = Some(now + poll);
         } else {

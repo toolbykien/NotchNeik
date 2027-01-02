@@ -7,14 +7,19 @@ use crate::services::http::{self, Client, FetchError};
 use crate::state::MediaSession;
 use notchneik_core::lrclib::{self, LrclibRecord, SpeedVariant, TrackQuery, API_BASE};
 use notchneik_core::lyrics_cache::{
-    breaker_wait, build_entry_lyrics, duration_secs, is_fresh, lyrics_from_record, prune_victims_by_bytes, retry_delay, usable, CacheEntry,
-    CACHE_MAX_BYTES,
+    breaker_wait, build_all_entry_sources, duration_secs, is_fresh, lyrics_from_record, prune_victims_by_bytes, retry_delay, usable,
+    CacheEntry, CachedLyricOption, CACHE_MAX_BYTES,
 };
 use notchneik_core::lyrics_lookup::{lookup_plan, Step};
 use notchneik_core::netease::{self, NeteaseLyricPayload};
 use notchneik_core::nowplaying;
 use notchneik_core::sponsorblock;
+use notchneik_core::unison::{
+    self, build_ytm_timed_lyrics_body, extract_ytm_lyrics_browse_id, parse_unison_response, parse_ytm_timed_lyrics, unison_lookup_url,
+    ANDROID_MUSIC_CLIENT_NAME, ANDROID_MUSIC_UA, SOURCE_UNISON, SOURCE_YTM_TIMED, YTM_TIMED_LYRICS_URL,
+};
 use notchneik_core::urlenc::encode as url_encode;
+use notchneik_core::ytmusic::{build_next_body, WEB_REMIX_UA, YTM_NEXT_URL, YTM_ORIGIN};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -42,6 +47,8 @@ const CLIENT_IDLE: Duration = Duration::from_secs(60);
 const MSG_BUSY: &str = "LRCLIB is busy";
 const SB_TIMEOUT: Duration = Duration::from_secs(3);
 const NETEASE_TIMEOUT: Duration = Duration::from_secs(4);
+const UNISON_TIMEOUT: Duration = Duration::from_secs(4);
+const YTM_LYRICS_TIMEOUT: Duration = Duration::from_secs(5);
 const YT_SEARCH_TIMEOUT: Duration = Duration::from_secs(3);
 const YT_SEARCH_MAX_BYTES: usize = 256 * 1024;
 
@@ -203,6 +210,8 @@ fn worker_main(shared: Arc<Shared>, sink: EventSink) {
         sb_blocked_until: None,
         netease_blocked_until: None,
         netease_fails: 0,
+        unison_blocked_until: None,
+        unison_fails: 0,
         writes: PRUNE_EVERY_WRITES - 1,
     };
     while let Some(job) = w.next_job() {
@@ -223,6 +232,8 @@ struct Worker {
     sb_blocked_until: Option<Instant>,
     netease_blocked_until: Option<Instant>,
     netease_fails: u32,
+    unison_blocked_until: Option<Instant>,
+    unison_fails: u32,
     writes: u32,
 }
 
@@ -280,6 +291,8 @@ impl Worker {
             self.server_fails = 0;
             self.netease_blocked_until = None;
             self.netease_fails = 0;
+            self.unison_blocked_until = None;
+            self.unison_fails = 0;
         }
         match self.lookup(&mut job) {
             Ok(result) => self.deliver(&job, result),
@@ -339,18 +352,20 @@ impl Worker {
         let sb_on = self.shared.sponsorblock.load(Ordering::Relaxed);
         let netease_on = self.shared.netease.load(Ordering::Relaxed);
 
-        // 1. Trích xuất YouTube Video ID (giữ lại qua các lần retry; không áp
-        // dụng tìm kiếm YouTube cho Spotify Web / trang nhạc studio khác).
-        let video_id = if !sb_on {
-            None
-        } else if job.video_id.is_some() {
+        // 1. Trích xuất YouTube Video ID (phục vụ Unison, YouTube Music Timed Lyrics và SponsorBlock;
+        // giữ lại qua các lần retry và không áp dụng tìm kiếm HTML cho Spotify Web / trang nhạc studio khác).
+        let video_id = if job.video_id.is_some() {
             job.video_id.clone()
         } else if job.browser {
             match crate::shell::active_browser_media_source(&job.app_id, &job.query.title) {
                 crate::shell::BrowserMediaSource::YouTube(id) => Some(id),
                 crate::shell::BrowserMediaSource::NonYouTube => None,
                 crate::shell::BrowserMediaSource::Unknown => {
-                    if !offline && self.is_current(job) && looks_like_youtube_media(job.is_video, &job.query.title, &job.query.artist) {
+                    if sb_on
+                        && !offline
+                        && self.is_current(job)
+                        && looks_like_youtube_media(job.is_video, &job.query.title, &job.query.artist)
+                    {
                         self.search_youtube_video_id(job, &q)
                     } else {
                         None
@@ -398,73 +413,127 @@ impl Worker {
             ..q.clone()
         };
 
-        // 3. Nguồn chính: LRCLIB.
+        let mut candidates: Vec<CachedLyricOption> = Vec::new();
+        let mut delivered_preview = false;
+
+        // 3. Nguồn Unison (TTML đồng bộ từng từ / âm tiết + bản dịch song ngữ).
+        if self.is_current(job) {
+            if let Some((u_lyr, u_dur)) = self.fetch_unison(job, video_id.as_deref(), &query_eff, variant) {
+                let is_word = u_lyr.is_word_synced();
+                candidates.push(CachedLyricOption {
+                    source: SOURCE_UNISON.to_string(),
+                    lyrics: u_lyr,
+                    duration_s: u_dur,
+                });
+                if is_word {
+                    let preview_entry =
+                        CacheEntry::from_candidates(candidates.clone(), offtopic_segments.clone(), variant, crate::clock::unix_now());
+                    self.deliver(job, entry_to_result(&preview_entry, job.query.duration_s));
+                    delivered_preview = true;
+                }
+            }
+        }
+
+        // 4. Nguồn chính: LRCLIB.
         let (lrclib_res, use_offtopic) = if offtopic_segments.is_empty() {
             (self.fetch(job, &q, variant), false)
         } else {
             self.fetch_for_mv(job, &q, &query_eff, variant, &offtopic_segments)
         };
-        let entry_offtopic = if use_offtopic { offtopic_segments.clone() } else { Vec::new() };
-        let (mut chosen_entry, mut lrclib_err) = match lrclib_res {
+        let entry_offtopic = if use_offtopic || !offtopic_segments.is_empty() {
+            offtopic_segments.clone()
+        } else {
+            Vec::new()
+        };
+        let (mut lrclib_record, mut lrclib_dur, mut lrclib_err) = match lrclib_res {
             Ok(Fetched::Found(record)) => {
+                if record.instrumental && candidates.is_empty() {
+                    let entry =
+                        CacheEntry::new(Some(record), crate::clock::unix_now()).with_metadata(SOURCE_LRCLIB, None, entry_offtopic, variant);
+                    self.store(&path, &entry);
+                    return Ok(LyricsResult::Instrumental);
+                }
                 let dur = record.duration;
-                let entry = CacheEntry::new(Some(record), crate::clock::unix_now()).with_metadata(
-                    SOURCE_LRCLIB,
-                    dur,
-                    entry_offtopic.clone(),
-                    variant,
-                );
-                (Some(entry), None)
+                if let Some(lyr) = lyrics_from_record(&record) {
+                    candidates.push(CachedLyricOption {
+                        source: SOURCE_LRCLIB.to_string(),
+                        lyrics: lyr,
+                        duration_s: dur,
+                    });
+                }
+                (Some(record), dur, None)
             }
-            Ok(Fetched::Missing) => (None, None),
+            Ok(Fetched::Missing) => (None, None, None),
             Err(Halt::Abandoned) => return Err(Halt::Abandoned),
-            Err(e) => (None, Some(e)),
+            Err(e) => (None, None, Some(e)),
         };
 
-        // 4. Dự phòng NetEase Cloud Music khi LRCLIB không tìm thấy hoặc chỉ có lời thuần.
-        let needs_netease = netease_on
-            && match &chosen_entry {
-                None => true,
-                Some(e) => e.record.as_ref().is_some_and(|r| !r.instrumental && !r.has_full_synced()),
-            };
-        if needs_netease && self.is_current(job) {
-            // Nếu LRCLIB đã có lời thuần, hiển thị ngay để không chặn người dùng
-            // trong lúc thử nâng cấp sang lời đồng bộ / YRC từ NetEase.
-            let delivered_plain = if let Some(entry) = &chosen_entry {
-                crate::pinfo!("lyrics {key}: found via {} (plain)", entry.source);
-                self.store(&path, entry);
-                self.deliver(job, entry_to_result(entry, job.query.duration_s));
-                true
-            } else {
-                false
-            };
+        // Gửi ngay bản xem trước nếu đã có ít nhất 1 nguồn lời để người dùng không phải chờ các nguồn phụ.
+        if !delivered_preview && !candidates.is_empty() && self.is_current(job) {
+            let preview_entry = CacheEntry::from_candidates(candidates.clone(), entry_offtopic.clone(), variant, crate::clock::unix_now());
+            self.deliver(job, entry_to_result(&preview_entry, job.query.duration_s));
+            delivered_preview = true;
+        }
 
-            if let Some((payload, ne_dur)) = self.fetch_netease(job, &query_eff, variant) {
-                let ne_has_synced = netease::build_lyrics(&payload).is_some_and(|l| l.synced);
-                if chosen_entry.is_none() || ne_has_synced {
-                    chosen_entry = Some(CacheEntry::from_netease(
-                        payload,
-                        ne_dur,
-                        offtopic_segments.clone(),
-                        variant,
-                        crate::clock::unix_now(),
-                    ));
+        // 5. Nguồn YouTube Music Official Timed Lyrics (`ANDROID_MUSIC` `/browse` `MPLY...`) khi có `video_id`.
+        if let Some(ref vid) = video_id {
+            if self.is_current(job) {
+                if let Some(yt_lyr) = self.fetch_ytm_timed_lyrics(job, vid) {
+                    candidates.push(CachedLyricOption {
+                        source: SOURCE_YTM_TIMED.to_string(),
+                        lyrics: yt_lyr,
+                        duration_s: (q.duration_s > 0).then_some(q.duration_s as f64),
+                    });
                     lrclib_err = None;
-                } else if delivered_plain {
-                    return Err(Halt::Abandoned);
                 }
-            } else if delivered_plain {
-                return Err(Halt::Abandoned);
             }
         }
 
-        if let Some(entry) = chosen_entry {
-            crate::pinfo!("lyrics {key}: found via {}", entry.source);
-            self.store(&path, &entry);
-            return Ok(entry_to_result(&entry, job.query.duration_s));
+        // 6. Nguồn dự phòng NetEase Cloud Music (`yrc/lrc/tlyric`) khi bật trong Cài đặt.
+        let mut netease_payload: Option<NeteaseLyricPayload> = None;
+        let has_word_already = candidates.iter().any(|c| c.lyrics.is_word_synced());
+        if netease_on && (!has_word_already || candidates.len() < 2) && self.is_current(job) {
+            if let Some((payload, ne_dur)) = self.fetch_netease(job, &query_eff, variant) {
+                if let Some(ne_lyr) = netease::build_lyrics(&payload) {
+                    candidates.push(CachedLyricOption {
+                        source: "NetEase".to_string(),
+                        lyrics: ne_lyr,
+                        duration_s: ne_dur,
+                    });
+                    if lrclib_dur.is_none() {
+                        lrclib_dur = ne_dur;
+                    }
+                    netease_payload = Some(payload);
+                    lrclib_err = None;
+                }
+            }
+        }
+
+        if !candidates.is_empty() {
+            let mut final_entry = CacheEntry::from_candidates(candidates, entry_offtopic, variant, crate::clock::unix_now());
+            final_entry.record = lrclib_record.take();
+            final_entry.netease = netease_payload;
+            if final_entry.duration_s.is_none() {
+                final_entry.duration_s = lrclib_dur;
+            }
+            let res = entry_to_result(&final_entry, job.query.duration_s);
+            if let LyricsResult::Found {
+                ref source,
+                ref alternatives,
+                ..
+            } = res
+            {
+                crate::pinfo!("lyrics {key}: selected {} ({} source(s) available)", source, alternatives.len());
+                final_entry.source = source.clone();
+            }
+            self.store(&path, &final_entry);
+            return Ok(res);
         }
 
         if let Some(err) = lrclib_err {
+            if delivered_preview {
+                return Err(Halt::Abandoned);
+            }
             return match cached.as_ref().filter(|e| e.is_positive()) {
                 Some(stale) => Ok(entry_to_result(stale, job.query.duration_s)),
                 None => Err(err),
@@ -619,6 +688,92 @@ impl Worker {
             self.netease_blocked_until = Some(self.netease_blocked_until.map_or(until, |b| b.max(until)));
             crate::pwarn!("lyrics: NetEase backoff {} s", wait.as_secs());
         }
+    }
+
+    /// Nguồn lời bài hát cộng đồng Unison (`unison.betterlyrics.org/lyrics`, hỗ trợ TTML word-sync).
+    fn fetch_unison(
+        &mut self,
+        job: &Job,
+        video_id: Option<&str>,
+        q: &TrackQuery,
+        variant: SpeedVariant,
+    ) -> Option<(notchneik_core::lrc::Lyrics, Option<f64>)> {
+        if let Some(until) = self.unison_blocked_until {
+            if Instant::now() < until {
+                return None;
+            }
+        }
+        let url = unison_lookup_url(video_id, q);
+        let client = self.ensure_client(job).ok()?;
+        let res = client.get(&url, UNISON_TIMEOUT);
+        self.client = Some(client);
+        self.last_request = Some(Instant::now());
+        match res {
+            Ok(r) if r.status == 200 => {
+                self.unison_fails = 0;
+                parse_unison_response(&r.body, video_id, q, variant)
+            }
+            Ok(r) if r.status == 404 => {
+                self.unison_fails = 0;
+                None
+            }
+            Ok(r) if r.status == 429 || r.status >= 500 => {
+                self.unison_fails += 1;
+                if let Some(wait) = breaker_wait(self.unison_fails, r.retry_after_s) {
+                    let until = Instant::now() + wait;
+                    self.unison_blocked_until = Some(self.unison_blocked_until.map_or(until, |b| b.max(until)));
+                }
+                None
+            }
+            Err(_) => {
+                self.unison_fails += 1;
+                if let Some(wait) = breaker_wait(self.unison_fails, None) {
+                    let until = Instant::now() + wait;
+                    self.unison_blocked_until = Some(self.unison_blocked_until.map_or(until, |b| b.max(until)));
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Nguồn lời bài hát đồng bộ dòng chính chủ YouTube Music (`YTM_NEXT_URL` -> `MPLY...` -> `ANDROID_MUSIC` `/browse`).
+    fn fetch_ytm_timed_lyrics(&mut self, job: &Job, video_id: &str) -> Option<notchneik_core::lrc::Lyrics> {
+        let vid = video_id.trim();
+        if vid.is_empty() {
+            return None;
+        }
+        let web_client = Client::new(WEB_REMIX_UA).ok()?;
+        let next_body = build_next_body(vid, notchneik_core::i18n::lang());
+        let next_resp = web_client
+            .post_json_with_headers(
+                YTM_NEXT_URL,
+                &next_body,
+                &[("Origin", YTM_ORIGIN), ("Referer", "https://music.youtube.com/")],
+                YTM_LYRICS_TIMEOUT,
+            )
+            .ok()?;
+        if next_resp.status != 200 || !self.is_current(job) {
+            return None;
+        }
+        let browse_id = extract_ytm_lyrics_browse_id(&next_resp.body)?;
+        let android_client = Client::new(ANDROID_MUSIC_UA).ok()?;
+        let browse_body = build_ytm_timed_lyrics_body(&browse_id);
+        let browse_resp = android_client
+            .post_json_with_headers(
+                YTM_TIMED_LYRICS_URL,
+                &browse_body,
+                &[
+                    ("X-YouTube-Client-Name", ANDROID_MUSIC_CLIENT_NAME),
+                    ("X-YouTube-Client-Version", unison::ANDROID_MUSIC_CLIENT_VERSION),
+                ],
+                YTM_LYRICS_TIMEOUT,
+            )
+            .ok()?;
+        if browse_resp.status != 200 {
+            return None;
+        }
+        parse_ytm_timed_lyrics(&browse_resp.body)
     }
 
     fn fetch(&mut self, job: &Job, q: &TrackQuery, variant: SpeedVariant) -> Result<Fetched, Halt> {
@@ -974,17 +1129,15 @@ fn is_word_complete(r: &LrclibRecord) -> bool {
 }
 
 fn entry_to_result(entry: &CacheEntry, playing_s: u32) -> LyricsResult {
-    if entry.record.as_ref().is_some_and(|r| r.instrumental) {
+    if entry.record.as_ref().is_some_and(|r| r.instrumental) && entry.alternatives.is_empty() {
         return LyricsResult::Instrumental;
     }
-    match build_entry_lyrics(entry, playing_s) {
-        Some(lyrics) => LyricsResult::Found {
+    let all = build_all_entry_sources(entry, playing_s);
+    match all.first().cloned() {
+        Some((source, lyrics)) => LyricsResult::Found {
             lyrics,
-            source: if entry.source.is_empty() {
-                SOURCE_LRCLIB.into()
-            } else {
-                entry.source.clone()
-            },
+            source,
+            alternatives: all,
         },
         None => LyricsResult::NotFound,
     }

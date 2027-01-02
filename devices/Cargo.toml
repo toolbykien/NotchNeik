@@ -1,0 +1,24 @@
+[package]
+name = "notchneik-devices"
+version.workspace = true
+# BatTray is written in this edition: its files are taken over as they are.
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+description = "Battery levels of wireless mice, keyboards, headsets and controllers, from BatTray"
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+# The version BatTray uses. The one other crates bring in (0.48) has other handle types.
+version = "0.59"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Bluetooth",
+    "Win32_Devices_Properties",
+    "Win32_Networking_WinSock",
+]

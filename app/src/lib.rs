@@ -38,6 +38,9 @@ use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CON
 
 pub fn entry() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if services::sing::is_sing_worker_cli(&args) {
+        return services::sing::run_sing_worker_cli(&args);
+    }
     if services::capture_helper::is_helper_cli(&args) {
         plog::init(paths::cache_dir().join("capture_helper.log"));
         unsafe {

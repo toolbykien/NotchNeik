@@ -1,8 +1,9 @@
 //! Sổ thiết bị: lưu giá trị đọc gần nhất từ mỗi nguồn cho từng thiết bị và
 //! quyết định thông tin hiển thị (spec 5.2): ưu tiên nguồn đang thức có pin có
-//! độ ưu tiên cao nhất; nếu không có thì chọn nguồn đang ngủ có pin.
+//! độ ưu tiên cao nhất; nếu không có thì chọn nguồn đang ngủ có pin; cuối cùng
+//! là thiết bị ngoại vi không có cảm biến pin (`Source::Present`).
 
-use super::{Device, DeviceId, DeviceReading, Source};
+use super::{Device, DeviceId, DeviceReading, Link, Source};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -11,7 +12,7 @@ pub struct DeviceBook {
 }
 
 impl DeviceBook {
-    /// `true` nếu thông tin hiển thị thay đổi (tên, %, trạng thái sạc, đang ngủ).
+    /// `true` nếu thông tin hiển thị thay đổi (tên, %, các phần tai nghe, trạng thái sạc, đang ngủ).
     pub fn upsert(&mut self, mut r: DeviceReading, now_s: f64) -> bool {
         let before = self.get(&r.id).map(|d| shown(&d));
         let sources = self.entries.entry(r.id.clone()).or_default();
@@ -21,6 +22,7 @@ impl DeviceBook {
             if let Some((old, old_seen)) = sources.get(&r.source) {
                 if old.battery.is_some() {
                     r.battery = old.battery;
+                    r.parts = old.parts;
                     seen = *old_seen;
                 }
             }
@@ -55,18 +57,24 @@ impl DeviceBook {
             .find(|n| !n.is_empty())
             .unwrap_or_default()
             .to_string();
+        let link = Link {
+            via: best.link.via,
+            address: sources.values().find_map(|(r, _)| r.link.address.clone()),
+        };
         Some(Device {
             id: id.clone(),
             name,
             kind: best.kind,
             battery: best.battery,
+            parts: best.parts,
             asleep: best.asleep,
             seen_s: *seen_s,
             source: best.source,
+            link,
         })
     }
 
-    /// Các thiết bị không bị ẩn, xếp từ pin thấp đến cao; chưa rõ pin ở cuối.
+    /// Các thiết bị không bị ẩn, xếp từ pin thấp đến cao; thiết bị không báo pin ở cuối.
     pub fn visible(&self, hidden: &[String]) -> Vec<Device> {
         let mut v: Vec<Device> = self
             .entries
@@ -78,9 +86,10 @@ impl DeviceBook {
         v
     }
 
-    /// Lấy `max` thiết bị đầu tiên từ `visible` và số lượng còn dư ("+N").
+    /// Lấy `max` thiết bị có pin đầu tiên từ `visible` và số lượng thiết bị có pin còn dư ("+N").
     pub fn bar(&self, hidden: &[String], max: usize) -> (Vec<Device>, usize) {
         let mut v = self.visible(hidden);
+        v.retain(|d| d.battery.is_some());
         let rest = v.len().saturating_sub(max);
         v.truncate(max);
         (v, rest)
@@ -100,14 +109,14 @@ impl DeviceBook {
 }
 
 /// Phần thông tin hiển thị của thiết bị: chỉ đổi khi các trường này đổi, không theo thời gian.
-fn shown(d: &Device) -> (String, super::DeviceKind, Option<super::Battery>, bool) {
-    (d.name.clone(), d.kind, d.battery, d.asleep)
+fn shown(d: &Device) -> (String, super::DeviceKind, Option<super::Battery>, super::Parts, bool, super::Link) {
+    (d.name.clone(), d.kind, d.battery, d.parts, d.asleep, d.link.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::devices::{Battery, DeviceKind};
+    use crate::devices::{Battery, DeviceKind, Parts};
 
     fn reading(id: &str, source: Source, pct: Option<u8>) -> DeviceReading {
         DeviceReading {
@@ -119,7 +128,9 @@ mod tests {
                 percent: p,
                 charging: None,
             }),
+            parts: Default::default(),
             asleep: false,
+            link: Default::default(),
         }
     }
 
@@ -161,6 +172,26 @@ mod tests {
     }
 
     #[test]
+    fn each_earbud_is_kept_while_they_sleep() {
+        let mut b = DeviceBook::default();
+        let mut buds = reading("ctr:g", Source::Vendor, Some(40));
+        buds.parts = Parts {
+            left: Some(40),
+            right: Some(70),
+            case: None,
+        };
+        assert!(b.upsert(buds.clone(), 1.0));
+        buds.parts.right = Some(69);
+        assert!(b.upsert(buds.clone(), 2.0));
+        let mut asleep = reading("ctr:g", Source::Vendor, None);
+        asleep.asleep = true;
+        b.upsert(asleep, 3.0);
+        assert_eq!(b.get(&buds.id).unwrap().parts, buds.parts);
+        b.upsert(reading("ctr:g", Source::Bluetooth, Some(60)), 4.0);
+        assert_eq!(b.get(&buds.id).unwrap().parts, Parts::default());
+    }
+
+    #[test]
     fn an_awake_reading_beats_an_old_asleep_one() {
         let mut b = DeviceBook::default();
         b.upsert(reading("ctr:g", Source::Vendor, Some(80)), 1.0);
@@ -191,16 +222,16 @@ mod tests {
     }
 
     #[test]
-    fn bar_takes_two_lowest_and_counts_rest() {
+    fn bar_takes_two_lowest_with_battery_and_counts_rest() {
         let mut b = DeviceBook::default();
         b.upsert(reading("a", Source::Vendor, Some(80)), 1.0);
         b.upsert(reading("b", Source::Vendor, Some(10)), 1.0);
         b.upsert(reading("c", Source::Vendor, Some(50)), 1.0);
-        b.upsert(reading("d", Source::Vendor, None), 1.0);
+        b.upsert(reading("d", Source::Present, None), 1.0);
         assert_eq!(pcts(&b.visible(&[])), vec![Some(10), Some(50), Some(80), None]);
         let (shown, rest) = b.bar(&[], 2);
         assert_eq!(pcts(&shown), vec![Some(10), Some(50)]);
-        assert_eq!(rest, 2);
+        assert_eq!(rest, 1);
     }
 
     #[test]
@@ -245,5 +276,10 @@ mod tests {
         assert_eq!(DeviceId::hid(0x046D, 0xC52B, None).0, "hid:046D:C52B");
         assert_eq!(DeviceId::hid(0x046D, 0xC52B, Some(1)).0, "hid:046D:C52B#1");
         assert_eq!(DeviceId::xbox("X1").0, "xbox:X1");
+        assert_eq!(DeviceId::sibling("{AB}", "kb").0, "ctr:{AB}#kb");
+        for id in [DeviceId::container("{AB}", None), DeviceId::container("{AB}", Some(2))] {
+            assert_eq!(id.guid(), Some("{AB}"));
+        }
+        assert_eq!(DeviceId::xbox("X1").guid(), None);
     }
 }

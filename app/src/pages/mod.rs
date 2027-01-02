@@ -7,6 +7,7 @@ pub mod devices;
 pub mod header;
 pub mod lyrics;
 pub mod music;
+pub mod panels;
 pub mod planner;
 pub mod pomodoro;
 pub mod recorder;

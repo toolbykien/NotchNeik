@@ -206,10 +206,11 @@ pub(super) fn devices_section(ui: &mut Ui, ctl: &mut Ctl, p: &mut Panel, s: &mut
     let rows = p.card(ui, ctl, &vec![RowKind::TwoLine; list.len()]);
     for (i, (d, r)) in list.iter().zip(rows).enumerate() {
         let family = match d.source {
-            Source::Vendor => t!("Brand", "Hãng"),
+            Source::Vendor => t!("Brand / 2.4 GHz", "Hãng / 2.4 GHz"),
             Source::HidStandard => "HID",
             Source::Bluetooth => "Bluetooth",
             Source::Gamepad => "Xbox",
+            Source::Present => t!("Connected", "Đang kết nối"),
         };
         let sub = match d.battery {
             Some(b) => format!("{family} · {}", notchneik_core::i18n::percent(b.percent)),

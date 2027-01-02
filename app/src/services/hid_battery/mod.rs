@@ -1,18 +1,28 @@
-//! Pin của các thiết bị HID (spec thiết bị, 5.1 và 5.3):
-//! thread `notchneik-hidbat` ngủ chờ trên channel của nó và chạy một lượt
-//! khi khởi động, khi thiết bị gắn vào hoặc rút ra, khi app yêu cầu (mở notch,
-//! quay lại từ chế độ ngủ) và mỗi `POLL_EVERY_S` nếu có thiết bị cần hỏi thăm.
-//! Chỉ gửi lên UI những gì thay đổi.
+//! Pin và sự hiện diện của các thiết bị HID / 2.4 GHz / có dây:
+//! luồng `notchneik-hidbat` ngủ chờ trên channel và chạy một lượt khi khởi động,
+//! khi thiết bị gắn vào/rút ra, khi thiết bị tự thức dậy, khi app yêu cầu (mở notch,
+//! quay lại từ chế độ ngủ) và định kỳ mỗi `POLL_EVERY_S`.
+//!
+//! Các bộ đọc chạy tuần tự để không tranh chấp cùng một interface HID:
+//! 1. Logitech HID++ đa khe (`hidpp`)
+//! 2. Bộ đọc 2.4 GHz / có dây BatTray (`wireless`)
+//! 3. Bảng HID nội bộ & HID Battery chuẩn (`table`)
+//! 4. Tay cầm `Windows.Gaming.Input` (`gamepad`)
+//! 5. Thiết bị ngoại vi không có cảm biến pin (`plain`)
 
 pub mod hid;
 pub mod hidpp;
+mod plain;
 pub mod table;
+mod wireless;
 
 use crate::events::{AppEvent, EventSink};
-use notchneik_core::devices::schedule::next_round;
+use notchneik_core::devices::schedule::{look_again, next_round, wake_round, SETTLE_S};
 use notchneik_core::devices::{DeviceId, DeviceReading, Source};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -22,38 +32,39 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
 
-/// Một receiver xuất hiện nhiều collection cùng lúc: chờ cho ổn định.
-const ARRIVAL_SETTLE: Duration = Duration::from_secs(1);
-/// Lượt quét bổ sung sau khi thiết bị vừa gắn vào (phòng thiết bị thức dậy chậm).
+/// Thời gian chờ bổ sung sau khi thiết bị vừa gắn vào (phòng thiết bị thức dậy chậm).
 const ARRIVAL_RETRY: Duration = Duration::from_secs(4);
-/// Khi dừng, thời gian chờ thread (có thể đang thực hiện một truy vấn).
+/// Khi dừng, thời gian chờ thread hoàn tất truy vấn đang chạy.
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 enum Msg {
     Refresh,
     Arrival,
+    Wake,
     Stop,
 }
 
 pub struct HidBatteryService {
     tx: Sender<Msg>,
+    stop: Arc<AtomicBool>,
     done: Receiver<()>,
     thread: Option<JoinHandle<()>>,
     notify: Option<HCMNOTIFICATION>,
     gamepad_added: Option<windows::Foundation::EventRegistrationToken>,
     gamepad_removed: Option<windows::Foundation::EventRegistrationToken>,
-    /// `Sender` được hàm callback thông báo của Windows sử dụng (được giải phóng sau khi
-    /// hủy đăng ký).
     notify_ctx: *mut Sender<Msg>,
 }
 
-// SAFETY: `notify_ctx` chỉ được đọc bởi hàm thông báo và được giải phóng sau khi
-// hủy đăng ký, thao tác hủy sẽ chờ các lời gọi đang chạy kết thúc.
+// SAFETY: `notify_ctx` chỉ được đọc bởi hàm callback Windows và giải phóng sau khi
+// `CM_Unregister_Notification` chờ mọi callback đang chạy kết thúc.
 unsafe impl Send for HidBatteryService {}
 
-/// Thời gian chờ đến lượt chạy nền tiếp theo; `None` = không giới hạn thời gian.
-fn plan_wait(now_s: f64, last_round_s: Option<f64>, any_polled: bool) -> Option<Duration> {
-    next_round(last_round_s, now_s, any_polled).map(|t| Duration::from_secs_f64((t - now_s).max(0.0)))
+fn plan_wait(now_s: f64, last_round_s: Option<f64>, any_polled: bool, wake_s: Option<f64>) -> Option<Duration> {
+    let at = next_round(last_round_s, now_s, any_polled)
+        .into_iter()
+        .chain(wake_s)
+        .reduce(f64::min)?;
+    Some(Duration::from_secs_f64((at - now_s).max(0.0)))
 }
 
 unsafe extern "system" fn on_notify(
@@ -64,7 +75,7 @@ unsafe extern "system" fn on_notify(
     _size: u32,
 ) -> u32 {
     if action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL || action == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL {
-        // SAFETY: `ctx` là `Sender` tồn tại cho đến khi hủy đăng ký.
+        // SAFETY: `ctx` sống cho tới khi hủy đăng ký.
         if let Some(tx) = unsafe { (ctx as *const Sender<Msg>).as_ref() } {
             let _ = tx.send(Msg::Arrival);
         }
@@ -76,11 +87,13 @@ impl HidBatteryService {
     pub fn start(sink: EventSink) -> windows::core::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (wake_tx, stopped) = (tx.clone(), stop.clone());
         let thread = std::thread::Builder::new()
             .name("notchneik-hidbat".into())
             .spawn(move || {
                 super::background_thread();
-                run(sink, rx);
+                run(sink, rx, wake_tx, stopped);
                 let _ = done_tx.send(());
             })
             .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, format!("hid-battery thread: {e}")))?;
@@ -97,7 +110,7 @@ impl HidBatteryService {
             },
         };
         let mut h = HCMNOTIFICATION::default();
-        // SAFETY: bộ lọc tồn tại trong suốt lời gọi; ngữ cảnh tồn tại đến `Drop`.
+        // SAFETY: bộ lọc hợp lệ trong lời gọi; ngữ cảnh sống tới `Drop`.
         let r = unsafe { CM_Register_Notification(&filter, Some(notify_ctx as *const _), Some(on_notify), &mut h) };
         let notify = if r == CR_SUCCESS {
             Some(h)
@@ -123,6 +136,7 @@ impl HidBatteryService {
         .ok();
         Ok(Self {
             tx,
+            stop,
             done,
             thread: Some(thread),
             notify,
@@ -132,7 +146,7 @@ impl HidBatteryService {
         })
     }
 
-    /// Yêu cầu chạy một lượt ngay.
+    /// Yêu cầu chạy một lượt quét ngay.
     pub fn refresh(&self) {
         let _ = self.tx.send(Msg::Refresh);
     }
@@ -147,11 +161,12 @@ impl Drop for HidBatteryService {
             let _ = windows::Gaming::Input::Gamepad::RemoveGamepadRemoved(tok);
         }
         if let Some(h) = self.notify.take() {
-            // SAFETY: đăng ký thuộc sở hữu của ta; chờ các thông báo đang chạy.
+            // SAFETY: đăng ký thuộc sở hữu của ta; chờ các callback đang chạy.
             let _ = unsafe { CM_Unregister_Notification(h) };
         }
-        // SAFETY: không còn thông báo nào dùng nó nữa.
+        // SAFETY: không còn callback nào dùng nữa.
         drop(unsafe { Box::from_raw(self.notify_ctx) });
+        self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Msg::Stop);
         let Some(thread) = self.thread.take() else { return };
         match self.done.recv_timeout(STOP_TIMEOUT) {
@@ -163,54 +178,73 @@ impl Drop for HidBatteryService {
     }
 }
 
-fn run(sink: EventSink, rx: Receiver<Msg>) {
+fn run(sink: EventSink, rx: Receiver<Msg>, tx: Sender<Msg>, stop: Arc<AtomicBool>) {
     let start = Instant::now();
     let secs = || start.elapsed().as_secs_f64();
-    // `Windows.Gaming.Input` cần thread nằm trong MTA apartment.
-    // SAFETY: thoát khỏi nó khi thread kết thúc.
+    // SAFETY: thoát MTA apartment khi thread kết thúc.
     let com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     let mut reader = table::Reader::default();
     let mut logitech = hidpp::Logitech::default();
+    let mut wireless = wireless::Wireless::new(stop.clone(), move || {
+        let _ = tx.send(Msg::Wake);
+    });
     let mut sent: HashMap<(DeviceId, Source), DeviceReading> = HashMap::new();
+    let mut answered: HashSet<String> = HashSet::new();
     let mut last_round: Option<f64> = None;
     let mut any_polled = false;
     let mut arrival: Option<f64> = None;
     let mut arrival_retry: Option<f64> = None;
+    let mut wake: Option<f64> = None;
     let mut full_reset = false;
-    let mut due = true; // lượt đầu tiên, khi khởi động
+    let mut due = true;
+    let mut changed = secs();
+    let mut look: Option<f64> = None;
     loop {
         if due {
             due = false;
             let from_arrival = arrival.take().is_some();
+            wake = None;
             if full_reset {
                 full_reset = false;
                 reader.reset();
                 logitech.reset();
             }
-            let infos = hid::enumerate();
-            let (mut readings, polled) = reader.round(&infos);
-            let (logi, logi_polled) = logitech.round(&infos);
-            readings.extend(logi);
-            let pads = super::gamepad::read_all();
-            any_polled = polled || logi_polled || !pads.is_empty();
+            let mut infos = hid::enumerate();
+            let (mut readings, logi_polled) = logitech.round(&infos);
+            let found = wireless.round(&readings);
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let everyone = infos.clone();
+            infos.retain(|i| !found.covers(i));
+            let (rest, polled) = reader.round(&infos);
+            let pads = super::gamepad::read_all(&found.pad_makers);
+            any_polled = polled || logi_polled || !found.readings.is_empty() || pads.iter().any(|p| p.battery.is_some());
+            readings.extend(found.readings);
+            readings.extend(rest);
+            answered.extend(readings.iter().filter_map(|r| r.id.guid()).map(Into::into));
             readings.extend(pads);
+            readings.extend(plain::round(&everyone, &answered));
             let done_at = secs();
             last_round = Some(done_at);
             if from_arrival {
                 arrival_retry = Some(done_at + ARRIVAL_RETRY.as_secs_f64());
             }
+            look = wireless.all_here().map(|here| secs() + look_again(here, secs() - changed));
             for ev in changes(&mut sent, readings) {
                 sink.send(ev);
             }
             crate::pinfo!("hid-battery: round, {} devices", sent.len());
         }
         let now = secs();
-        let next_arrival = arrival.map(|t| t + ARRIVAL_SETTLE.as_secs_f64());
-        let next_poll = plan_wait(now, last_round, any_polled).map(|d| now + d.as_secs_f64());
-        let wait_until = [next_arrival, arrival_retry, next_poll]
+        let next_arrival = arrival.map(|t| t + SETTLE_S);
+        let next_poll = plan_wait(now, last_round, any_polled, wake).map(|d| now + d.as_secs_f64());
+        let base_until = [next_arrival, arrival_retry, next_poll]
             .into_iter()
             .flatten()
             .min_by(f64::total_cmp);
+        let looking = look.is_some_and(|l| base_until.is_none_or(|b| l < b));
+        let wait_until = if looking { look } else { base_until };
         let wait = wait_until.map(|t| Duration::from_secs_f64((t - now).max(0.0)));
         let msg = match wait {
             Some(d) => rx.recv_timeout(d),
@@ -223,7 +257,18 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
                 full_reset = true;
                 arrival_retry = None;
             }
-            Ok(Msg::Arrival) => arrival = Some(secs()),
+            Ok(Msg::Arrival) => {
+                changed = secs();
+                arrival = Some(changed);
+            }
+            Ok(Msg::Wake) => wake = wake.or_else(|| Some(wake_round(last_round, secs()))),
+            Err(RecvTimeoutError::Timeout) if looking => {
+                due = wireless.changed();
+                if due {
+                    changed = secs();
+                }
+                look = wireless.all_here().map(|here| secs() + look_again(here, secs() - changed));
+            }
             Err(RecvTimeoutError::Timeout) => {
                 if arrival.is_none() && arrival_retry.is_some_and(|t| secs() + 1e-6 >= t) {
                     arrival_retry = None;
@@ -233,21 +278,20 @@ fn run(sink: EventSink, rx: Receiver<Msg>) {
         }
     }
     if com.is_ok() {
-        // SAFETY: đã vào ở trên, trong chính thread này.
+        // SAFETY: khởi tạo ở đầu hàm này trên cùng luồng.
         unsafe { windows::Win32::System::Com::CoUninitialize() };
     }
 }
 
-/// Những gì cần gửi: các thay đổi và `DeviceGone` cho thiết bị không còn nữa,
-/// theo từng thiết bị và nguồn. Thiết bị không phản hồi chỉ được gửi ra
-/// (trạng thái ngủ) nếu trước đó từng phản hồi.
+/// Phát sự kiện `Device` khi có thay đổi và `DeviceGone` khi rút ra. Thiết bị không phản hồi
+/// chỉ được gửi ở trạng thái ngủ nếu trước đó từng phản hồi, ngoại trừ `Source::Present`.
 fn changes(sent: &mut HashMap<(DeviceId, Source), DeviceReading>, readings: Vec<DeviceReading>) -> Vec<AppEvent> {
     let mut out = Vec::new();
     let mut seen = Vec::with_capacity(readings.len());
     for r in readings {
         let key = (r.id.clone(), r.source);
         seen.push(key.clone());
-        if r.battery.is_none() && !sent.contains_key(&key) {
+        if r.battery.is_none() && r.source != Source::Present && !sent.contains_key(&key) {
             continue;
         }
         if sent.get(&key) != Some(&r) {
@@ -271,7 +315,6 @@ fn changes(sent: &mut HashMap<(DeviceId, Source), DeviceReading>, readings: Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-
     use notchneik_core::devices::{Battery, DeviceKind, Source};
 
     fn r(source: Source, pct: Option<u8>) -> DeviceReading {
@@ -281,7 +324,9 @@ mod tests {
             name: "X".into(),
             kind: DeviceKind::Headset,
             battery: pct.map(|percent| Battery { percent, charging: None }),
-            asleep: pct.is_none(),
+            parts: Default::default(),
+            asleep: pct.is_none() && source != Source::Present,
+            link: Default::default(),
         }
     }
 
@@ -308,15 +353,18 @@ mod tests {
     }
 
     #[test]
-    fn never_answered_is_not_sent() {
+    fn never_answered_is_not_sent_except_present() {
         let mut sent = HashMap::new();
         assert!(changes(&mut sent, vec![r(Source::Vendor, None)]).is_empty());
+        assert_eq!(kinds(&changes(&mut sent, vec![r(Source::Present, None)])), ["device Present"]);
     }
 
     #[test]
     fn waits_until_next_round() {
-        assert_eq!(plan_wait(20.0, Some(10.0), true), Some(Duration::from_secs(290)));
-        assert_eq!(plan_wait(20.0, None, true), Some(Duration::ZERO));
-        assert_eq!(plan_wait(20.0, Some(10.0), false), None);
+        assert_eq!(plan_wait(20.0, Some(10.0), true, None), Some(Duration::from_secs(290)));
+        assert_eq!(plan_wait(20.0, None, true, None), Some(Duration::ZERO));
+        assert_eq!(plan_wait(20.0, Some(10.0), false, None), None);
+        assert_eq!(plan_wait(20.0, Some(10.0), true, Some(70.0)), Some(Duration::from_secs(50)));
+        assert_eq!(plan_wait(20.0, Some(10.0), false, Some(70.0)), Some(Duration::from_secs(50)));
     }
 }

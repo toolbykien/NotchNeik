@@ -523,6 +523,7 @@ mod tests {
             status: LyricsStatus::Found,
             lyrics: Some(Lyrics::plain("hello")),
             source: "LRCLIB".into(),
+            ..Default::default()
         };
         assert!(is_sky(lyrics_button_style(false, &found, "a")));
         assert!(is_plain(lyrics_button_style(false, &found, "b")));
@@ -538,6 +539,7 @@ mod tests {
                 status,
                 lyrics: None,
                 source: String::new(),
+                ..Default::default()
             };
             assert!(is_plain(lyrics_button_style(false, &st, "a")));
         }

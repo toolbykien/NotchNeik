@@ -7,11 +7,13 @@ use crate::commands::{Command, TodoCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::pages::todo::{check_cmd, entry_row, RowResp};
+use crate::services::calendars;
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, CursorKind, PillStyle, Ui, WidgetId};
 use notchneik_core::datetime::{add_months, month_grid, Date};
 use notchneik_core::geom::{palette, Color, Point, Rect};
 use notchneik_core::i18n::Text;
+use notchneik_core::ical::Occurrence;
 use notchneik_core::memo::Memo;
 use notchneik_core::planner_layout::{
     is_drag, layout, list_editor, menu_item, menu_rect, DropTarget, PlannerLayout, AGENDA_HEADER_H, ROW_H,
@@ -56,6 +58,7 @@ const RENAME: Text = Text::new("Rename", "Đổi tên");
 const MONTH: Text = Text::new("Month", "Tháng");
 const NEXT_7_DAYS: Text = Text::new("Next 7 days", "7 ngày tới");
 const NOTHING_THIS_WEEK: Text = Text::new("Nothing in the next 7 days", "Không có việc trong 7 ngày tới");
+const ALL_DAY: Text = Text::new("All day", "Cả ngày");
 /// Độ mờ của chấm đánh dấu một lần lặp trong tương lai.
 const GHOST_ALPHA: f32 = 0.45;
 /// Kéo thả: màu nền của ngày đích và chiều rộng của hàng bóng mờ.
@@ -118,6 +121,9 @@ pub struct PlannerUi {
     /// Các dấu mốc của lịch theo (phiên bản kho lưu trữ, ngày đầu tiên,
     /// số ngày, hôm nay): duyệt qua tất cả công việc và lịch sử của chúng (O25).
     pub marks: Memo<(u64, Date, usize, Date), Vec<DayMark>>,
+    /// Sự kiện iCal đã trải trong khoảng ngày hiện tại (cache theo `(cal_rev, from, to)`).
+    pub ical_month: Memo<(u64, Date, Date), Vec<Occurrence>>,
+    pub ical_week: Memo<(u64, Date, Date), Vec<Occurrence>>,
 }
 
 /// Nội dung cột bên phải hiển thị khi không mở trình chỉnh sửa: ngày đã chọn (kèm "No
@@ -269,6 +275,19 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
         next_x += lunar_w;
     }
     let entries = st.store.todo.day_view(p.selected, today);
+    let (cal_rev, cal_events) = calendars::snapshot();
+    let day_events: Vec<Occurrence> = if cal_events.is_empty() {
+        Vec::new()
+    } else {
+        p.ical_month
+            .get((cal_rev, p.selected, p.selected), || {
+                calendars::occurrences_between(&cal_events, p.selected, p.selected)
+            })
+            .iter()
+            .filter(|o| o.day == p.selected)
+            .cloned()
+            .collect()
+    };
     if !entries.is_empty() {
         let done_count = entries.iter().filter(|e| e.state == EntryState::Done).count();
         let count_text = format!("{done_count}/{}", entries.len());
@@ -284,8 +303,17 @@ fn lists(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: D
     }
     let full = st.store.todo.open_count() >= MAX_OPEN;
     let day_rows = at(l.day_rows);
-    let day = list(ui, "planner.day", &entries, day_rows, &mut p.day_scroll, (today, p.selected), cmds);
-    if entries.is_empty() {
+    let day = day_list(
+        ui,
+        "planner.day",
+        &day_events,
+        &entries,
+        day_rows,
+        &mut p.day_scroll,
+        (today, p.selected),
+        cmds,
+    );
+    if entries.is_empty() && day_events.is_empty() {
         let ic = Rect::from_center(Point::new(day_rows.center().x, day_rows.center().y - 12.0), 18.0, 18.0);
         ui.c.icon(Icon::ListChecks, ic, palette::TEXT_FAINT.with_alpha(0.65));
         let empty_r = Rect::new(day_rows.x, ic.bottom() + 4.0, day_rows.w, 18.0);
@@ -865,19 +893,52 @@ fn week(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Da
     let list_y = title_r.bottom() + 4.0;
     let r = Rect::new(full.x, list_y, full.w, (full.bottom() - list_y).max(0.0));
     let days = st.store.todo.agenda(today, 7);
+    let (cal_rev, cal_events) = calendars::snapshot();
     let p = &mut st.ui.planner;
-    if days.is_empty() {
+    let week_events = if cal_events.is_empty() {
+        Vec::new()
+    } else {
+        p.ical_week
+            .get((cal_rev, today, end), || calendars::occurrences_between(&cal_events, today, end))
+            .clone()
+    };
+
+    enum WeekItem<'a> {
+        Heading(Date),
+        Event(&'a Occurrence),
+        Task(Date, &'a DayEntry<'a>),
+    }
+
+    let mut all_dates: Vec<Date> = days.iter().map(|(d, _)| *d).collect();
+    for ev in &week_events {
+        if !all_dates.contains(&ev.day) {
+            all_dates.push(ev.day);
+        }
+    }
+    all_dates.sort();
+
+    if all_dates.is_empty() {
         let empty = TextStyle::new(SECTION_SIZE).color(palette::TEXT_DIM).center();
         ui.c.text(&NOTHING_THIS_WEEK, r, &empty);
         return;
     }
-    // Một danh sách phẳng: tiêu đề của từng ngày và các hàng của nó.
-    let items: Vec<(Date, Option<&DayEntry>)> = days
-        .iter()
-        .flat_map(|(d, entries)| std::iter::once((*d, None)).chain(entries.iter().map(move |e| (*d, Some(e)))))
-        .collect();
-    let height = |item: &(Date, Option<&DayEntry>)| if item.1.is_some() { ROW_H } else { AGENDA_HEADER_H };
-    // Mức cuộn lớn nhất giữ lại mục cuối cùng trong tầm nhìn.
+
+    let mut items: Vec<WeekItem<'_>> = Vec::new();
+    for d in all_dates {
+        items.push(WeekItem::Heading(d));
+        for ev in week_events.iter().filter(|ev| ev.day == d) {
+            items.push(WeekItem::Event(ev));
+        }
+        if let Some((_, entries)) = days.iter().find(|(day, _)| *day == d) {
+            for e in entries {
+                items.push(WeekItem::Task(d, e));
+            }
+        }
+    }
+    let height = |item: &WeekItem<'_>| match item {
+        WeekItem::Heading(_) => AGENDA_HEADER_H,
+        WeekItem::Event(_) | WeekItem::Task(_, _) => ROW_H,
+    };
     let mut max_scroll = items.len();
     let mut tail = 0.0;
     while max_scroll > 0 && tail + height(&items[max_scroll - 1]) <= r.h {
@@ -902,8 +963,9 @@ fn week(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today: Da
         }
         let row = Rect::new(r.x, y, r.w, h);
         match item {
-            (d, None) => ui.c.text(&fmt_heading(*d), row, &heading),
-            (d, Some(e)) => {
+            WeekItem::Heading(d) => ui.c.text(&fmt_heading(*d), row, &heading),
+            WeekItem::Event(ev) => draw_ical_row(ui, ev, row),
+            WeekItem::Task(d, e) => {
                 let resp = entry_row(ui, wid_n("planner.week", d.days() as u64), e, row, today, ROW_SIZE);
                 let EntrySource::Task(id) = e.source;
                 if resp.toggled {
@@ -1114,6 +1176,16 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
             todo.marks(days[0], days.len(), today)
         })
         .clone();
+    let (cal_rev, cal_events) = calendars::snapshot();
+    let month_ical = if cal_events.is_empty() {
+        Vec::new()
+    } else {
+        p.ical_month
+            .get((cal_rev, days[0], days[days.len() - 1]), || {
+                calendars::occurrences_between(&cal_events, days[0], days[days.len() - 1])
+            })
+            .clone()
+    };
     let mut picked = None;
     for (i, (&day, mark)) in days.iter().zip(&marks).enumerate() {
         let r = at(l.cell_rect(i));
@@ -1194,12 +1266,32 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
             (None, None) if mark.did && day <= today => Some((Color::white(0.35), false)),
             _ => None,
         };
-        if let Some((c, glow)) = dot {
-            let pt = Point::new(r.center().x, r.bottom() - DOT_FROM_BOTTOM);
-            if glow {
-                ui.c.fill_circle_glow(pt, 4.5, c.with_alpha(0.32));
+        let has_ical = month_ical.iter().any(|o| o.day == day);
+        let dot_y = r.bottom() - DOT_FROM_BOTTOM;
+        match (dot, has_ical) {
+            (Some((c, glow)), true) => {
+                let p_task = Point::new(r.center().x - 4.0, dot_y);
+                if glow {
+                    ui.c.fill_circle_glow(p_task, 4.0, c.with_alpha(0.32));
+                }
+                ui.c.fill_circle(p_task, DOT / 2.0, c);
+                let p_cal = Point::new(r.center().x + 4.0, dot_y);
+                ui.c.fill_circle_glow(p_cal, 4.0, palette::AURORA_SKY.with_alpha(0.30));
+                ui.c.fill_circle(p_cal, DOT / 2.0, palette::AURORA_SKY);
             }
-            ui.c.fill_circle(pt, DOT / 2.0, c);
+            (Some((c, glow)), false) => {
+                let pt = Point::new(r.center().x, dot_y);
+                if glow {
+                    ui.c.fill_circle_glow(pt, 4.5, c.with_alpha(0.32));
+                }
+                ui.c.fill_circle(pt, DOT / 2.0, c);
+            }
+            (None, true) => {
+                let pt = Point::new(r.center().x, dot_y);
+                ui.c.fill_circle_glow(pt, 4.5, palette::AURORA_SKY.with_alpha(0.32));
+                ui.c.fill_circle(pt, DOT / 2.0, palette::AURORA_SKY);
+            }
+            (None, false) => {}
         }
         if resp.clicked {
             picked = Some(day);
@@ -1214,6 +1306,104 @@ fn calendar(ui: &mut Ui, st: &mut AppState, l: &PlannerLayout, body: Rect, today
             cmds.push(Command::Todo(TodoCmd::SetDate(id, Some(day))));
         }
     }
+}
+
+/// Vẽ một dòng sự kiện iCal (`.ics`) chỉ đọc trên Lịch biểu.
+fn draw_ical_row(ui: &mut Ui, ev: &Occurrence, r: Rect) {
+    let cy = r.center().y;
+    ui.c.fill_rrect(r.inset(0.0, 2.0), 7.0, palette::AURORA_SKY.with_alpha(0.09));
+    ui.c.fill_rrect(
+        Rect::new(r.x + 2.0, r.y + 5.0, 2.5, (r.h - 10.0).max(8.0)),
+        1.2,
+        palette::AURORA_SKY,
+    );
+    ui.c.icon(
+        Icon::Calendar,
+        Rect::from_center(Point::new(r.x + 15.0, cy), 12.0, 12.0),
+        palette::AURORA_SKY,
+    );
+    let time_str = match ev.time {
+        Some(m) => fmt_time(m),
+        None => ALL_DAY.to_string(),
+    };
+    let time_w = 50.0;
+    ui.c.text(
+        &time_str,
+        Rect::new(r.right() - time_w - 6.0, r.y, time_w, r.h),
+        &TextStyle::new(11.0).tabular().right().color(palette::AURORA_SKY),
+    );
+    let title = if ev.place.is_empty() {
+        ev.title.clone()
+    } else {
+        format!("{} · {}", ev.title, ev.place)
+    };
+    let title_w = (r.w - 28.0 - time_w - 10.0).max(20.0);
+    ui.c.text(
+        &title,
+        Rect::new(r.x + 26.0, r.y, title_w, r.h),
+        &TextStyle::new(ROW_SIZE - 0.5).weight(Weight::Medium).color(palette::TEXT),
+    );
+}
+
+/// Danh sách kết hợp sự kiện iCal và công việc của ngày đã chọn, hỗ trợ cuộn chung.
+#[allow(clippy::too_many_arguments)]
+fn day_list(
+    ui: &mut Ui,
+    key: &str,
+    events: &[Occurrence],
+    entries: &[DayEntry],
+    r: Rect,
+    scroll: &mut usize,
+    days: (Date, Date),
+    cmds: &mut Vec<Command>,
+) -> ListResp {
+    let (today, day) = days;
+    let total = events.len() + entries.len();
+    let fit = (r.h / ROW_H).floor().max(0.0) as usize;
+    let max_scroll = total.saturating_sub(fit);
+    if max_scroll > 0 {
+        let w = ui.wheel_in(r);
+        if w > 0.0 {
+            *scroll = scroll.saturating_sub(1);
+        } else if w < 0.0 {
+            *scroll += 1;
+        }
+    }
+    *scroll = (*scroll).min(max_scroll);
+    let mut out = ListResp::default();
+    let mut prev_open = false;
+    for vis_i in 0..fit {
+        let idx = *scroll + vis_i;
+        if idx >= total {
+            break;
+        }
+        let row = Rect::new(r.x, r.y + vis_i as f32 * ROW_H, r.w, ROW_H);
+        if idx < events.len() {
+            draw_ical_row(ui, &events[idx], row);
+            prev_open = false;
+        } else {
+            let e = &entries[idx - events.len()];
+            if e.state == EntryState::Done && prev_open {
+                ui.c.line(
+                    Point::new(row.x + 2.0, row.y),
+                    Point::new(row.right() - 2.0, row.y),
+                    Color::white(0.08),
+                    1.0,
+                );
+            }
+            prev_open = matches!(e.state, EntryState::Open | EntryState::Overdue(_));
+            let resp = entry_row(ui, wid(key), e, row, today, ROW_SIZE);
+            let EntrySource::Task(id) = e.source;
+            if resp.toggled {
+                cmds.extend(check_cmd(e, day));
+            }
+            if resp.opened {
+                out.opened = Some(id);
+            }
+            out.drag = out.drag.or(drag_start(e, &resp));
+        }
+    }
+    out
 }
 
 /// Các hàng của một danh sách vừa trong `r`, dùng con lăn nếu không vừa hết.

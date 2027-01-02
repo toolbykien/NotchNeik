@@ -28,7 +28,7 @@ use windows::Win32::System::Threading::CreateEventW;
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResultEx, OVERLAPPED};
 
 /// Container mà Windows gán cho các thành phần bên trong PC: không gom gì cả.
-const ROOT_CONTAINER: &str = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}";
+pub const ROOT_CONTAINER: &str = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}";
 
 /// Một HID collection hiện có.
 #[derive(Clone, Debug)]

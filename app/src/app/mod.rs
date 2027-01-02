@@ -3,7 +3,7 @@
 
 use crate::activities;
 use crate::clock;
-use crate::commands::{ClipCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, TodoCmd};
+use crate::commands::{ClipCmd, ClockCmd, Command, MediaCmd, PomodoroCmd, ShelfCmd, TodoCmd};
 use crate::events::{
     AppEvent, EventSink, SendHwnd, WM_APP_APPBAR, WM_APP_EVENT, WM_APP_FRAME, WM_APP_GPU_READY, WM_APP_REMOTE, WM_APP_TRAY,
 };
@@ -532,6 +532,9 @@ pub struct App {
     planner_open: bool,
     /// Trang xem thời tiết chi tiết đang mở (`Mode::Weather`).
     weather_open: bool,
+    /// Bảng điều khiển nhanh đang mở (`Mode::Panel`) và luồng đọc hệ thống đi kèm.
+    panel_open: Option<notchneik_core::panels::PanelKind>,
+    panel_service: Option<services::panels::PanelService>,
     /// Cửa sổ giữ kích thước bảng kế hoạch: từ lúc mở cho đến khi đường viền
     /// đứng yên sau khi đóng (D62).
     big_surface: bool,
@@ -664,6 +667,8 @@ pub struct App {
     fullscreen_watch: Option<services::fullscreen::FullscreenWatcher>,
     /// Một pha Pomodoro đã kết thúc lúc toàn màn hình: phát chuông và mở khi thoát (D93).
     pomodoro_pending: bool,
+    /// Đếm ngược tự do kết thúc lúc toàn màn hình: báo khi thoát toàn màn hình.
+    timer_pending: bool,
     /// Số lần đã kiểm tra lại toàn màn hình kể từ khi notch bị ẩn (D93).
     fullscreen_rechecks: u32,
     /// Theo dõi bộ sạc, chỉ báo khi thay đổi (D89).
@@ -769,6 +774,8 @@ impl App {
             expanded: false,
             planner_open: false,
             weather_open: false,
+            panel_open: None,
+            panel_service: None,
             big_surface: false,
             text_focus: false,
             ime_caret: None,
@@ -837,6 +844,7 @@ impl App {
             glass_dark_ink: false,
             fullscreen_watch: None,
             pomodoro_pending: false,
+            timer_pending: false,
             fullscreen_rechecks: 0,
             charger: ChargerWatch::default(),
             net: NetWatch::default(),
@@ -921,6 +929,7 @@ impl App {
         // Lần đầu tiên, khóa Run được đặt theo đúng cấu hình (mặc định bật);
         // các lần sau chỉ đọc lại, phòng trường hợp bị đổi từ bên ngoài.
         autostart::report(self.sink.clone(), self.first_run.then_some(self.st.settings.autostart));
+        services::calendars::init(self.sink.clone(), self.simulate);
         self.schedule_minute_timer();
         // "Bắt đầu cùng NotchNeik" (D126): NotchNeik khởi chạy cùng Windows, nên
         // lúc đó coi như người dùng vừa ngồi vào máy.
@@ -1069,6 +1078,7 @@ impl App {
         self.sp_login_win = None;
         self.musichub_win = None;
         self.musichub = None;
+        self.panel_service = None;
         self.services = None;
         if let Some(t) = self.tray.take() {
             t.remove();

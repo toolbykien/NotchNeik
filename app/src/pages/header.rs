@@ -283,7 +283,55 @@ pub fn draw_status(ui: &mut Ui, st: &mut AppState, body: Rect) {
     let dw = ui.c.measure(&date, &date_st, 200.0).0;
     let x0 = body.x + shift + BATTERY_X + DATE_GAP;
     ui.c.text(&date, Rect::new(x0, cy - 10.0, dw + 2.0, 20.0), &date_st);
-    ui.c.text(&time, Rect::new(x0 + dw + 6.0, cy - 10.0, 80.0, 20.0), &time_st);
+    let tw = ui.c.measure(&time, &time_st, 100.0).0;
+    ui.c.text(&time, Rect::new(x0 + dw + 6.0, cy - 10.0, tw + 4.0, 20.0), &time_st);
+
+    // Hai nút mở nhanh Bảng điều khiển Âm thanh & Mạng/Tác vụ trên thanh đầu trang.
+    if !lyrics {
+        let has_corner_btn = page == PageKind::Devices || (page == PageKind::Music && st.media.is_some());
+        let right_edge = body.right() - if has_corner_btn { 42.0 } else { 16.0 };
+        let pill_w = 46.0;
+        let pill_h = 20.0;
+        if right_edge - pill_w >= x0 + dw + tw + 12.0 {
+            let pill = Rect::new(right_edge - pill_w, cy - pill_h / 2.0, pill_w, pill_h);
+            ui.c.fill_rrect(pill, pill_h / 2.0, Color::white(0.065));
+            ui.c.stroke_rrect(pill.inset(0.5, 0.5), pill_h / 2.0 - 0.5, Color::white(0.11), 1.0);
+            let vol_icon = if st.volume.muted || (st.volume.known && st.volume.level <= 0.001) {
+                Icon::VolumeMute
+            } else if st.volume.known && st.volume.level < 0.5 {
+                Icon::VolumeLow
+            } else {
+                Icon::Volume
+            };
+            let s_rect = Rect::new(pill.x + 2.0, pill.y + 1.0, 20.0, 18.0);
+            let n_rect = Rect::new(pill.x + 24.0, pill.y + 1.0, 20.0, 18.0);
+            let s_resp = ui.interact(wid("hdr.qpanel.sound"), s_rect, CursorKind::Hand);
+            if s_resp.hovered {
+                ui.c.fill_rrect(s_rect, 9.0, Color::white(0.14));
+            }
+            let s_col = if st.volume.muted {
+                palette::RED
+            } else if s_resp.hovered {
+                palette::AURORA_SKY
+            } else {
+                palette::TEXT_DIM
+            };
+            ui.c.icon(vol_icon, Rect::from_center(s_rect.center(), 12.5, 12.5), s_col);
+            if s_resp.clicked {
+                st.cmd(Command::OpenPanel(notchneik_core::panels::PanelKind::Sound));
+            }
+
+            let n_resp = ui.interact(wid("hdr.qpanel.net"), n_rect, CursorKind::Hand);
+            if n_resp.hovered {
+                ui.c.fill_rrect(n_rect, 9.0, Color::white(0.14));
+            }
+            let n_col = if n_resp.hovered { palette::AURORA_CYAN } else { palette::TEXT_DIM };
+            ui.c.icon(Icon::Wifi, Rect::from_center(n_rect.center(), 12.5, 12.5), n_col);
+            if n_resp.clicked {
+                st.cmd(Command::OpenPanel(notchneik_core::panels::PanelKind::Network));
+            }
+        }
+    }
 }
 
 /// Vẽ thanh tab nổi tách rời bên dưới notch (mặc định ẩn; hiện ra khi di chuột
