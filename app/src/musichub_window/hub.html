@@ -5085,7 +5085,7 @@
         studioInteracting: false,
         lrcSettingsOpen: false,
         lrcSettingsSig: '',
-        showBilingual: (() => { try { return localStorage.getItem('nn_lrc_bilingual') !== '0'; } catch (_) { return true; } })(),
+        showBilingual: (() => { try { return localStorage.getItem('nn_lrc_bilingual') === '1'; } catch (_) { return false; } })(),
         searchQuery: '',
         searchFilter: 'songs',
         searchLoading: false,
