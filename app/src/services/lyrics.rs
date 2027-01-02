@@ -19,7 +19,9 @@ use notchneik_core::unison::{
     ANDROID_MUSIC_CLIENT_NAME, ANDROID_MUSIC_UA, SOURCE_UNISON, SOURCE_YTM_TIMED, YTM_TIMED_LYRICS_URL,
 };
 use notchneik_core::urlenc::encode as url_encode;
-use notchneik_core::ytmusic::{build_next_body, WEB_REMIX_UA, YTM_NEXT_URL, YTM_ORIGIN};
+use notchneik_core::ytmusic::{
+    build_next_body, build_search_body, parse_search_songs, YtSearchFilter, WEB_REMIX_UA, YTM_NEXT_URL, YTM_ORIGIN, YTM_SEARCH_URL,
+};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -509,6 +511,23 @@ impl Worker {
             }
         }
 
+        // 7. Dự phòng cuối cho bài từ Zing MP3 / Spotify / nhạc cục bộ (không có sẵn `video_id`):
+        // tìm bài hát tương ứng trên YouTube Music để lấy lời đồng bộ chính thức (`YT Music`).
+        if candidates.is_empty() && video_id.is_none() && self.is_current(job) {
+            if let Some(ytm_vid) = self.search_ytm_song_video_id(job, &query_eff) {
+                if self.is_current(job) {
+                    if let Some(yt_lyr) = self.fetch_ytm_timed_lyrics(job, &ytm_vid) {
+                        candidates.push(CachedLyricOption {
+                            source: SOURCE_YTM_TIMED.to_string(),
+                            lyrics: yt_lyr,
+                            duration_s: (q.duration_s > 0).then_some(q.duration_s as f64),
+                        });
+                        lrclib_err = None;
+                    }
+                }
+            }
+        }
+
         if !candidates.is_empty() {
             let mut final_entry = CacheEntry::from_candidates(candidates, entry_offtopic, variant, crate::clock::unix_now());
             final_entry.record = lrclib_record.take();
@@ -553,6 +572,51 @@ impl Worker {
             self.writes = 0;
             prune_cache(&self.cache_dir);
         }
+    }
+
+    /// Tìm nhanh `video_id` bài hát tương ứng trên YouTube Music (`WEB_REMIX /search`)
+    /// cho các bài từ Zing MP3 / nhạc cục bộ / Spotify khi các kho lời khác không có.
+    fn search_ytm_song_video_id(&mut self, job: &Job, q: &TrackQuery) -> Option<String> {
+        let term = if q.artist.trim().is_empty() {
+            q.title.trim().to_string()
+        } else {
+            format!("{} {}", q.title.trim(), q.artist.trim())
+        };
+        if term.is_empty() {
+            return None;
+        }
+        let body = build_search_body(&term, YtSearchFilter::Songs, notchneik_core::i18n::Lang::Vi);
+        let client = self.ensure_client(job).ok()?;
+        let res = client.post_json_with_headers(
+            YTM_SEARCH_URL,
+            &body,
+            &[
+                ("User-Agent", WEB_REMIX_UA),
+                ("Origin", YTM_ORIGIN),
+                ("X-Origin", YTM_ORIGIN),
+                ("Referer", "https://music.youtube.com/"),
+                ("X-YouTube-Client-Name", "67"),
+                ("X-YouTube-Client-Version", "1.20250115.01.00"),
+            ],
+            YTM_LYRICS_TIMEOUT,
+        );
+        self.client = Some(client);
+        self.last_request = Some(Instant::now());
+        let resp = res.ok()?;
+        if resp.status != 200 {
+            return None;
+        }
+        let songs = parse_search_songs(&resp.body);
+        if songs.is_empty() {
+            return None;
+        }
+        let target_dur = q.duration_s;
+        let picked = songs
+            .iter()
+            .filter(|s| !s.video_id.is_empty())
+            .find(|s| target_dur == 0 || s.duration_s == 0 || s.duration_s.abs_diff(target_dur) <= 12)
+            .or_else(|| songs.iter().find(|s| !s.video_id.is_empty()))?;
+        Some(picked.video_id.clone())
     }
 
     /// Fallback nhẹ tìm YouTube Video ID khi tab YouTube chạy nền.

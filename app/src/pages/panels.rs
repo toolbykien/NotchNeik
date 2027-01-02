@@ -317,7 +317,11 @@ fn draw_slider(ui: &mut Ui, id: u64, r: Rect, level: f32, color: Color) -> Optio
     ui.c.text(
         &pct,
         Rect::new(r.right() - pct_w, r.y, pct_w, r.h),
-        &TextStyle::new(11.5).weight(Weight::Medium).color(palette::TEXT_DIM).tabular().right(),
+        &TextStyle::new(11.5)
+            .weight(Weight::Medium)
+            .color(palette::TEXT_DIM)
+            .tabular()
+            .right(),
     );
     scrub.held.or(scrub.released).filter(|v| (*v - level).abs() > 0.004)
 }
