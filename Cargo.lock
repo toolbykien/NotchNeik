@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "notchneik"
-version = "3.1.1"
+version = "3.2.1"
 dependencies = [
  "crossbeam-channel",
  "embed-resource",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "notchneik-core"
-version = "3.1.1"
+version = "3.2.1"
 dependencies = [
  "ab_glyph",
  "image",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "notchneik-devices"
-version = "3.1.1"
+version = "3.2.1"
 dependencies = [
  "windows-sys 0.59.0",
 ]
