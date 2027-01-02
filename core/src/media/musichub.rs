@@ -192,6 +192,15 @@ pub struct MusicHubLibrary {
     /// Chế độ tách giọng (`"lead"`: giảm giọng chính giữ bè, `"all"`: tách toàn bộ giọng).
     #[serde(default = "default_vocal_mode")]
     pub vocal_mode: String,
+    /// Tự động dịch lời bài hát sang ngôn ngữ đích (`lyrics_translate_lang`).
+    #[serde(default)]
+    pub lyrics_translate_enabled: bool,
+    /// Mã ngôn ngữ đích để dịch lời bài hát (`"vi"`, `"en"`, `"ja"`, `"ko"`, `"zh-CN"`, …).
+    #[serde(default = "default_lyrics_translate_lang")]
+    pub lyrics_translate_lang: String,
+    /// Tự động hiển thị phiên âm Latin (Romaji / Pinyin / Romanization) cho lời chữ không phải Latin.
+    #[serde(default)]
+    pub lyrics_romanize: bool,
 }
 
 fn default_true() -> bool {
@@ -204,6 +213,10 @@ fn default_eq_preset() -> String {
 
 fn default_vocal_mode() -> String {
     "all".to_string()
+}
+
+fn default_lyrics_translate_lang() -> String {
+    "vi".to_string()
 }
 
 impl Default for MusicHubLibrary {
@@ -232,6 +245,9 @@ impl Default for MusicHubLibrary {
             sing_enabled: false,
             vocal_level: 0.0,
             vocal_mode: default_vocal_mode(),
+            lyrics_translate_enabled: false,
+            lyrics_translate_lang: default_lyrics_translate_lang(),
+            lyrics_romanize: false,
         }
     }
 }
@@ -306,6 +322,9 @@ impl MusicHubLibrary {
         };
         if !matches!(self.vocal_mode.as_str(), "lead" | "all") {
             self.vocal_mode = default_vocal_mode();
+        }
+        if self.lyrics_translate_lang.trim().is_empty() {
+            self.lyrics_translate_lang = default_lyrics_translate_lang();
         }
     }
 

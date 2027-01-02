@@ -9,6 +9,20 @@
 use crate::sponsorblock;
 use serde::{Deserialize, Serialize};
 
+/// Chuyển các khoảng trắng không ngắt dòng (`\u{00A0}`, `\u{202F}`, `\u{2007}` — rất hay gặp
+/// trong lời LRC/YRC của NetEase) về dấu cách ASCII `' '` để trình hiển thị xuống dòng tự nhiên.
+fn normalize_lyric_spaces(s: &str) -> String {
+    if !s.contains(['\u{00A0}', '\u{202F}', '\u{2007}']) {
+        return s.to_string();
+    }
+    s.chars()
+        .map(|c| match c {
+            '\u{00A0}' | '\u{202F}' | '\u{2007}' => ' ',
+            other => other,
+        })
+        .collect()
+}
+
 /// Một từ / âm tiết kèm mốc thời gian riêng (LRC nâng cao, TTML hoặc NetEase YRC).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LyricWord {
@@ -57,7 +71,8 @@ impl Lyrics {
     }
     /// Lời bài hát không đồng bộ từ văn bản thuần (mỗi dòng một hàng, tất cả tại t=0).
     pub fn plain(text: &str) -> Lyrics {
-        let lines = text.lines().map(|l| LyricLine::new(0.0, l.trim())).collect();
+        let norm = normalize_lyric_spaces(text);
+        let lines = norm.lines().map(|l| LyricLine::new(0.0, l.trim())).collect();
         Lyrics {
             lines,
             synced: false,
@@ -308,7 +323,7 @@ pub fn parse_lrc(src: &str) -> Lyrics {
                 }
                 continue;
             }
-            let (text, words) = parse_enhanced_words(rest, stamps[0]);
+            let (text, words) = parse_enhanced_words(&normalize_lyric_spaces(rest), stamps[0]);
             let clean = text.trim().to_string();
             if is_credit_line(&clean) {
                 continue;
@@ -541,8 +556,9 @@ pub fn parse_lyricsfile(src: &str) -> Lyrics {
 
 /// Phân tích định dạng NetEase YRC: `[line_start_ms,line_dur_ms](w_start_ms,w_dur_ms,0)word...`
 pub fn parse_yrc(src: &str) -> Lyrics {
+    let norm = normalize_lyric_spaces(src);
     let mut out: Vec<LyricLine> = Vec::new();
-    for raw in src.lines() {
+    for raw in norm.lines() {
         let line = raw.trim_start_matches('\u{feff}').trim();
         if line.is_empty() || line.starts_with('{') {
             continue;

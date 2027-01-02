@@ -9,6 +9,7 @@ use crate::musichub_window::sp_auth::{self, SpAuthSession};
 use crate::musichub_window::yt_auth::{self, YtAuthSession};
 use crate::paths;
 use crate::services::http::{self, Client};
+use crate::services::lyrics_translate::{self, TranslationExtras};
 use crate::services::sing::{self, SingProcessor, SingStreamOpener, SingUiStatus};
 use crate::services::wasapi_player::{PcmDecodeReader, PlayerEvent, WasapiPlayer};
 use crate::state::MediaSession;
@@ -217,6 +218,14 @@ pub enum HubUiCmd {
         #[serde(default)]
         reset: bool,
     },
+    SetLyricsExtras {
+        #[serde(default)]
+        translate_enabled: Option<bool>,
+        #[serde(default)]
+        translate_lang: Option<String>,
+        #[serde(default)]
+        romanize: Option<bool>,
+    },
     SetDspOptions {
         #[serde(default)]
         loudness_norm: Option<bool>,
@@ -271,6 +280,7 @@ pub struct LyricLineDto {
     pub time_s: f64,
     pub text: String,
     pub translation: Option<String>,
+    pub romanization: Option<String>,
     pub words: Vec<LyricWordDto>,
 }
 
@@ -352,6 +362,10 @@ struct HubSnapshot<'a> {
     lyrics: &'a HubLyricsDto,
     lyrics_offset_s: f64,
     track_lyrics_offset_s: f64,
+    lyrics_translate_enabled: bool,
+    lyrics_translate_lang: &'a str,
+    lyrics_romanize: bool,
+    lyrics_translating: bool,
     loudness_norm: bool,
     soft_fade: bool,
     gapless: bool,
@@ -408,6 +422,12 @@ enum WorkerMsg {
     LyricsUpdated {
         track_key: String,
         result: LyricsResult,
+    },
+    LyricsExtrasReady {
+        gen: u64,
+        track_key: String,
+        source: String,
+        extras: Option<TranslationExtras>,
     },
     ExternalMedia(Option<MediaSession>),
     ExternalTimeline {
@@ -867,6 +887,9 @@ struct HubWorker {
     sp_gen: u64,
     lyrics: HubLyricsDto,
     lyrics_alternatives: Vec<(String, Lyrics)>,
+    lyrics_source_trans: Vec<Option<String>>,
+    lyrics_translate_gen: u64,
+    lyrics_translating: bool,
     toast: Option<(String, Instant)>,
     toast_seq: u64,
     consecutive_skip_fails: u8,
@@ -989,6 +1012,9 @@ impl HubWorker {
             sp_gen: 0,
             lyrics: HubLyricsDto::default(),
             lyrics_alternatives: Vec::new(),
+            lyrics_source_trans: Vec::new(),
+            lyrics_translate_gen: 0,
+            lyrics_translating: false,
             toast: None,
             toast_seq: 0,
             consecutive_skip_fails: 0,
@@ -1384,13 +1410,54 @@ impl HubWorker {
                         track_key: track_key.clone(),
                         offset_s: track_off,
                     });
+                    self.lyrics_source_trans = self.lyrics.lines.iter().map(|l| l.translation.clone()).collect();
+                    self.maybe_spawn_lyrics_translate();
                     self.push_event_json(json!({
                         "event": "lyrics",
                         "lyrics": self.lyrics,
                         "lyrics_offset_s": self.lyrics_offset_s,
                         "track_lyrics_offset_s": track_off,
+                        "lyrics_translating": self.lyrics_translating,
                     }));
                 }
+            }
+            WorkerMsg::LyricsExtrasReady {
+                gen,
+                track_key,
+                source,
+                extras,
+            } => {
+                if gen != self.lyrics_translate_gen
+                    || self.lyrics.track_key != track_key
+                    || !self.lyrics.source.eq_ignore_ascii_case(&source)
+                {
+                    return;
+                }
+                self.lyrics_translating = false;
+                if let Some(ext) = extras {
+                    let want_trans = self.lib.lyrics_translate_enabled;
+                    let want_roman = self.lib.lyrics_romanize;
+                    for (i, line) in self.lyrics.lines.iter_mut().enumerate() {
+                        if want_trans {
+                            line.translation = ext.trans.get(i).and_then(|v| v.clone());
+                        } else {
+                            line.translation = self.lyrics_source_trans.get(i).and_then(|v| v.clone());
+                        }
+                        if want_roman {
+                            line.romanization = ext.roman.get(i).and_then(|v| v.clone());
+                        } else {
+                            line.romanization = None;
+                        }
+                    }
+                }
+                let track_off = self.current_track_lyrics_offset();
+                self.push_event_json(json!({
+                    "event": "lyrics",
+                    "lyrics": self.lyrics,
+                    "lyrics_offset_s": self.lyrics_offset_s,
+                    "track_lyrics_offset_s": track_off,
+                    "lyrics_translating": false,
+                }));
             }
             WorkerMsg::ExternalMedia(sess) => {
                 let prev_key = self.ext_session.as_ref().map(|s| s.track_key.clone());
@@ -2354,13 +2421,54 @@ impl HubWorker {
                         source: src,
                     });
                     let track_off = self.current_track_lyrics_offset();
+                    self.lyrics_source_trans = self.lyrics.lines.iter().map(|l| l.translation.clone()).collect();
+                    self.maybe_spawn_lyrics_translate();
                     self.push_event_json(json!({
                         "event": "lyrics",
                         "lyrics": self.lyrics,
                         "lyrics_offset_s": self.lyrics_offset_s,
                         "track_lyrics_offset_s": track_off,
+                        "lyrics_translating": self.lyrics_translating,
                     }));
                 }
+            }
+            HubUiCmd::SetLyricsExtras {
+                translate_enabled,
+                translate_lang,
+                romanize,
+            } => {
+                if let Some(v) = translate_enabled {
+                    self.lib.lyrics_translate_enabled = v;
+                }
+                if let Some(lang) = translate_lang {
+                    let clean = lang.trim();
+                    if !clean.is_empty() {
+                        self.lib.lyrics_translate_lang = clean.to_string();
+                    }
+                }
+                if let Some(v) = romanize {
+                    self.lib.lyrics_romanize = v;
+                }
+                self.mark_dirty();
+                // Đặt lại trạng thái gốc trước khi chạy bản dịch / phiên âm mới.
+                for (i, line) in self.lyrics.lines.iter_mut().enumerate() {
+                    if !self.lib.lyrics_translate_enabled {
+                        line.translation = self.lyrics_source_trans.get(i).and_then(|v| v.clone());
+                    }
+                    if !self.lib.lyrics_romanize {
+                        line.romanization = None;
+                    }
+                }
+                self.maybe_spawn_lyrics_translate();
+                let track_off = self.current_track_lyrics_offset();
+                self.push_event_json(json!({
+                    "event": "lyrics",
+                    "lyrics": self.lyrics,
+                    "lyrics_offset_s": self.lyrics_offset_s,
+                    "track_lyrics_offset_s": track_off,
+                    "lyrics_translating": self.lyrics_translating,
+                }));
+                self.push_full_state();
             }
             HubUiCmd::AdjustTrackLyricsOffset { delta_s, reset } => {
                 let Some(track_key) = self.active_track_key() else {
@@ -3349,6 +3457,10 @@ impl HubWorker {
             lyrics: &self.lyrics,
             lyrics_offset_s: self.lyrics_offset_s,
             track_lyrics_offset_s: self.current_track_lyrics_offset(),
+            lyrics_translate_enabled: self.lib.lyrics_translate_enabled,
+            lyrics_translate_lang: &self.lib.lyrics_translate_lang,
+            lyrics_romanize: self.lib.lyrics_romanize,
+            lyrics_translating: self.lyrics_translating,
             loudness_norm: self.lib.loudness_norm,
             soft_fade: self.lib.soft_fade,
             gapless: self.lib.gapless,
@@ -3373,6 +3485,57 @@ impl HubWorker {
     }
 
     // ------------------------------------------------------------ Các tác vụ mạng / đĩa bất đồng bộ
+
+    fn maybe_spawn_lyrics_translate(&mut self) {
+        self.lyrics_translate_gen = self.lyrics_translate_gen.wrapping_add(1);
+        self.lyrics_translating = false;
+        if self.lyrics.status != "found" || self.lyrics.lines.is_empty() {
+            return;
+        }
+        let target = self.lib.lyrics_translate_lang.trim().to_string();
+        let target = if target.is_empty() { "vi".to_string() } else { target };
+        let want_roman = self.lib.lyrics_romanize && self.lyrics.lines.iter().any(|l| lyrics_translate::non_latin(&l.text));
+
+        // `tlyric` đi kèm của NetEase luôn là tiếng Trung giản thể: chỉ giữ nguyên khi đích là `zh*`,
+        // còn mọi ngôn ngữ đích khác (`vi`, `en`, `ja`, `ko`…) đều dịch sang đúng ngôn ngữ người dùng chọn.
+        let has_source_trans = self
+            .lyrics_source_trans
+            .iter()
+            .any(|t| t.as_deref().is_some_and(|s| !s.trim().is_empty()));
+        let source_trans_matches_target =
+            has_source_trans && self.lyrics.source.eq_ignore_ascii_case("NetEase") && target.to_ascii_lowercase().starts_with("zh");
+        if source_trans_matches_target {
+            for (i, line) in self.lyrics.lines.iter_mut().enumerate() {
+                line.translation = self.lyrics_source_trans.get(i).and_then(|v| v.clone());
+            }
+        }
+        let want_trans = self.lib.lyrics_translate_enabled && !source_trans_matches_target;
+
+        if !want_trans && !want_roman {
+            return;
+        }
+
+        let gen = self.lyrics_translate_gen;
+        let track_key = self.lyrics.track_key.clone();
+        let source = self.lyrics.source.clone();
+        let cache_key = format!("{track_key}_{source}");
+        let lines: Vec<String> = self.lyrics.lines.iter().map(|l| l.text.clone()).collect();
+        let tx = self.tx.clone();
+        self.lyrics_translating = true;
+
+        let _ = std::thread::Builder::new()
+            .name("notchneik-lyrics-translate".into())
+            .spawn(move || {
+                super::background_thread();
+                let extras = lyrics_translate::fetch_lyrics_extras(&cache_key, &lines, &target, want_roman, want_trans);
+                let _ = tx.send(WorkerMsg::LyricsExtrasReady {
+                    gen,
+                    track_key,
+                    source,
+                    extras,
+                });
+            });
+    }
 
     fn spawn_zing_chart(&self) {
         let tx = self.tx.clone();
@@ -5905,6 +6068,7 @@ fn lyrics_to_dto(track_key: &str, lyrics: &Lyrics, source: &str, sources: Vec<St
             time_s: l.time_s.max(0.0),
             text: l.text.clone(),
             translation: l.translation.clone(),
+            romanization: None,
             words: l
                 .words
                 .iter()

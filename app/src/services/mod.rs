@@ -17,6 +17,7 @@ pub mod imaging;
 pub mod keys;
 pub mod landrop;
 pub mod lyrics;
+pub mod lyrics_translate;
 pub mod media;
 pub mod musichub;
 pub mod network;

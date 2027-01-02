@@ -62,6 +62,11 @@ pub fn lyrics_cache_dir() -> PathBuf {
     cache_dir().join("lyrics")
 }
 
+/// Thư mục đệm đĩa LRU lưu bản dịch lời bài hát & phiên âm (tối đa 25 MB, 28 ngày).
+pub fn lyrics_translations_dir() -> PathBuf {
+    cache_dir().join("lyrics_translations")
+}
+
 /// Nơi lưu tạm các tệp nhận từ điện thoại qua tính năng LAN Drop.
 pub fn landrop_dir() -> PathBuf {
     cache_dir().join("landrop")

@@ -3134,6 +3134,8 @@
       line-height: 1.32;
       letter-spacing: -0.02em;
       color: #ffffff;
+      overflow-wrap: break-word;
+      word-break: normal;
     }
 
     .lyr-row.active:not(.has-words) .lyr-main {
@@ -3154,6 +3156,15 @@
       -webkit-background-clip: text;
       background-clip: text;
       -webkit-text-fill-color: transparent;
+    }
+
+    .lyr-roman {
+      font-size: clamp(12.5px, 1.3vw, 14.5px);
+      font-weight: 500;
+      font-style: italic;
+      color: rgba(165, 243, 252, 0.72);
+      margin-top: 3px;
+      letter-spacing: 0.01em;
     }
 
     .lyr-trans {
@@ -3486,6 +3497,7 @@
     }
     .sing-seg.cols-3 { grid-template-columns: repeat(3, 1fr); }
     .sing-seg.cols-2 { grid-template-columns: repeat(2, 1fr); }
+    .sing-seg.cols-5 { grid-template-columns: repeat(5, 1fr); }
     .sing-seg-btn {
       height: 26px;
       padding: 0 6px;
@@ -5020,6 +5032,10 @@
         lyrics: { track_key: '', status: 'idle', synced: false, source: '', sources: [], lines: [] },
         lyrics_offset_s: 0,
         track_lyrics_offset_s: 0,
+        lyrics_translate_enabled: false,
+        lyrics_translate_lang: 'vi',
+        lyrics_romanize: false,
+        lyrics_translating: false,
         loudness_norm: true,
         soft_fade: true,
         gapless: true,
@@ -6771,7 +6787,7 @@
         const lrcBtn = $('btnNpLrcSettings');
         if (lrcBtn) {
           const hasCustomOff = Math.abs(Number(S.track_lyrics_offset_s || 0)) >= 0.05;
-          lrcBtn.classList.toggle('active-fx', UI.lrcSettingsOpen || hasCustomOff);
+          lrcBtn.classList.toggle('active-fx', UI.lrcSettingsOpen || hasCustomOff || Boolean(S.lyrics_translate_enabled) || Boolean(S.lyrics_romanize));
         }
 
         const vi = S.lang !== 'en';
@@ -6976,21 +6992,46 @@
         if (!UI.lrcSettingsOpen) return;
 
         const lyrOff = Number(S.track_lyrics_offset_s || 0);
-        const hasBilingual = Boolean(S.lyrics && Array.isArray(S.lyrics.lines) && S.lyrics.lines.some((l) => Boolean(l.translation)));
-        const sig = JSON.stringify([S.lang, UI.showBilingual, hasBilingual, Math.round(lyrOff * 10)]);
+        const lines = (S.lyrics && Array.isArray(S.lyrics.lines)) ? S.lyrics.lines : [];
+        const hasBilingual = lines.some((l) => Boolean(l.translation));
+        const hasRoman = lines.some((l) => Boolean(l.romanization));
+        const trOn = Boolean(S.lyrics_translate_enabled);
+        const trLang = S.lyrics_translate_lang || 'vi';
+        const romOn = Boolean(S.lyrics_romanize);
+        const translating = Boolean(S.lyrics_translating);
+        const sig = JSON.stringify([S.lang, UI.showBilingual, hasBilingual, hasRoman, trOn, trLang, romOn, translating, Math.round(lyrOff * 10)]);
         if (!force && sig === UI.lrcSettingsSig) return;
         UI.lrcSettingsSig = sig;
 
         const vi = S.lang !== 'en';
-        const biSub = hasBilingual
-          ? (UI.showBilingual ? (vi ? 'Đang hiện dòng dịch song ngữ' : 'Showing translation lines') : (vi ? 'Đang ẩn dòng dịch song ngữ' : 'Translation lines hidden'))
-          : (vi ? 'Bài hát này không có lời song ngữ' : 'No bilingual lyrics for this track');
+        const langs = [
+          ['vi', 'VI', vi ? 'Tiếng Việt' : 'Vietnamese'],
+          ['en', 'EN', 'English'],
+          ['ja', 'JA', vi ? 'Tiếng Nhật' : 'Japanese'],
+          ['ko', 'KO', vi ? 'Tiếng Hàn' : 'Korean'],
+          ['zh-CN', 'ZH', vi ? 'Tiếng Trung' : 'Chinese'],
+        ];
+        const statusCls = translating ? 'is-prep' : ((trOn || romOn || (hasBilingual && UI.showBilingual)) ? 'is-active' : '');
+        let statusTxt = '';
+        if (translating) {
+          statusTxt = vi ? 'Đang dịch lời & phiên âm…' : 'Translating & romanizing…';
+        } else if (trOn && romOn) {
+          statusTxt = vi ? `Dịch (${trLang.toUpperCase()}) · Phiên âm` : `Translate (${trLang.toUpperCase()}) · Romanize`;
+        } else if (trOn) {
+          statusTxt = vi ? `Dịch tự động (${trLang.toUpperCase()})` : `Auto-translate (${trLang.toUpperCase()})`;
+        } else if (romOn) {
+          statusTxt = hasRoman ? (vi ? 'Đang hiện phiên âm Latin' : 'Showing romanization') : (vi ? 'Phiên âm bật (chỉ chữ tượng hình)' : 'Romanize on (non-Latin lines)');
+        } else if (hasBilingual) {
+          statusTxt = UI.showBilingual ? (vi ? 'Đang hiện lời song ngữ' : 'Showing bilingual lyrics') : (vi ? 'Đang ẩn lời song ngữ' : 'Bilingual lyrics hidden');
+        } else {
+          statusTxt = vi ? 'Lời gốc mặc định' : 'Original lyrics';
+        }
         const offTxt = `${lyrOff >= 0 ? '+' : ''}${lyrOff.toFixed(1)}s`;
 
         pop.innerHTML = `
           <div class="sing-header">
             <div class="sing-title-wrap">
-              <div class="sing-icon-box" style="${UI.showBilingual && hasBilingual ? 'background:rgba(34,211,238,0.16);border-color:rgba(34,211,238,0.42);color:#67e8f9' : ''}" aria-hidden="true">
+              <div class="sing-icon-box" style="${statusCls ? 'background:rgba(34,211,238,0.16);border-color:rgba(34,211,238,0.42);color:#67e8f9' : ''}" aria-hidden="true">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="2" y="4" width="20" height="16" rx="3"/>
                   <path d="M7 10h4"/><path d="M14 10h3"/>
@@ -6999,9 +7040,9 @@
               </div>
               <div class="sing-title-col">
                 <span class="sing-title">${vi ? 'Cài đặt lời LRC' : 'Lyrics (LRC) Settings'}</span>
-                <span class="sing-status-line ${hasBilingual && UI.showBilingual ? 'is-active' : ''}">
+                <span class="sing-status-line ${statusCls}">
                   <span class="sing-status-dot"></span>
-                  <span>${esc(biSub)}</span>
+                  <span>${esc(statusTxt)}</span>
                 </span>
               </div>
             </div>
@@ -7011,9 +7052,30 @@
             <div class="sing-header" style="gap:8px">
               <div class="sing-title-col">
                 <span style="font-size:12px;font-weight:680;color:#f8fafc">${vi ? 'Hiển thị lời song ngữ' : 'Bilingual Lyrics'}</span>
-                <span style="font-size:10.5px;color:rgba(255,255,255,0.55)">${vi ? 'Bật hoặc ẩn dòng dịch bên dưới lời gốc' : 'Show or hide translated lines below lyrics'}</span>
+                <span style="font-size:10.5px;color:rgba(255,255,255,0.55)">${vi ? 'Hiện hoặc ẩn dòng dịch dưới lời gốc' : 'Show or hide translated lines'}</span>
               </div>
               <button class="sing-switch ${UI.showBilingual ? 'on' : ''}" data-lrc-act="toggle-bilingual" role="switch" aria-checked="${UI.showBilingual ? 'true' : 'false'}" title="${UI.showBilingual ? (vi ? 'Ẩn lời song ngữ' : 'Hide bilingual lyrics') : (vi ? 'Hiện lời song ngữ' : 'Show bilingual lyrics')}"></button>
+            </div>
+            <div style="height:1px;background:rgba(255,255,255,0.07)"></div>
+            <div class="sing-header" style="gap:8px">
+              <div class="sing-title-col">
+                <span style="font-size:12px;font-weight:680;color:#f8fafc">${vi ? 'Dịch lời tự động' : 'Auto-Translate Lyrics'}</span>
+                <span style="font-size:10.5px;color:rgba(255,255,255,0.55)">${vi ? 'Dịch lời ngoại ngữ qua Unison / Google' : 'Translate foreign lyrics via Unison / Google'}</span>
+              </div>
+              <button class="sing-switch ${trOn ? 'on' : ''}" data-lrc-act="toggle-translate" role="switch" aria-checked="${trOn ? 'true' : 'false'}"></button>
+            </div>
+            ${trOn ? `
+              <div class="sing-seg cols-5">
+                ${langs.map(([code, short, tip]) => `<button class="sing-seg-btn ${trLang === code ? 'on' : ''}" data-lrc-lang="${code}" title="${esc(tip)}">${short}</button>`).join('')}
+              </div>
+            ` : ''}
+            <div style="height:1px;background:rgba(255,255,255,0.07)"></div>
+            <div class="sing-header" style="gap:8px">
+              <div class="sing-title-col">
+                <span style="font-size:12px;font-weight:680;color:#f8fafc">${vi ? 'Phiên âm (Romaji / Pinyin)' : 'Romanization'}</span>
+                <span style="font-size:10.5px;color:rgba(255,255,255,0.55)">${vi ? 'Hiển thị cách đọc Latin cho lời Nhật/Hàn/Trung' : 'Show Latin reading for CJK/non-Latin lyrics'}</span>
+              </div>
+              <button class="sing-switch ${romOn ? 'on' : ''}" data-lrc-act="toggle-romanize" role="switch" aria-checked="${romOn ? 'true' : 'false'}"></button>
             </div>
           </div>
 
@@ -7034,7 +7096,15 @@
       function renderNowPlayingLyrics() {
         renderLyricsToolbar();
         const lyr = S.lyrics;
-        const sig = `${S.lang}|${lyr.track_key}|${lyr.status}|${lyr.source}|${lyr.lines.length}|${S.current ? S.current.id : ''}|${UI.showBilingual ? 1 : 0}`;
+        const lines = lyr.lines || [];
+        let trChars = 0, rmChars = 0, trSample = '', rmSample = '';
+        for (let i = 0; i < lines.length; i++) {
+          const t = lines[i].translation;
+          if (t) { trChars += t.length; if (!trSample) trSample = t.slice(0, 24); }
+          const r = lines[i].romanization;
+          if (r) { rmChars += r.length; if (!rmSample) rmSample = r.slice(0, 24); }
+        }
+        const sig = `${S.lang}|${lyr.track_key}|${lyr.status}|${lyr.source}|${lines.length}|${S.current ? S.current.id : ''}|${UI.showBilingual ? 1 : 0}|${S.lyrics_translate_enabled ? 1 : 0}|${S.lyrics_translate_lang || ''}|${S.lyrics_romanize ? 1 : 0}|${trChars}|${trSample}|${rmChars}|${rmSample}`;
         if (sig === UI.lyrSig) return;
         UI.lyrSig = sig;
         UI.activeLineIdx = -1;
@@ -7049,12 +7119,14 @@
 
         empty.style.display = 'none';
         rail.style.transform = 'translate3d(0, 0, 0)';
+        const cleanLyr = (s) => String(s || '').replace(/[\u00A0\u202F\u2007]/g, ' ');
         rail.innerHTML = lyr.lines.map((line, i) => {
           const hasW = lyr.synced && Array.isArray(line.words) && line.words.length > 0;
-          const main = hasW ? line.words.map((w, wi) => `<span class="k-word" data-wi="${wi}">${esc(w.text)}</span>`).join('') : esc(line.text || '♪');
-          const trans = (UI.showBilingual && line.translation) ? `<div class="lyr-trans">${esc(line.translation)}</div>` : '';
+          const main = hasW ? line.words.map((w, wi) => `<span class="k-word" data-wi="${wi}">${esc(cleanLyr(w.text))}</span>`).join('') : esc(cleanLyr(line.text) || '♪');
+          const roman = (S.lyrics_romanize && line.romanization) ? `<div class="lyr-roman">${esc(cleanLyr(line.romanization))}</div>` : '';
+          const trans = (UI.showBilingual && line.translation) ? `<div class="lyr-trans">${esc(cleanLyr(line.translation))}</div>` : '';
           return `<div class="lyr-row ${lyr.synced ? '' : 'active'} ${hasW ? 'has-words' : ''}" data-lidx="${i}" data-t="${line.time_s}">
-        <div class="lyr-main">${main}</div>${trans}
+        <div class="lyr-main">${main}</div>${roman}${trans}
       </div>`;
         }).join('');
         requestAnimationFrame(measureLyrics);
@@ -7836,6 +7908,39 @@
               renderLrcSettingsPopover(true);
               return;
             }
+            if (e.target.closest('[data-lrc-act="toggle-translate"]')) {
+              const next = !S.lyrics_translate_enabled;
+              S.lyrics_translate_enabled = next;
+              if (next && !UI.showBilingual) {
+                UI.showBilingual = true;
+                try { localStorage.setItem('nn_lrc_bilingual', '1'); } catch (_) {}
+              }
+              post({ type: 'set_lyrics_extras', translate_enabled: next });
+              renderNowPlayingLyrics();
+              renderLrcSettingsPopover(true);
+              return;
+            }
+            const langBtn = e.target.closest('[data-lrc-lang]');
+            if (langBtn) {
+              const nextLang = langBtn.dataset.lrcLang;
+              S.lyrics_translate_lang = nextLang;
+              S.lyrics_translate_enabled = true;
+              if (!UI.showBilingual) {
+                UI.showBilingual = true;
+                try { localStorage.setItem('nn_lrc_bilingual', '1'); } catch (_) {}
+              }
+              post({ type: 'set_lyrics_extras', translate_enabled: true, translate_lang: nextLang });
+              renderLrcSettingsPopover(true);
+              return;
+            }
+            if (e.target.closest('[data-lrc-act="toggle-romanize"]')) {
+              const next = !S.lyrics_romanize;
+              S.lyrics_romanize = next;
+              post({ type: 'set_lyrics_extras', romanize: next });
+              renderNowPlayingLyrics();
+              renderLrcSettingsPopover(true);
+              return;
+            }
             const loff = e.target.closest('[data-loff]');
             if (loff) {
               if (loff.dataset.loff === 'reset') {
@@ -8140,6 +8245,7 @@
             S.lyrics = msg.lyrics;
             if (typeof msg.lyrics_offset_s === 'number') S.lyrics_offset_s = msg.lyrics_offset_s;
             if (typeof msg.track_lyrics_offset_s === 'number') S.track_lyrics_offset_s = msg.track_lyrics_offset_s;
+            if (typeof msg.lyrics_translating === 'boolean') S.lyrics_translating = msg.lyrics_translating;
             syncLyricsBtn();
             if (UI.nowPlayingOpen) { renderNowPlayingLyrics(); renderLrcSettingsPopover(); }
           } else if (msg.event === 'lyrics_offset') {
