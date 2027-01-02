@@ -524,13 +524,13 @@ impl SingProcessor {
 }
 
 impl VocalFrameFilter for SingProcessor {
-    fn on_track_open(&mut self, sample_rate: u32, opener: Option<Arc<dyn SingStreamOpener>>) {
+    fn on_track_open(&mut self, sample_rate: u32, opener: Option<Arc<dyn SingStreamOpener>>, initial_skip_frames: u64) {
         self.reset_job();
         self.reconfigure_rate(sample_rate);
         self.opener = opener;
         self.base_time_s = 0.0;
         self.did_seek = false;
-        self.pos_frame = 0;
+        self.pos_frame = initial_skip_frames;
         self.heard_frames = 0;
         self.done = false;
         self.gave_up = false;
@@ -896,7 +896,7 @@ mod tests {
             );
         });
         let mut proc_ok = SingProcessor::with_hooks(ctl_ok, disp_ok, || true);
-        proc_ok.on_track_open(8_000, Some(Arc::new(DummyOpener)));
+        proc_ok.on_track_open(8_000, Some(Arc::new(DummyOpener)), 0);
 
         let mut buf_ok = song.clone();
         proc_ok.filter_frames(8_000, 0.0, &mut buf_ok);
@@ -927,7 +927,7 @@ mod tests {
             );
         });
         let mut proc_bad = SingProcessor::with_hooks(ctl_bad, disp_bad, || true);
-        proc_bad.on_track_open(8_000, Some(Arc::new(DummyOpener)));
+        proc_bad.on_track_open(8_000, Some(Arc::new(DummyOpener)), 0);
 
         let mut buf_bad = song.clone();
         proc_bad.filter_frames(8_000, 0.0, &mut buf_bad);

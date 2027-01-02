@@ -174,6 +174,12 @@ pub struct MusicHubLibrary {
     /// Nối bài liền mạch không khoảng lặng (Gapless Playback).
     #[serde(default = "default_true")]
     pub gapless: bool,
+    /// Tự cắt khoảng lặng rỗng đầu và cuối bài hát (Leading / Trailing Silence Trim).
+    #[serde(default = "default_true")]
+    pub trim_silence: bool,
+    /// Thời lượng hòa âm chuyển bài mượt Crossfade (`0` = tắt / dùng Gapless, `2..=12` giây).
+    #[serde(default)]
+    pub crossfade_secs: u8,
     /// Bật bộ cân bằng âm thanh 10 băng tần (10-Band Equalizer).
     #[serde(default = "default_true")]
     pub eq_enabled: bool,
@@ -183,6 +189,24 @@ pub struct MusicHubLibrary {
     /// Mức khuếch đại (dB, `-12.0..=12.0`) cho 10 băng tần `[31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k]`.
     #[serde(default)]
     pub eq_bands: [f32; 10],
+    /// Mức vang phòng thu Dattorro Plate Reverb (`0.0..=1.0`, `0.0` = tắt).
+    #[serde(default)]
+    pub reverb_amount: f32,
+    /// Kích thước phòng vang (`"room"`, `"hall"`, `"arena"`).
+    #[serde(default = "default_reverb_room")]
+    pub reverb_room: String,
+    /// Độ rộng âm trường Stereo (`0.0` = Mono, `1.0` = mặc định 100%, tới `1.8` = mở rộng 180%).
+    #[serde(default = "default_one_f32")]
+    pub stereo_width: f32,
+    /// Tốc độ phát (`0.5..=1.75`, mặc định `1.0`).
+    #[serde(default = "default_one_f32")]
+    pub playback_speed: f32,
+    /// Dịch tông nhạc theo nửa cung (`-12..=12` semitones, mặc định `0` — rất tiện nâng/hạ tone khi hát Karaoke).
+    #[serde(default)]
+    pub pitch_semitones: i8,
+    /// Giữ nguyên tông giọng gốc khi đổi tốc độ (`true` = WSOLA time-stretch, `false` = đổi cả cao độ kiểu Nightcore / Slowed vinyl).
+    #[serde(default = "default_true")]
+    pub keep_pitch: bool,
     /// Bật / tắt chế độ tách lời Karaoke Sing.
     #[serde(default)]
     pub sing_enabled: bool,
@@ -205,6 +229,14 @@ pub struct MusicHubLibrary {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+fn default_reverb_room() -> String {
+    "hall".to_string()
 }
 
 fn default_eq_preset() -> String {
@@ -239,9 +271,17 @@ impl Default for MusicHubLibrary {
             loudness_norm: true,
             soft_fade: true,
             gapless: true,
+            trim_silence: true,
+            crossfade_secs: 0,
             eq_enabled: true,
             eq_preset: default_eq_preset(),
             eq_bands: [0.0; 10],
+            reverb_amount: 0.0,
+            reverb_room: default_reverb_room(),
+            stereo_width: 1.0,
+            playback_speed: 1.0,
+            pitch_semitones: 0,
+            keep_pitch: true,
             sing_enabled: false,
             vocal_level: 0.0,
             vocal_mode: default_vocal_mode(),
@@ -326,6 +366,26 @@ impl MusicHubLibrary {
         if self.lyrics_translate_lang.trim().is_empty() {
             self.lyrics_translate_lang = default_lyrics_translate_lang();
         }
+        self.crossfade_secs = self.crossfade_secs.min(12);
+        self.reverb_amount = if self.reverb_amount.is_finite() {
+            self.reverb_amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if !matches!(self.reverb_room.as_str(), "room" | "hall" | "arena") {
+            self.reverb_room = default_reverb_room();
+        }
+        self.stereo_width = if self.stereo_width.is_finite() {
+            self.stereo_width.clamp(0.0, 1.8)
+        } else {
+            1.0
+        };
+        self.playback_speed = if self.playback_speed.is_finite() && self.playback_speed > 0.1 {
+            self.playback_speed.clamp(0.5, 1.75)
+        } else {
+            1.0
+        };
+        self.pitch_semitones = self.pitch_semitones.clamp(-12, 12);
     }
 
     /// Ghi nhận một lượt phát bài hát.

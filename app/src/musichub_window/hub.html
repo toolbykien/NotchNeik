@@ -2960,6 +2960,28 @@
       text-overflow: ellipsis;
     }
 
+    .np-submeta-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      min-height: 18px;
+    }
+
+    .np-fx-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 680;
+      color: #a5f3fc;
+      background: rgba(34, 211, 238, 0.14);
+      border: 1px solid rgba(34, 211, 238, 0.34);
+      white-space: nowrap;
+    }
+
     .np-scrub-box {
       display: flex;
       flex-direction: column;
@@ -3154,6 +3176,215 @@
       display: block;
     }
 
+    /* Đếm nhịp nhạc dạo ● ● ● (cho đoạn intro hoặc giang tấu dài > 6 giây) */
+    .lyr-inst-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      padding: 6px 2px;
+      height: 36px;
+    }
+
+    .lyr-inst-dots i {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      opacity: 0.24;
+      transform: scale(0.84);
+      display: block;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.35);
+    }
+
+    .sing-seg.cols-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .fx-preset-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .fx-preset-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 8px 4px 7px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      background: rgba(255, 255, 255, 0.035);
+      color: rgba(255, 255, 255, 0.72);
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+    }
+
+    .fx-preset-card:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: #f8fafc;
+    }
+
+    .fx-preset-card:active {
+      transform: scale(0.97);
+    }
+
+    .fx-preset-card.on {
+      background: linear-gradient(160deg, rgba(34, 211, 238, 0.22), rgba(56, 189, 248, 0.08));
+      border-color: rgba(34, 211, 238, 0.54);
+      color: #ecfeff;
+      box-shadow: 0 4px 14px rgba(34, 211, 238, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .fx-preset-ico {
+      width: 16px;
+      height: 16px;
+      opacity: 0.78;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .fx-preset-card.on .fx-preset-ico {
+      color: #67e8f9;
+      opacity: 1;
+    }
+
+    .fx-preset-name {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+
+    .fx-preset-sub {
+      font-size: 9.5px;
+      font-weight: 560;
+      color: rgba(255, 255, 255, 0.45);
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+
+    .fx-preset-card.on .fx-preset-sub {
+      color: rgba(165, 243, 252, 0.82);
+    }
+
+    .fx-divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.07);
+      margin: 1px 0;
+    }
+
+    .fx-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.36);
+      font-variant-numeric: tabular-nums;
+      margin-top: -4px;
+      padding: 0 1px;
+    }
+
+    .fx-inline-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .fx-inline-lbl {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .fx-inline-title {
+      font-size: 11.5px;
+      font-weight: 640;
+      color: rgba(255, 255, 255, 0.86);
+    }
+
+    .fx-inline-hint {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.46);
+    }
+
+    .sing-switch.sm {
+      width: 36px;
+      height: 20px;
+    }
+
+    .sing-switch.sm::after {
+      width: 14px;
+      height: 14px;
+    }
+
+    .sing-switch.sm.on::after {
+      transform: translateX(16px);
+    }
+
+    .pitch-capsule {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 9px;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .pitch-btn {
+      width: 26px;
+      height: 24px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.84);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .pitch-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .pitch-val {
+      min-width: 48px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 11px;
+      font-weight: 720;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .pitch-val:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+
+    .pitch-val.on {
+      background: rgba(34, 211, 238, 0.2);
+      border-color: rgba(34, 211, 238, 0.45);
+      color: #a5f3fc;
+    }
+
     .lyr-roman {
       font-size: clamp(12.5px, 1.3vw, 14.5px);
       font-weight: 500;
@@ -3250,7 +3481,8 @@
     }
 
     .studio-popover::-webkit-scrollbar,
-    .lrc-popover::-webkit-scrollbar {
+    .lrc-popover::-webkit-scrollbar,
+    .sing-popover::-webkit-scrollbar {
       display: none;
     }
 
@@ -3258,10 +3490,54 @@
       display: flex;
     }
 
+    .sing-popover {
+      position: fixed;
+      right: 68px;
+      bottom: 102px;
+      width: min(350px, calc(100vw - 92px));
+      z-index: 97;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(14, 16, 26, 0.9);
+      backdrop-filter: blur(24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.58);
+      padding: 14px 15px;
+      color: #f8fafc;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sing-popover.open {
+      display: flex;
+    }
+
+    .sing-popover {
+      position: fixed;
+      right: 68px;
+      bottom: 102px;
+      width: min(350px, calc(100vw - 92px));
+      z-index: 97;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(14, 16, 26, 0.9);
+      backdrop-filter: blur(24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.58);
+      padding: 14px 15px;
+      color: #f8fafc;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sing-popover.open {
+      display: flex;
+    }
+
     .lrc-popover {
       position: fixed;
       right: 68px;
-      bottom: 72px;
+      bottom: 58px;
       width: min(310px, calc(100vw - 92px));
       z-index: 96;
       border-radius: 18px;
@@ -3733,6 +4009,11 @@
         gap: 7px;
       }
 
+      .np-fab-top {
+        right: 14px;
+        top: 62px;
+      }
+
       .np-round {
         width: 32px;
         height: 32px;
@@ -3748,6 +4029,17 @@
       .np-controls {
         gap: 7px;
       }
+    }
+
+    .np-fab-top {
+      position: absolute;
+      right: 20px;
+      top: 68px;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      align-items: center;
     }
 
     .np-fab-stack {
@@ -4573,6 +4865,9 @@
             <div style="min-width:0;flex:1">
               <div class="np-title" id="npTitle">Chưa phát nhạc</div>
               <div class="np-artist" id="npArtist">—</div>
+              <div class="np-submeta-row" id="npSubmetaRow" style="display:none">
+                <span class="np-fx-badge" id="npFxBadge" style="display:none"></span>
+              </div>
             </div>
             <div class="np-title-acts">
               <button class="np-btn sm" id="btnNpLike" title="Yêu thích"></button>
@@ -4649,6 +4944,20 @@
       </div>
     </div>
 
+    <div class="np-fab-top">
+      <button class="np-round" id="btnNpQueue" title="Danh sách phát">
+        <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round">
+          <line x1="8" y1="6" x2="21" y2="6" />
+          <line x1="8" y1="12" x2="21" y2="12" />
+          <line x1="8" y1="18" x2="21" y2="18" />
+          <circle cx="4" cy="6" r="1" fill="currentColor" />
+          <circle cx="4" cy="12" r="1" fill="currentColor" />
+          <circle cx="4" cy="18" r="1" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+
     <div class="np-fab-stack">
       <button class="np-round" id="btnNpSingQuick" title="Karaoke Sing (Tách giọng hát)">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -4678,7 +4987,7 @@
           <path d="M16 14h1" />
         </svg>
       </button>
-      <button class="np-round" id="btnNpStudio" title="Audio Studio: EQ 10 băng, Karaoke AI, Hẹn giờ ngủ, A-B Loop">
+      <button class="np-round" id="btnNpStudio" title="Audio Studio: Speed/Pitch, Reverb, EQ 10 băng, Crossfade, Hẹn giờ ngủ, A-B Loop">
         <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round">
           <line x1="4" y1="21" x2="4" y2="14" />
@@ -4692,19 +5001,9 @@
           <line x1="17" y1="16" x2="23" y2="16" />
         </svg>
       </button>
-      <button class="np-round" id="btnNpQueue" title="Danh sách phát">
-        <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round">
-          <line x1="8" y1="6" x2="21" y2="6" />
-          <line x1="8" y1="12" x2="21" y2="12" />
-          <line x1="8" y1="18" x2="21" y2="18" />
-          <circle cx="4" cy="6" r="1" fill="currentColor" />
-          <circle cx="4" cy="12" r="1" fill="currentColor" />
-          <circle cx="4" cy="18" r="1" fill="currentColor" />
-        </svg>
-      </button>
     </div>
 
+    <div class="sing-popover" id="singPopover"></div>
     <div class="lrc-popover" id="lrcSettingsPopover"></div>
     <div class="studio-popover" id="studioPopover"></div>
   </section>
@@ -5086,9 +5385,18 @@
         lyrics_translate_lang: 'vi',
         lyrics_romanize: false,
         lyrics_translating: false,
+        audio_quality: '',
         loudness_norm: true,
         soft_fade: true,
         gapless: true,
+        trim_silence: true,
+        crossfade_secs: 0,
+        reverb_amount: 0,
+        reverb_room: 'hall',
+        stereo_width: 1.0,
+        playback_speed: 1.0,
+        pitch_semitones: 0,
+        keep_pitch: true,
         eq_enabled: true,
         eq_preset: 'flat',
         eq_bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -5130,6 +5438,9 @@
         queueOpen: false,
         prevQueueOpen: false,
         nowPlayingOpen: false,
+        singOpen: false,
+        singSig: '',
+        singInteracting: false,
         studioOpen: false,
         studioSig: '',
         studioInteracting: false,
@@ -5162,6 +5473,7 @@
         lyrTargetY: 0,
         lyrWheelHold: 0,
         lyrOffsets: [],
+        lyrRenderRows: [],
       };
 
       function $(id) { return document.getElementById(id); }
@@ -5179,7 +5491,8 @@
       function livePos() {
         if (!S.playing || S.loading) return S.position_s;
         const dt = (performance.now() - UI.sampleMono) / 1000;
-        const est = S.position_s + Math.max(0, Math.min(dt, 0.85));
+        const spd = Number(S.playback_speed) > 0 ? Number(S.playback_speed) : 1.0;
+        const est = S.position_s + Math.max(0, Math.min(dt, 0.85)) * spd;
         return S.duration_s > 0 ? Math.min(est, S.duration_s) : est;
       }
 
@@ -5279,6 +5592,11 @@
           if (justOpenedQueue) {
             requestAnimationFrame(scrollQueueToCurrent);
           }
+        }
+        if (!UI.nowPlayingOpen) {
+          if (UI.singOpen) { UI.singOpen = false; renderSingPopover(true); }
+          if (UI.lrcSettingsOpen) { UI.lrcSettingsOpen = false; renderLrcSettingsPopover(true); }
+          if (UI.studioOpen) { UI.studioOpen = false; renderStudioPopover(true); }
         }
         if (UI.nowPlayingOpen) {
           renderNowPlayingMeta();
@@ -5526,6 +5844,26 @@
         $('btnNpShuffle').classList.toggle('on', S.shuffle);
         $('btnNpRepeat').classList.toggle('on', S.repeat !== 'off');
         $('npRepOne').style.display = S.repeat === 'one' ? 'block' : 'none';
+
+        const fxEl = $('npFxBadge');
+        const rowEl = $('npSubmetaRow');
+        if (fxEl && rowEl) {
+          const fxParts = [];
+          const spd = Number(S.playback_speed || 1);
+          const pitch = Number(S.pitch_semitones || 0);
+          const rev = Math.round(Number(S.reverb_amount || 0) * 100);
+          if (Math.abs(spd - 1.0) >= 0.01) fxParts.push(`${spd.toFixed(2).replace(/0$/, '')}×`);
+          if (pitch !== 0) fxParts.push(`${pitch > 0 ? '+' : ''}${pitch} st`);
+          if (rev > 0) fxParts.push(`Reverb ${rev}%`);
+          if (cur && fxParts.length) {
+            fxEl.textContent = fxParts.join(' · ');
+            fxEl.style.display = 'inline-flex';
+            rowEl.style.display = 'flex';
+          } else {
+            fxEl.style.display = 'none';
+            rowEl.style.display = 'none';
+          }
+        }
       }
 
       function syncVolumeUi() {
@@ -6830,12 +7168,17 @@
         const singBtn = $('btnNpSingQuick'), stBtn = $('btnNpStudio');
         const singOn = Boolean(S.sing && S.sing.enabled);
         if (singBtn) {
-          singBtn.classList.toggle('active-fx', singOn);
+          singBtn.classList.toggle('active-fx', singOn || UI.singOpen);
           singBtn.title = singOn
-            ? (S.lang === 'en' ? 'Karaoke Sing: ON (Click to disable)' : 'Tách lời Karaoke: ĐANG BẬT (Bấm để tắt)')
-            : (S.lang === 'en' ? 'Karaoke Sing: OFF (Click to remove vocals)' : 'Tách lời Karaoke: ĐANG TẮT (Bấm để tách lời)');
+            ? (S.lang === 'en' ? 'Karaoke Sing: ON (Click for settings)' : 'Tách lời Karaoke: ĐANG BẬT (Bấm để tuỳ chỉnh)')
+            : (S.lang === 'en' ? 'Karaoke Sing: OFF (Click for settings)' : 'Tách lời Karaoke: ĐANG TẮT (Bấm để mở cài đặt)');
         }
-        const anyFx = Boolean(singOn || S.eq_enabled || S.sleep_end_of_track || S.sleep_remaining_s || (S.ab_loop_a != null && S.ab_loop_b != null));
+        const hasTempoOrSpatial = Math.abs(Number(S.playback_speed || 1) - 1) >= 0.01
+          || Number(S.pitch_semitones || 0) !== 0
+          || Number(S.reverb_amount || 0) > 0.005
+          || Math.abs(Number(S.stereo_width == null ? 1 : S.stereo_width) - 1) >= 0.02
+          || Number(S.crossfade_secs || 0) > 0;
+        const anyFx = Boolean(S.eq_enabled || hasTempoOrSpatial || S.sleep_end_of_track || S.sleep_remaining_s || (S.ab_loop_a != null && S.ab_loop_b != null));
         if (stBtn) stBtn.classList.toggle('active-fx', anyFx || UI.studioOpen);
         const lrcBtn = $('btnNpLrcSettings');
         if (lrcBtn) {
@@ -6879,37 +7222,26 @@
         }
       }
 
-      function renderStudioPopover(force = false) {
+      function renderSingPopover(force = false) {
         syncStudioLiveBadges();
-        const pop = $('studioPopover');
+        const pop = $('singPopover');
         if (!pop) return;
-        pop.classList.toggle('open', Boolean(UI.studioOpen));
-        if (!UI.studioOpen) return;
-        if (!force && UI.studioInteracting) return;
+        pop.classList.toggle('open', Boolean(UI.singOpen));
+        if (!UI.singOpen) return;
+        if (!force && UI.singInteracting) return;
 
         const singOn = Boolean(S.sing && S.sing.enabled);
         const sig = JSON.stringify([
-          S.lang, S.loudness_norm, S.soft_fade, S.gapless, S.eq_enabled, S.eq_preset, S.eq_bands,
-          S.ab_loop_a, S.ab_loop_b,
-          singOn, S.sing ? Math.round(S.sing.vocal_level * 100) : 0, S.sing ? S.sing.mode : 'all',
+          S.lang, singOn, S.sing ? Math.round(S.sing.vocal_level * 100) : 0, S.sing ? S.sing.mode : 'all',
           S.sing ? S.sing.model_installed : false, S.sing ? S.sing.downloading : false,
-          S.sing ? S.sing.damaged : false, S.sing ? S.sing.disk_bytes : 0,
-          S.sleep_end_of_track, Boolean(S.sleep_remaining_s)
+          S.sing ? S.sing.damaged : false, S.sing ? S.sing.disk_bytes : 0
         ]);
-        if (!force && sig === UI.studioSig) return;
-        UI.studioSig = sig;
+        if (!force && sig === UI.singSig) return;
+        UI.singSig = sig;
 
         const vi = S.lang !== 'en';
         const rawVocalPct = Math.round((S.sing ? S.sing.vocal_level : 0) * 100);
         const displayVocalPct = singOn ? rawVocalPct : 100;
-        const sleepLabel = S.sleep_end_of_track
-          ? (vi ? 'Dừng cuối bài' : 'End of song')
-          : (S.sleep_remaining_s ? `${Math.ceil(S.sleep_remaining_s / 60)}m` : (vi ? 'Đang tắt' : 'Off'));
-        const abLabel = (S.ab_loop_a != null ? `A ${fmt(S.ab_loop_a)}` : 'A —') + ' · ' + (S.ab_loop_b != null ? `B ${fmt(S.ab_loop_b)}` : 'B —');
-        const presets = [
-          ['flat', 'Flat'], ['bass', 'Bass'], ['vocal', 'Vocal'], ['pop', 'Pop'],
-          ['rock', 'Rock'], ['acoustic', 'Acoustic'], ['night', 'Night']
-        ];
         const engText = singStatusLabel();
         const needMb = S.sing && S.sing.download_need_bytes > 0
           ? fmtBytesMb(S.sing.download_need_bytes)
@@ -6949,55 +7281,212 @@
         const singStateCls = singState === 'active' ? 'is-active' : (singState === 'prep' ? 'is-prep' : (singState === 'err' ? 'is-err' : ''));
 
         pop.innerHTML = `
+          <div id="stSingCard" class="sing-card ${singOn ? 'is-on' : ''}">
+            <div class="sing-header">
+              <div class="sing-title-wrap">
+                <div class="sing-icon-box" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                    <g transform="rotate(42 12 12)" fill="currentColor">
+                      <path d="M6.8 6.4a5.2 5.2 0 0 1 10.4 0Z"/>
+                      <path d="M7.1 7.8h9.8a5.2 5.2 0 0 1-2.2 2.9H9.3A5.2 5.2 0 0 1 7.1 7.8Z"/>
+                      <path d="M9.4 11.9h5.2l-1.1 9.4a1.5 1.5 0 0 1-3 0Z"/>
+                    </g>
+                    <path d="M6.0 7.6V3.8l2.5-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="5.0" cy="7.8" r="1.2" fill="currentColor"/>
+                    <path d="M3.4 13.4v-3.0l2.0-.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="2.5" cy="13.5" r="1.05" fill="currentColor"/>
+                    <path d="M19.4 19.6v-3.8l2.5-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="18.4" cy="19.8" r="1.2" fill="currentColor"/>
+                  </svg>
+                </div>
+                <div class="sing-title-col">
+                  <span class="sing-title">Karaoke Sing</span>
+                  <span id="stSingStatusLine" class="sing-status-line ${singStateCls}">
+                    <span class="sing-status-dot"></span>
+                    <span id="stSingEngineBadge">${esc(engText)}</span>
+                  </span>
+                </div>
+              </div>
+              <button id="stSingSwitch" class="sing-switch ${singOn ? 'on' : ''}" data-act="toggle-sing" role="switch" aria-checked="${singOn ? 'true' : 'false'}" title="${singOn ? (vi ? 'Tắt tách lời' : 'Turn off Sing') : (vi ? 'Bật tách lời' : 'Turn on Sing')}"></button>
+            </div>
+
+            <div class="sing-panel">
+              <div class="sing-slider-head">
+                <span>${vi ? 'Âm lượng giọng gốc' : 'Original Vocals'}</span>
+                <span id="stVocalPct" class="sing-pct-val">${displayVocalPct}%</span>
+              </div>
+              <input type="range" id="stVocalRange" class="sing-range" min="0" max="100" value="${displayVocalPct}" style="--sing-pct:${displayVocalPct}%">
+              <div class="sing-seg cols-3">
+                <button class="sing-seg-btn ${singOn && rawVocalPct === 0 ? 'on' : ''}" data-sing-quick="0">${vi ? 'Tách sạch 0%' : 'Pure 0%'}</button>
+                <button class="sing-seg-btn ${singOn && rawVocalPct === 30 ? 'on' : ''}" data-sing-quick="0.3">${vi ? 'Hát cùng 30%' : 'Guide 30%'}</button>
+                <button class="sing-seg-btn ${!singOn ? 'on' : ''}" data-sing-off="1">${vi ? 'Gốc 100%' : 'Original'}</button>
+              </div>
+            </div>
+
+            <div class="sing-seg cols-2">
+              <button class="sing-seg-btn ${(S.sing && S.sing.mode === 'all') ? 'on' : ''}" data-sing-mode="all" title="Kim_Vocal_2">${vi ? 'Tách toàn bộ lời' : 'All Vocals'}</button>
+              <button class="sing-seg-btn ${(S.sing && S.sing.mode === 'lead') ? 'on' : ''}" data-sing-mode="lead" title="UVR_MDXNET_KARA_2">${vi ? 'Giữ giọng bè' : 'Lead Only'}</button>
+            </div>
+
+            ${singFooterHtml}
+          </div>
+        `;
+      }
+
+      function renderStudioPopover(force = false) {
+        syncStudioLiveBadges();
+        const pop = $('studioPopover');
+        if (!pop) return;
+        pop.classList.toggle('open', Boolean(UI.studioOpen));
+        if (!UI.studioOpen) return;
+        if (!force && UI.studioInteracting) return;
+
+        const sig = JSON.stringify([
+          S.lang, S.loudness_norm, S.soft_fade, S.gapless, S.trim_silence, S.crossfade_secs,
+          S.reverb_amount, S.reverb_room, S.stereo_width, S.playback_speed, S.pitch_semitones, S.keep_pitch,
+          S.eq_enabled, S.eq_preset, S.eq_bands,
+          S.ab_loop_a, S.ab_loop_b,
+          S.sleep_end_of_track, Boolean(S.sleep_remaining_s)
+        ]);
+        if (!force && sig === UI.studioSig) return;
+        UI.studioSig = sig;
+
+        const vi = S.lang !== 'en';
+        const sleepLabel = S.sleep_end_of_track
+          ? (vi ? 'Dừng cuối bài' : 'End of song')
+          : (S.sleep_remaining_s ? `${Math.ceil(S.sleep_remaining_s / 60)}m` : (vi ? 'Đang tắt' : 'Off'));
+        const abLabel = (S.ab_loop_a != null ? `A ${fmt(S.ab_loop_a)}` : 'A —') + ' · ' + (S.ab_loop_b != null ? `B ${fmt(S.ab_loop_b)}` : 'B —');
+        const presets = [
+          ['flat', 'Flat'], ['bass', 'Bass'], ['vocal', 'Vocal'], ['pop', 'Pop'],
+          ['rock', 'Rock'], ['acoustic', 'Acoustic'], ['night', 'Night']
+        ];
+        const spdVal = Number(S.playback_speed || 1.0);
+        const spdPct = Math.round(((spdVal - 0.5) / 1.0) * 100);
+        const pitchVal = Number(S.pitch_semitones || 0);
+        const keepPitch = S.keep_pitch !== false;
+        const revPct = Math.round(Number(S.reverb_amount || 0) * 100);
+        const revRoom = S.reverb_room || 'hall';
+        const widthPct = Math.round(Number(S.stereo_width == null ? 1.0 : S.stereo_width) * 100);
+        const widthBarPct = Math.round((widthPct / 180) * 100);
+        const xfadeSecs = Number(S.crossfade_secs || 0);
+        const trimOn = S.trim_silence !== false;
+        const isPresetNormal = Math.abs(spdVal - 1.0) < 0.01 && pitchVal === 0 && revPct === 0 && Math.abs(widthPct - 100) <= 1;
+        const isPresetSlowed = Math.abs(spdVal - 0.85) < 0.02 && revPct >= 25;
+        const isPresetNightcore = Math.abs(spdVal - 1.22) < 0.03 && revPct === 0;
+        const isPresetKaraHall = Math.abs(spdVal - 1.0) < 0.02 && revPct >= 20 && revRoom === 'hall' && widthPct >= 120;
+        const fxSummaryParts = [];
+        if (Math.abs(spdVal - 1.0) >= 0.01) fxSummaryParts.push(`${spdVal.toFixed(2).replace(/0$/, '')}×`);
+        if (pitchVal !== 0) fxSummaryParts.push(`${pitchVal > 0 ? '+' : ''}${pitchVal} st`);
+        if (revPct > 0) fxSummaryParts.push(`${revRoom === 'room' ? 'Room' : (revRoom === 'arena' ? 'Arena' : 'Hall')} ${revPct}%`);
+        if (Math.abs(widthPct - 100) > 1) fxSummaryParts.push(widthPct === 0 ? 'Mono' : `Stereo ${widthPct}%`);
+        const fxStatusTxt = fxSummaryParts.length ? fxSummaryParts.join(' · ') : (vi ? 'Mặc định 1.0×' : 'Default 1.0×');
+
+        pop.innerHTML = `
           <div class="st-sec">
-            <div id="stSingCard" class="sing-card ${singOn ? 'is-on' : ''}">
+            <div class="sing-card ${!isPresetNormal ? 'is-on' : ''}">
               <div class="sing-header">
                 <div class="sing-title-wrap">
                   <div class="sing-icon-box" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                      <g transform="rotate(42 12 12)" fill="currentColor">
-                        <path d="M6.8 6.4a5.2 5.2 0 0 1 10.4 0Z"/>
-                        <path d="M7.1 7.8h9.8a5.2 5.2 0 0 1-2.2 2.9H9.3A5.2 5.2 0 0 1 7.1 7.8Z"/>
-                        <path d="M9.4 11.9h5.2l-1.1 9.4a1.5 1.5 0 0 1-3 0Z"/>
-                      </g>
-                      <path d="M6.0 7.6V3.8l2.5-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-                      <circle cx="5.0" cy="7.8" r="1.2" fill="currentColor"/>
-                      <path d="M3.4 13.4v-3.0l2.0-.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-                      <circle cx="2.5" cy="13.5" r="1.05" fill="currentColor"/>
-                      <path d="M19.4 19.6v-3.8l2.5-.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-                      <circle cx="18.4" cy="19.8" r="1.2" fill="currentColor"/>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 12h3l2-6 4 12 3-8 2 2h6"/>
                     </svg>
                   </div>
                   <div class="sing-title-col">
-                    <span class="sing-title">Karaoke Sing</span>
-                    <span id="stSingStatusLine" class="sing-status-line ${singStateCls}">
+                    <span class="sing-title">${vi ? 'Tốc độ, Tông nhạc & Không gian' : 'Speed, Key & Spatial FX'}</span>
+                    <span class="sing-status-line ${!isPresetNormal ? 'is-active' : ''}">
                       <span class="sing-status-dot"></span>
-                      <span id="stSingEngineBadge">${esc(engText)}</span>
+                      <span>${esc(fxStatusTxt)}</span>
                     </span>
                   </div>
                 </div>
-                <button id="stSingSwitch" class="sing-switch ${singOn ? 'on' : ''}" data-act="toggle-sing" role="switch" aria-checked="${singOn ? 'true' : 'false'}" title="${singOn ? (vi ? 'Tắt tách lời' : 'Turn off Sing') : (vi ? 'Bật tách lời' : 'Turn on Sing')}"></button>
+                ${!isPresetNormal ? `<button class="sing-rm-btn" data-fx-preset="normal" title="${vi ? 'Đặt lại tốc độ, tông nhạc, Reverb và độ rộng âm thanh về mặc định' : 'Reset speed, pitch, reverb, and stereo width'}">↺ ${vi ? 'Đặt lại' : 'Reset'}</button>` : ''}
+              </div>
+
+              <div class="fx-preset-grid">
+                <button class="fx-preset-card ${isPresetNormal ? 'on' : ''}" data-fx-preset="normal">
+                  <span class="fx-preset-ico">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+                  </span>
+                  <span class="fx-preset-name">${vi ? 'Gốc' : 'Normal'}</span>
+                  <span class="fx-preset-sub">1.0×</span>
+                </button>
+                <button class="fx-preset-card ${isPresetSlowed ? 'on' : ''}" data-fx-preset="slowed" title="${vi ? 'Chậm 0.85× (giữ nguyên tông gốc) + Vang Hall 38%' : '0.85× speed (keep pitch) + 38% Hall Reverb'}">
+                  <span class="fx-preset-ico">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  </span>
+                  <span class="fx-preset-name">Slowed</span>
+                  <span class="fx-preset-sub">0.85× · Hall</span>
+                </button>
+                <button class="fx-preset-card ${isPresetNightcore ? 'on' : ''}" data-fx-preset="nightcore" title="${vi ? 'Nhanh 1.22× (giữ nguyên tông gốc)' : '1.22× upbeat speed (keep pitch)'}">
+                  <span class="fx-preset-ico">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  </span>
+                  <span class="fx-preset-name">Nightcore</span>
+                  <span class="fx-preset-sub">1.22×</span>
+                </button>
+                <button class="fx-preset-card ${isPresetKaraHall ? 'on' : ''}" data-fx-preset="karaoke" title="${vi ? 'Không gian phòng hát Hall 28% + Mở rộng âm trường 130%' : '28% Hall Reverb + 130% Wide Stereo'}">
+                  <span class="fx-preset-ico">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 1 7 7v4a3 3 0 0 1-3 3h-1v-6h4"/><path d="M12 3a7 7 0 0 0-7 7v4a3 3 0 0 0 3 3h1v-6H5"/></svg>
+                  </span>
+                  <span class="fx-preset-name">Kara Hall</span>
+                  <span class="fx-preset-sub">Hall · 130%</span>
+                </button>
               </div>
 
               <div class="sing-panel">
                 <div class="sing-slider-head">
-                  <span>${vi ? 'Âm lượng giọng gốc' : 'Original Vocals'}</span>
-                  <span id="stVocalPct" class="sing-pct-val">${displayVocalPct}%</span>
+                  <span>${vi ? 'Tốc độ phát' : 'Playback Speed'}</span>
+                  <span id="stSpeedVal" class="sing-pct-val" style="cursor:pointer" data-speed-reset="1" title="${vi ? 'Nhấp để đặt lại 1.00×' : 'Click to reset to 1.00×'}">${spdVal.toFixed(2)}×</span>
                 </div>
-                <input type="range" id="stVocalRange" class="sing-range" min="0" max="100" value="${displayVocalPct}" style="--sing-pct:${displayVocalPct}%">
+                <input type="range" id="stSpeedRange" class="sing-range" min="50" max="150" step="5" value="${Math.round(spdVal * 100)}" style="--sing-pct:${spdPct}%">
+                <div class="fx-ticks"><span>0.5×</span><span>1.0×</span><span>1.5×</span></div>
+
+                <div class="fx-divider"></div>
+
+                <div class="fx-inline-row">
+                  <div class="fx-inline-lbl">
+                    <span class="fx-inline-title">${vi ? 'Giữ tông gốc (Keep Pitch)' : 'Keep Original Pitch'}</span>
+                    <span class="fx-inline-hint">${vi ? 'Không làm méo cao độ giọng khi đổi tốc độ' : 'Preserve vocal pitch when changing speed'}</span>
+                  </div>
+                  <button class="sing-switch sm ${keepPitch ? 'on' : ''}" data-dsp-toggle="keep_pitch" role="switch" aria-checked="${keepPitch ? 'true' : 'false'}"></button>
+                </div>
+
+                <div class="fx-divider"></div>
+
+                <div class="fx-inline-row">
+                  <div class="fx-inline-lbl">
+                    <span class="fx-inline-title">${vi ? 'Đổi tông Karaoke (Pitch)' : 'Key Transpose'}</span>
+                    <span class="fx-inline-hint">${vi ? 'Tăng / hạ từng nửa cung (±12 st)' : 'Shift key by semitones (±12 st)'}</span>
+                  </div>
+                  <div class="pitch-capsule">
+                    <button class="pitch-btn" data-pitch-delta="-1" title="${vi ? 'Hạ 1 nửa cung (-1 semitone)' : 'Lower key by 1 semitone'}">−</button>
+                    <button class="pitch-val ${pitchVal !== 0 ? 'on' : ''}" data-pitch-reset="1" title="${vi ? 'Nhấp để đưa tông nhạc về gốc (0 st)' : 'Click to reset key to 0 semitones'}">${pitchVal > 0 ? `+${pitchVal}` : pitchVal} st</button>
+                    <button class="pitch-btn" data-pitch-delta="1" title="${vi ? 'Tăng 1 nửa cung (+1 semitone)' : 'Raise key by 1 semitone'}">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sing-panel">
+                <div class="sing-slider-head">
+                  <span>${vi ? 'Độ vang (Plate Reverb)' : 'Plate Reverb'}</span>
+                  <span id="stReverbPct" class="sing-pct-val">${revPct}%</span>
+                </div>
+                <input type="range" id="stReverbRange" class="sing-range" min="0" max="100" step="2" value="${revPct}" style="--sing-pct:${revPct}%">
                 <div class="sing-seg cols-3">
-                  <button class="sing-seg-btn ${singOn && rawVocalPct === 0 ? 'on' : ''}" data-sing-quick="0">${vi ? 'Tách sạch 0%' : 'Pure 0%'}</button>
-                  <button class="sing-seg-btn ${singOn && rawVocalPct === 30 ? 'on' : ''}" data-sing-quick="0.3">${vi ? 'Hát cùng 30%' : 'Guide 30%'}</button>
-                  <button class="sing-seg-btn ${!singOn ? 'on' : ''}" data-sing-off="1">${vi ? 'Gốc 100%' : 'Original'}</button>
+                  <button class="sing-seg-btn ${revRoom === 'room' ? 'on' : ''}" data-reverb-room="room">${vi ? 'Phòng nhỏ' : 'Room'}</button>
+                  <button class="sing-seg-btn ${revRoom === 'hall' ? 'on' : ''}" data-reverb-room="hall">${vi ? 'Khán phòng' : 'Hall'}</button>
+                  <button class="sing-seg-btn ${revRoom === 'arena' ? 'on' : ''}" data-reverb-room="arena">${vi ? 'Sân vận động' : 'Arena'}</button>
                 </div>
-              </div>
 
-              <div class="sing-seg cols-2">
-                <button class="sing-seg-btn ${(S.sing && S.sing.mode === 'all') ? 'on' : ''}" data-sing-mode="all" title="Kim_Vocal_2">${vi ? 'Tách toàn bộ lời' : 'All Vocals'}</button>
-                <button class="sing-seg-btn ${(S.sing && S.sing.mode === 'lead') ? 'on' : ''}" data-sing-mode="lead" title="UVR_MDXNET_KARA_2">${vi ? 'Giữ giọng bè' : 'Lead Only'}</button>
-              </div>
+                <div class="fx-divider"></div>
 
-              ${singFooterHtml}
+                <div class="sing-slider-head">
+                  <span title="${vi ? 'Mở rộng âm trường Stereo mà vẫn giữ dải trầm < 160 Hz chắc gọn ở trung tâm (0% = Mono, 100% = Gốc, 180% = Rộng)' : 'Bass-safe stereo widener keeping < 160 Hz centered (0% = Mono, 100% = Original, 180% = Wide)'}">${vi ? 'Độ rộng âm trường (Stereo)' : 'Stereo Width'}</span>
+                  <span id="stWidthPct" class="sing-pct-val" style="cursor:pointer" data-width-reset="1" title="${vi ? 'Nhấp để đặt lại 100%' : 'Click to reset to 100%'}">${widthPct === 0 ? 'Mono' : `${widthPct}%`}</span>
+                </div>
+                <input type="range" id="stWidthRange" class="sing-range" min="0" max="180" step="5" value="${widthPct}" style="--sing-pct:${widthBarPct}%">
+                <div class="fx-ticks"><span>Mono</span><span>100%</span><span>Wide 180%</span></div>
+              </div>
             </div>
           </div>
 
@@ -7010,6 +7499,16 @@
               <button class="st-pill ${S.loudness_norm ? 'on' : ''}" data-dsp-toggle="norm" title="${vi ? 'Cân bằng âm lượng (Loudness Normalization): tự động đưa mọi bài hát về cùng độ lớn chuẩn -14 LUFS để không bị to/nhỏ đột ngột khi chuyển bài' : 'Loudness Normalization: automatically balances track volume to -14 LUFS so songs stay at a consistent loudness'}">-14 LUFS</button>
               <button class="st-pill ${S.soft_fade ? 'on' : ''}" data-dsp-toggle="fade" title="${vi ? 'Chuyển âm êm ái (Soft Fade): giảm/tăng mượt âm lượng khi bấm Tạm dừng hoặc Phát tiếp, tránh tiếng tách đột ngột ở loa/tai nghe' : 'Soft Fade: smoothly fades audio in/out on Play and Pause to prevent abrupt clicks or pops'}">Soft Fade</button>
               <button class="st-pill ${S.gapless ? 'on' : ''}" data-dsp-toggle="gapless" title="${vi ? 'Phát liền mạch (Gapless Playback): giải mã sẵn bài kế tiếp để nối bài tức thì không có khoảng lặng ở giữa' : 'Gapless Playback: pre-decodes the next track for seamless transitions with zero silence between songs'}">Gapless</button>
+              <button class="st-pill ${trimOn ? 'on' : ''}" data-dsp-toggle="trim" title="${vi ? 'Cắt khoảng lặng thừa đầu & cuối bài (Trim Silence): bỏ qua đoạn im lặng chết khi bắt đầu và kết thúc bài hát mà vẫn giữ khớp 100% với Karaoke Sing' : 'Trim Silence: skips dead silence at the beginning and end of tracks while staying sample-aligned with Karaoke Sing'}">${vi ? 'Cắt lặng' : 'Trim Silence'}</button>
+            </div>
+            <div class="sing-panel" style="padding:8px 10px;gap:6px">
+              <div class="sing-slider-head">
+                <span title="${vi ? 'Trộn chồng mượt bài đang kết thúc với bài tiếp theo theo đường cong Equal-Power' : 'Smoothly blend outgoing and incoming tracks with equal-power crossfade'}">${vi ? 'Chuyển bài mượt (Crossfade)' : 'Crossfade'}</span>
+                <span class="sing-pct-val">${xfadeSecs > 0 ? `${xfadeSecs}s` : (vi ? 'Tắt' : 'Off')}</span>
+              </div>
+              <div class="sing-seg cols-5">
+                ${[0, 2, 4, 6, 8].map((sec) => `<button class="sing-seg-btn ${xfadeSecs === sec ? 'on' : ''}" data-xfade="${sec}">${sec === 0 ? (vi ? 'Tắt' : 'Off') : `${sec}s`}</button>`).join('')}
+              </div>
             </div>
             <div class="st-row">
               ${presets.map(([k, lbl]) => `<button class="st-pill ${S.eq_preset === k ? 'on' : ''}" data-eq-preset="${k}">${lbl}</button>`).join('')}
@@ -7183,7 +7682,71 @@
         rail.classList.add('instant');
         rail.style.transform = 'translate3d(0, 0, 0)';
         const cleanLyr = (s) => String(s || '').replace(/[\u00A0\u202F\u2007]/g, ' ');
-        rail.innerHTML = lyr.lines.map((line, i) => {
+        const renderRows = [];
+        if (lyr.synced && lines.length > 0 && lines[0].time_s >= 6.0) {
+          const cntStart = Math.max(0, lines[0].time_s - 3.0);
+          renderRows.push({
+            time_s: 0,
+            isInstDots: true,
+            instStart: cntStart,
+            instEnd: lines[0].time_s,
+            line: null,
+          });
+        }
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const txtClean = cleanLyr(line.text).trim();
+          const nextLine = lines[i + 1];
+          if (lyr.synced && !txtClean) {
+            const prevTime = i > 0 ? lines[i - 1].time_s : 0;
+            const gapFromBreak = nextLine ? (nextLine.time_s - line.time_s) : 0;
+            const totalGap = nextLine ? (nextLine.time_s - prevTime) : 0;
+            if (nextLine && (gapFromBreak >= 5.0 || totalGap >= 6.0)) {
+              const cntStart = Math.max(line.time_s, nextLine.time_s - 3.0);
+              renderRows.push({
+                time_s: line.time_s,
+                isInstDots: true,
+                instStart: cntStart,
+                instEnd: nextLine.time_s,
+                line,
+              });
+              continue;
+            }
+          }
+          renderRows.push({
+            time_s: line.time_s,
+            isInstDots: false,
+            instStart: 0,
+            instEnd: 0,
+            line,
+          });
+          // Nếu nguồn lời không chèn sẵn dòng rỗng nhưng khoảng nghỉ thực sự giữa cuối câu hiện tại và câu kế > 6 giây:
+          if (lyr.synced && txtClean && nextLine && cleanLyr(nextLine.text).trim()) {
+            let lineEnd = line.time_s + Math.min(6.5, Math.max(2.5, txtClean.length * 0.085 + 1.8));
+            if (Array.isArray(line.words) && line.words.length > 0) {
+              const lw = line.words[line.words.length - 1];
+              lineEnd = lw.time_s + Math.max(0.2, lw.duration_s || 0);
+            }
+            if (nextLine.time_s - lineEnd > 6.0) {
+              const cntStart = Math.max(lineEnd, nextLine.time_s - 3.0);
+              renderRows.push({
+                time_s: lineEnd,
+                isInstDots: true,
+                instStart: cntStart,
+                instEnd: nextLine.time_s,
+                line: null,
+              });
+            }
+          }
+        }
+        UI.lyrRenderRows = renderRows;
+        rail.innerHTML = renderRows.map((item, i) => {
+          if (item.isInstDots) {
+            return `<div class="lyr-row lyr-inst-row" data-lidx="${i}" data-t="${item.time_s}" data-inst-start="${item.instStart}" data-inst-end="${item.instEnd}">
+        <div class="lyr-inst-dots" aria-label="Instrumental countdown"><i></i><i></i><i></i></div>
+      </div>`;
+          }
+          const line = item.line;
           const hasW = lyr.synced && Array.isArray(line.words) && line.words.length > 0;
           const main = hasW
             ? line.words.map((w, wi) => {
@@ -7255,6 +7818,7 @@
       let wordAnimsPlaying = false;
       let wordAnimsSyncLt = -1;
       let wordAnimsSyncMono = 0;
+      let wordAnimsSpeed = 1.0;
 
       function cancelWordAnims() {
         for (let i = 0; i < wordAnims.length; i++) {
@@ -7264,13 +7828,58 @@
         wordAnimsLine = -1;
       }
 
-      function scheduleLineWordAnims(rowEl, words, lt, playing) {
+      function scheduleInstDotAnims(rowEl, startS, endS, lt, playing, spd) {
+        cancelWordAnims();
+        if (!rowEl) return;
+        const dots = rowEl.querySelectorAll('.lyr-inst-dots i');
+        if (!dots.length) return;
+        // Chỉ đếm ngược đúng 3 giây cuối trước khi vào câu mới: mỗi 1.0 giây sáng 1 chấm (3s -> 2s -> 1s -> vào câu!)
+        const countStart = Math.max(startS, endS - dots.length);
+        const seg = Math.max(0.2, (endS - countStart) / dots.length);
+        for (let d = 0; d < dots.length; d++) {
+          const el = dots[d];
+          const dStart = countStart + d * seg;
+          if (lt >= dStart + 0.22) {
+            el.style.opacity = '1';
+            el.style.transform = 'scale(1.08)';
+          } else if (!playing) {
+            const on = lt >= dStart;
+            el.style.opacity = on ? '1' : '0.24';
+            el.style.transform = on ? 'scale(1.08)' : 'scale(0.84)';
+          } else {
+            el.style.opacity = '0.24';
+            el.style.transform = 'scale(0.84)';
+            const delayMs = ((dStart - lt) / spd) * 1000;
+            const durMs = Math.max(120, Math.min(320, (seg * 0.35 / spd) * 1000));
+            try {
+              const anim = el.animate(
+                [
+                  { opacity: 0.24, transform: 'scale(0.84)' },
+                  { opacity: 1, transform: 'scale(1.26)', offset: 0.65 },
+                  { opacity: 1, transform: 'scale(1.08)' },
+                ],
+                { duration: durMs, delay: delayMs, fill: 'forwards', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              );
+              wordAnims.push(anim);
+            } catch (_) {
+              el.style.opacity = '1';
+            }
+          }
+        }
+        wordAnimsLine = UI.activeLineIdx;
+        wordAnimsPlaying = playing;
+        wordAnimsSyncLt = lt;
+        wordAnimsSyncMono = performance.now();
+        wordAnimsSpeed = spd;
+      }
+
+      function scheduleLineWordAnims(rowEl, words, lt, playing, spd = 1.0) {
         cancelWordAnims();
         if (!rowEl || !words || !words.length) return;
         const fills = rowEl.querySelectorAll('.kw-fill');
         for (let w = 0; w < fills.length && w < words.length; w++) {
           const wd = words[w], el = fills[w];
-          const durMs = Math.max(1, wd.duration_s * 1000);
+          const durMs = Math.max(1, (wd.duration_s / spd) * 1000);
           if (lt >= wd.time_s + wd.duration_s) {
             el.style.clipPath = 'inset(0 0% 0 0)';
           } else if (!playing) {
@@ -7278,7 +7887,7 @@
             el.style.clipPath = `inset(0 ${(100 - pct * 100).toFixed(1)}% 0 0)`;
           } else {
             el.style.clipPath = 'inset(0 100% 0 0)';
-            const delayMs = (wd.time_s - lt) * 1000;
+            const delayMs = ((wd.time_s - lt) / spd) * 1000;
             try {
               const anim = el.animate(
                 [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }],
@@ -7294,6 +7903,7 @@
         wordAnimsPlaying = playing;
         wordAnimsSyncLt = lt;
         wordAnimsSyncMono = performance.now();
+        wordAnimsSpeed = spd;
       }
 
       function applyLyricsScroll(rail, y, instant = false) {
@@ -7343,17 +7953,19 @@
 
           const lyr = S.lyrics;
           let nextWakeMs = 200;
-          if (lyr.lines && lyr.lines.length) {
+          const rRows = UI.lyrRenderRows || [];
+          if (rRows.length) {
             const rail = $('npLyricsRail'), rows = rail.children;
             if (lyr.synced) {
+              const spd = Number(S.playback_speed) > 0 ? Number(S.playback_speed) : 1.0;
               const lt = Math.max(0, pos - ((S.lyrics_offset_s || 0) + (S.track_lyrics_offset_s || 0)));
               let idx = -1;
-              for (let i = 0; i < lyr.lines.length; i++) {
-                if (lt + 0.06 >= lyr.lines[i].time_s) idx = i;
+              for (let i = 0; i < rRows.length; i++) {
+                if (lt + 0.06 >= rRows[i].time_s) idx = i;
                 else break;
               }
               const wheelBrowsing = now <= UI.lyrWheelHold;
-              const lineChanged = idx !== UI.activeLineIdx && rows.length === lyr.lines.length;
+              const lineChanged = idx !== UI.activeLineIdx && rows.length === rRows.length;
               if (lineChanged) {
                 UI.activeLineIdx = idx;
                 if (UI.lyrOffsets.length !== rows.length) measureLyrics();
@@ -7367,12 +7979,16 @@
                 }
               }
               if (idx >= 0 && idx < rows.length) {
-                const ld = lyr.lines[idx];
-                if (ld.words && ld.words.length) {
-                  const expectedLt = wordAnimsSyncLt + (wordAnimsPlaying ? (now - wordAnimsSyncMono) / 1000 : 0);
-                  const drifted = wordAnimsLine !== idx || wordAnimsPlaying !== S.playing || Math.abs(lt - expectedLt) > 0.30;
+                const item = rRows[idx];
+                const expectedLt = wordAnimsSyncLt + (wordAnimsPlaying ? ((now - wordAnimsSyncMono) / 1000) * wordAnimsSpeed : 0);
+                const drifted = wordAnimsLine !== idx || wordAnimsPlaying !== S.playing || Math.abs(wordAnimsSpeed - spd) > 0.01 || Math.abs(lt - expectedLt) > 0.30;
+                if (item.isInstDots) {
                   if (lineChanged || drifted) {
-                    scheduleLineWordAnims(rows[idx], ld.words, lt, S.playing && !UI.scrubDrag);
+                    scheduleInstDotAnims(rows[idx], item.instStart, item.instEnd, lt, S.playing && !UI.scrubDrag, spd);
+                  }
+                } else if (item.line && item.line.words && item.line.words.length) {
+                  if (lineChanged || drifted) {
+                    scheduleLineWordAnims(rows[idx], item.line.words, lt, S.playing && !UI.scrubDrag, spd);
                   }
                 } else if (wordAnims.length) {
                   cancelWordAnims();
@@ -7383,9 +7999,9 @@
                   applyLyricsScroll(rail, UI.lyrTargetY, false);
                 }
               }
-              const nextLine = lyr.lines[idx + 1];
-              if (nextLine && S.playing) {
-                const untilNextMs = (nextLine.time_s - lt - 0.05) * 1000;
+              const nextItem = rRows[idx + 1];
+              if (nextItem && S.playing) {
+                const untilNextMs = ((nextItem.time_s - lt - 0.05) / spd) * 1000;
                 if (untilNextMs > 0 && untilNextMs < nextWakeMs) {
                   nextWakeMs = Math.max(25, Math.ceil(untilNextMs));
                 }
@@ -7526,7 +8142,7 @@
             S.sing.download_pct = 1;
             S.sing.mode = mode;
           }
-          renderStudioPopover(true);
+          renderSingPopover(true);
           post({
             type: 'download_sing_model',
             mode,
@@ -8021,7 +8637,11 @@
           const row = e.target.closest('.lyr-row');
           if (row && S.lyrics.synced) {
             UI.lyrWheelHold = 0;
-            post({ type: 'seek', position_s: Number(row.dataset.t) || 0 });
+            const baseT = Number(row.dataset.t) || 0;
+            const targetS = row.classList.contains('lyr-inst-row')
+              ? Math.max(baseT, (Number(row.dataset.instEnd) || baseT) - 3.0)
+              : baseT;
+            post({ type: 'seek', position_s: targetS });
           }
         };
         if ($('npLyrToolbar')) {
@@ -8039,24 +8659,127 @@
           };
         }
         if ($('btnNpSingQuick')) {
-          $('btnNpSingQuick').onclick = () => {
-            const curOn = Boolean(S.sing && S.sing.enabled);
-            if (curOn) {
-              requestSetSing(false);
-            } else {
-              const lvl = (S.sing && S.sing.vocal_level < 0.995) ? S.sing.vocal_level : 0.0;
-              requestSetSing(true, lvl);
+          $('btnNpSingQuick').onclick = (e) => {
+            e.stopPropagation();
+            UI.singOpen = !UI.singOpen;
+            if (UI.singOpen) {
+              if (UI.studioOpen) { UI.studioOpen = false; renderStudioPopover(true); }
+              if (UI.lrcSettingsOpen) { UI.lrcSettingsOpen = false; renderLrcSettingsPopover(true); }
             }
-            renderStudioPopover(true);
+            renderSingPopover(true);
           };
+        }
+        if ($('singPopover')) {
+          let singInteractTimer = null;
+          const endSingInteract = () => {
+            clearTimeout(singInteractTimer);
+            singInteractTimer = setTimeout(() => {
+              if (UI.singInteracting) {
+                UI.singInteracting = false;
+                if (UI.singOpen) renderSingPopover();
+              }
+            }, 120);
+          };
+          $('singPopover').addEventListener('pointerdown', () => {
+            clearTimeout(singInteractTimer);
+            UI.singInteracting = true;
+          });
+          window.addEventListener('pointerup', endSingInteract);
+          window.addEventListener('pointercancel', endSingInteract);
+
+          let singSliderTimer = null;
+          $('singPopover').addEventListener('input', (e) => {
+            if (e.target.id === 'stVocalRange') {
+              const pct = Number(e.target.value);
+              if (!S.sing || !S.sing.model_installed) {
+                e.target.value = '100';
+                if ($('stVocalPct')) $('stVocalPct').textContent = '100%';
+                UI.singInteracting = false;
+                promptSingModelDownload(S.sing ? S.sing.mode : 'all', Math.min(0.9, pct / 100));
+                return;
+              }
+              if ($('stVocalPct')) $('stVocalPct').textContent = `${pct}%`;
+              e.target.style.setProperty('--sing-pct', `${pct}%`);
+              const wantOn = pct < 100;
+              const lvl = pct / 100;
+              if (S.sing) {
+                S.sing.enabled = wantOn;
+                S.sing.vocal_level = lvl;
+              }
+              syncStudioLiveBadges();
+              clearTimeout(singSliderTimer);
+              singSliderTimer = setTimeout(() => {
+                post({ type: 'set_sing_vocal', enabled: wantOn, vocal_level: lvl });
+              }, 35);
+            }
+          });
+
+          $('singPopover').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (e.target.closest('[data-act="toggle-sing"]')) {
+              const curOn = Boolean(S.sing && S.sing.enabled);
+              const lvl = (S.sing && S.sing.vocal_level < 0.995) ? S.sing.vocal_level : 0.0;
+              requestSetSing(!curOn, curOn ? undefined : lvl);
+              UI.singInteracting = false;
+              renderSingPopover(true);
+              return;
+            }
+            if (e.target.closest('[data-sing-off]')) {
+              requestSetSing(false);
+              UI.singInteracting = false;
+              renderSingPopover(true);
+              return;
+            }
+            const sq = e.target.closest('[data-sing-quick]');
+            if (sq) {
+              requestSetSing(true, Number(sq.dataset.singQuick));
+              UI.singInteracting = false;
+              renderSingPopover(true);
+              return;
+            }
+            const sm = e.target.closest('[data-sing-mode]');
+            if (sm) {
+              const nextMode = sm.dataset.singMode;
+              const curOn = Boolean(S.sing && S.sing.enabled);
+              post({ type: 'set_sing_vocal', enabled: curOn ? true : undefined, mode: nextMode });
+              UI.singInteracting = false;
+              return;
+            }
+            if (e.target.closest('[data-act="dl-sing-ai"]')) {
+              UI.singInteracting = false;
+              promptSingModelDownload(S.sing ? S.sing.mode : 'all', 0.0);
+              return;
+            }
+            if (e.target.closest('[data-act="cancel-sing-dl"]')) {
+              UI.singInteracting = false;
+              if (S.sing) { S.sing.downloading = false; S.sing.download_pct = 0; }
+              post({ type: 'cancel_sing_download' });
+              renderSingPopover(true);
+              return;
+            }
+            if (e.target.closest('[data-act="rm-sing-ai"]')) {
+              UI.singInteracting = false;
+              const vi = S.lang !== 'en';
+              const sz = S.sing && S.sing.disk_bytes > 0 ? fmtBytesMb(S.sing.disk_bytes) : '~95 MB';
+              openConfirm(
+                vi ? 'Gỡ bộ mô hình tách lời Sing' : 'Remove Sing Vocal Models',
+                vi
+                  ? `Thao tác này sẽ tắt tách lời và xoá toàn bộ thư viện ONNX DirectML + mô hình MDX-Net đã tải (${sz}) khỏi ổ đĩa. Bạn có thể tải lại bất cứ lúc nào.`
+                  : `This will turn off Sing and remove all downloaded ONNX DirectML & MDX-Net model files (${sz}) from disk. You can download them again anytime.`,
+                vi ? 'Gỡ cài đặt' : 'Remove',
+                () => post({ type: 'uninstall_sing' }),
+                false
+              );
+            }
+          });
         }
         if ($('btnNpLrcSettings')) {
           $('btnNpLrcSettings').onclick = (e) => {
             e.stopPropagation();
             UI.lrcSettingsOpen = !UI.lrcSettingsOpen;
-            if (UI.lrcSettingsOpen && UI.studioOpen) {
-              UI.studioOpen = false;
-              renderStudioPopover(true);
+            if (UI.lrcSettingsOpen) {
+              if (UI.studioOpen) { UI.studioOpen = false; renderStudioPopover(true); }
+              if (UI.singOpen) { UI.singOpen = false; renderSingPopover(true); }
             }
             renderLrcSettingsPopover(true);
           };
@@ -8129,9 +8852,9 @@
           $('btnNpStudio').onclick = (e) => {
             e.stopPropagation();
             UI.studioOpen = !UI.studioOpen;
-            if (UI.studioOpen && UI.lrcSettingsOpen) {
-              UI.lrcSettingsOpen = false;
-              renderLrcSettingsPopover(true);
+            if (UI.studioOpen) {
+              if (UI.lrcSettingsOpen) { UI.lrcSettingsOpen = false; renderLrcSettingsPopover(true); }
+              if (UI.singOpen) { UI.singOpen = false; renderSingPopover(true); }
             }
             renderStudioPopover(true);
           };
@@ -8154,30 +8877,35 @@
           window.addEventListener('pointerup', endStudioInteract);
           window.addEventListener('pointercancel', endStudioInteract);
 
-          let singSliderTimer = null;
+          let dspSliderTimer = null;
           $('studioPopover').addEventListener('input', (e) => {
-            if (e.target.id === 'stVocalRange') {
-              const pct = Number(e.target.value);
-              if (!S.sing || !S.sing.model_installed) {
-                e.target.value = '100';
-                if ($('stVocalPct')) $('stVocalPct').textContent = '100%';
-                UI.studioInteracting = false;
-                promptSingModelDownload(S.sing ? S.sing.mode : 'all', Math.min(0.9, pct / 100));
-                return;
-              }
-              if ($('stVocalPct')) $('stVocalPct').textContent = `${pct}%`;
-              e.target.style.setProperty('--sing-pct', `${pct}%`);
-              const wantOn = pct < 100;
-              const lvl = pct / 100;
-              if (S.sing) {
-                S.sing.enabled = wantOn;
-                S.sing.vocal_level = lvl;
-              }
+            if (e.target.id === 'stSpeedRange') {
+              const raw = Number(e.target.value) || 100;
+              const spd = Math.max(0.5, Math.min(1.5, raw / 100));
+              S.playback_speed = spd;
+              if ($('stSpeedVal')) $('stSpeedVal').textContent = `${spd.toFixed(2)}×`;
+              e.target.style.setProperty('--sing-pct', `${Math.round(((spd - 0.5) / 1.0) * 100)}%`);
+              renderNowPlayingMeta();
               syncStudioLiveBadges();
-              clearTimeout(singSliderTimer);
-              singSliderTimer = setTimeout(() => {
-                post({ type: 'set_sing_vocal', enabled: wantOn, vocal_level: lvl });
-              }, 35);
+              clearTimeout(dspSliderTimer);
+              dspSliderTimer = setTimeout(() => post({ type: 'set_dsp_options', playback_speed: spd }), 35);
+            } else if (e.target.id === 'stReverbRange') {
+              const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+              S.reverb_amount = pct / 100;
+              if ($('stReverbPct')) $('stReverbPct').textContent = `${pct}%`;
+              e.target.style.setProperty('--sing-pct', `${pct}%`);
+              renderNowPlayingMeta();
+              syncStudioLiveBadges();
+              clearTimeout(dspSliderTimer);
+              dspSliderTimer = setTimeout(() => post({ type: 'set_dsp_options', reverb_amount: S.reverb_amount }), 35);
+            } else if (e.target.id === 'stWidthRange') {
+              const pct = Math.max(0, Math.min(180, Number(e.target.value) || 100));
+              S.stereo_width = pct / 100;
+              if ($('stWidthPct')) $('stWidthPct').textContent = pct === 0 ? 'Mono' : `${pct}%`;
+              e.target.style.setProperty('--sing-pct', `${Math.round((pct / 180) * 100)}%`);
+              syncStudioLiveBadges();
+              clearTimeout(dspSliderTimer);
+              dspSliderTimer = setTimeout(() => post({ type: 'set_dsp_options', stereo_width: S.stereo_width }), 35);
             } else if (e.target.dataset.eqBand != null) {
               const inputs = $('studioPopover').querySelectorAll('[data-eq-band]');
               const bands = Array.from(inputs).map((el) => Number(el.value) || 0);
@@ -8186,62 +8914,6 @@
           });
           $('studioPopover').addEventListener('click', (e) => {
             e.stopPropagation();
-            if (e.target.closest('[data-act="toggle-sing"]')) {
-              const curOn = Boolean(S.sing && S.sing.enabled);
-              const lvl = (S.sing && S.sing.vocal_level < 0.995) ? S.sing.vocal_level : 0.0;
-              requestSetSing(!curOn, curOn ? undefined : lvl);
-              UI.studioInteracting = false;
-              renderStudioPopover(true);
-              return;
-            }
-            if (e.target.closest('[data-sing-off]')) {
-              requestSetSing(false);
-              UI.studioInteracting = false;
-              renderStudioPopover(true);
-              return;
-            }
-            const sq = e.target.closest('[data-sing-quick]');
-            if (sq) {
-              requestSetSing(true, Number(sq.dataset.singQuick));
-              UI.studioInteracting = false;
-              renderStudioPopover(true);
-              return;
-            }
-            const sm = e.target.closest('[data-sing-mode]');
-            if (sm) {
-              const nextMode = sm.dataset.singMode;
-              const curOn = Boolean(S.sing && S.sing.enabled);
-              post({ type: 'set_sing_vocal', enabled: curOn ? true : undefined, mode: nextMode });
-              UI.studioInteracting = false;
-              return;
-            }
-            if (e.target.closest('[data-act="dl-sing-ai"]')) {
-              UI.studioInteracting = false;
-              promptSingModelDownload(S.sing ? S.sing.mode : 'all', 0.0);
-              return;
-            }
-            if (e.target.closest('[data-act="cancel-sing-dl"]')) {
-              UI.studioInteracting = false;
-              if (S.sing) { S.sing.downloading = false; S.sing.download_pct = 0; }
-              post({ type: 'cancel_sing_download' });
-              renderStudioPopover(true);
-              return;
-            }
-            if (e.target.closest('[data-act="rm-sing-ai"]')) {
-              UI.studioInteracting = false;
-              const vi = S.lang !== 'en';
-              const sz = S.sing && S.sing.disk_bytes > 0 ? fmtBytesMb(S.sing.disk_bytes) : '~95 MB';
-              openConfirm(
-                vi ? 'Gỡ bộ mô hình tách lời Sing' : 'Remove Sing Vocal Models',
-                vi
-                  ? `Thao tác này sẽ tắt tách lời và xoá toàn bộ thư viện ONNX DirectML + mô hình MDX-Net đã tải (${sz}) khỏi ổ đĩa. Bạn có thể tải lại bất cứ lúc nào.`
-                  : `This will turn off Sing and remove all downloaded ONNX DirectML & MDX-Net model files (${sz}) from disk. You can download them again anytime.`,
-                vi ? 'Gỡ cài đặt' : 'Remove',
-                () => post({ type: 'uninstall_sing' }),
-                false
-              );
-              return;
-            }
             const dt = e.target.closest('[data-dsp-toggle]');
             if (dt) {
               const k = dt.dataset.dspToggle;
@@ -8249,6 +8921,62 @@
               else if (k === 'norm') post({ type: 'set_dsp_options', loudness_norm: !S.loudness_norm });
               else if (k === 'fade') post({ type: 'set_dsp_options', soft_fade: !S.soft_fade });
               else if (k === 'gapless') post({ type: 'set_dsp_options', gapless: !S.gapless });
+              else if (k === 'trim') post({ type: 'set_dsp_options', trim_silence: S.trim_silence === false });
+              else if (k === 'keep_pitch') post({ type: 'set_dsp_options', keep_pitch: S.keep_pitch === false });
+              UI.studioInteracting = false;
+              return;
+            }
+            const fxp = e.target.closest('[data-fx-preset]');
+            if (fxp) {
+              const p = fxp.dataset.fxPreset;
+              UI.studioInteracting = false;
+              if (p === 'slowed') {
+                post({ type: 'set_dsp_options', playback_speed: 0.85, pitch_semitones: 0, keep_pitch: true, reverb_amount: 0.38, reverb_room: 'hall' });
+              } else if (p === 'nightcore') {
+                post({ type: 'set_dsp_options', playback_speed: 1.22, pitch_semitones: 0, keep_pitch: true, reverb_amount: 0.0 });
+              } else if (p === 'karaoke') {
+                post({ type: 'set_dsp_options', playback_speed: 1.0, keep_pitch: true, reverb_amount: 0.28, reverb_room: 'hall', stereo_width: 1.3 });
+              } else {
+                post({ type: 'set_dsp_options', playback_speed: 1.0, pitch_semitones: 0, keep_pitch: true, reverb_amount: 0.0, stereo_width: 1.0 });
+              }
+              return;
+            }
+            if (e.target.closest('[data-speed-reset]')) {
+              S.playback_speed = 1.0;
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', playback_speed: 1.0 });
+              return;
+            }
+            const pd = e.target.closest('[data-pitch-delta]');
+            if (pd) {
+              const nextPitch = Math.max(-12, Math.min(12, Number(S.pitch_semitones || 0) + Number(pd.dataset.pitchDelta || 0)));
+              S.pitch_semitones = nextPitch;
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', pitch_semitones: nextPitch });
+              return;
+            }
+            if (e.target.closest('[data-pitch-reset]')) {
+              S.pitch_semitones = 0;
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', pitch_semitones: 0 });
+              return;
+            }
+            const rr = e.target.closest('[data-reverb-room]');
+            if (rr) {
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', reverb_room: rr.dataset.reverbRoom });
+              return;
+            }
+            if (e.target.closest('[data-width-reset]')) {
+              S.stereo_width = 1.0;
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', stereo_width: 1.0 });
+              return;
+            }
+            const xf = e.target.closest('[data-xfade]');
+            if (xf) {
+              UI.studioInteracting = false;
+              post({ type: 'set_dsp_options', crossfade_secs: Number(xf.dataset.xfade) || 0 });
               return;
             }
             const ep = e.target.closest('[data-eq-preset]');
@@ -8305,6 +9033,10 @@
           }
           if (!e.target.closest('#plInlineBox') && !e.target.closest('#btnTogglePlAdd')) {
             if ($('plInlineBox')) $('plInlineBox').classList.remove('open');
+          }
+          if (!e.target.closest('#singPopover') && !e.target.closest('#btnNpSingQuick') && UI.singOpen) {
+            UI.singOpen = false;
+            renderSingPopover(true);
           }
           if (!e.target.closest('#studioPopover') && !e.target.closest('#btnNpStudio') && UI.studioOpen) {
             UI.studioOpen = false;
@@ -8390,7 +9122,7 @@
                 requestAnimationFrame(scrollQueueToCurrent);
               }
             }
-            if (UI.nowPlayingOpen) { renderNowPlayingLyrics(); renderStudioPopover(); renderLrcSettingsPopover(); }
+            if (UI.nowPlayingOpen) { renderNowPlayingLyrics(); renderSingPopover(); renderStudioPopover(); renderLrcSettingsPopover(); }
             else syncStudioLiveBadges();
           } else if (msg.event === 'prompt_sing_download') {
             promptSingModelDownload(msg.mode, msg.desired_level, msg.size_mb);

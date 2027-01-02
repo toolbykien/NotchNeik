@@ -36,6 +36,11 @@ pub fn lookup_plan(query: &TrackQuery, browser: bool) -> Vec<Step> {
     }
     if browser {
         plan.extend((0..title_guesses(query).len()).map(Step::Guess));
+    } else if !query.artist.trim().is_empty() && crate::lrclib::title_before_translation(&query.title).is_some() {
+        // Thử thêm tên bài gốc đã bỏ phần dịch/phiên âm trong ngoặc hoặc sau dấu gạch ngang.
+        if !title_guesses(query).is_empty() {
+            plan.push(Step::Guess(0));
+        }
     }
     plan
 }

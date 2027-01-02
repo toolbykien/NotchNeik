@@ -271,15 +271,21 @@ const WORD_SYNCED_BONUS: i32 = 15;
 struct Wanted<'q> {
     q: &'q TrackQuery,
     title: String,
+    bare_title: Option<String>,
     artist: String,
     album: String,
 }
 
 impl<'q> Wanted<'q> {
     fn new(q: &'q TrackQuery) -> Self {
+        let title = fold(&q.title);
+        let bare_title = title_before_translation(&q.title)
+            .map(|s| fold(&s))
+            .filter(|s| !s.is_empty() && *s != title);
         Self {
             q,
-            title: fold(&q.title),
+            title,
+            bare_title,
             artist: fold(&q.artist),
             album: fold(&q.album),
         }
@@ -313,8 +319,13 @@ impl<'q> Wanted<'q> {
             return None;
         } else if t == want_title {
             score += 40;
+        } else if self.bare_title.as_deref() == Some(t.as_str()) {
+            score += 38;
         } else {
-            let overlap = title_token_overlap(want_title, &t);
+            let mut overlap = title_token_overlap(want_title, &t);
+            if let Some(ref bare) = self.bare_title {
+                overlap = overlap.max(title_token_overlap(bare, &t));
+            }
             if overlap >= MIN_TITLE_OVERLAP {
                 score += (overlap * 35.0).round() as i32;
             } else {
@@ -466,21 +477,119 @@ pub fn shares_artist(a: &str, b: &str) -> bool {
     credited_artists(a).iter().any(|x| theirs.contains(x))
 }
 
+/// Tách phần tên bài hát gốc (chữ tượng hình CJK / Hàn / Nhật / Thái / Nga…) đứng trước phần
+/// dịch hoặc phiên âm đặt trong ngoặc / sau dấu gạch ngang (theo thuật toán của Aeri):
+/// - `"晴天 (Sunny Day)"` -> `Some("晴天")`
+/// - `"孤勇者 - Warrior of the Darkness"` -> `Some("孤勇者")`
+/// - `"孤勇者 (《英雄聯盟》主題曲) - Warrior of the Darkness"` -> `Some("孤勇者")`
+///
+/// Giữ nguyên các hậu tố phiên bản (`(Live)`, `- Slowed`, `(Remix)`) và nghệ sĩ khách mời (`(feat. X)`).
+pub fn title_before_translation(title: &str) -> Option<String> {
+    const VERSION_WORDS: &[&str] = &[
+        "live",
+        "remix",
+        "mix",
+        "edit",
+        "slowed",
+        "sped",
+        "speed",
+        "nightcore",
+        "daycore",
+        "reverb",
+        "acoustic",
+        "instrumental",
+        "inst",
+        "version",
+        "ver",
+        "cover",
+        "demo",
+        "karaoke",
+        "remaster",
+        "remastered",
+        "piano",
+        "tv",
+        "short",
+        "vocal",
+        "from",
+    ];
+    const GUEST_WORDS: &[&str] = &["feat", "ft", "featuring", "with", "w", "prod"];
+    const OPEN: [char; 5] = ['(', '[', '（', '［', '【'];
+    const CLOSE: [char; 5] = [')', ']', '）', '］', '】'];
+
+    fn fold_fullwidth(s: &str) -> String {
+        s.chars()
+            .map(|c| match c as u32 {
+                0xFF01..=0xFF5E => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+                0x3000 => ' ',
+                _ => c,
+            })
+            .collect()
+    }
+
+    fn is_all_latin(s: &str) -> bool {
+        !s.chars().any(|c| {
+            c.is_alphabetic()
+                && !matches!(
+                    c as u32,
+                    0..=0x024F | 0x1E00..=0x1EFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF | 0xFF21..=0xFF5A
+                )
+        })
+    }
+
+    let t = title.trim_end();
+    let (base, extra) = match t.rfind(OPEN) {
+        Some(open) if t.ends_with(CLOSE) => t.split_at(open),
+        _ => [" - ", " – ", " — ", " － "]
+            .into_iter()
+            .find_map(|dash| t.rsplit_once(dash))
+            .filter(|(_, extra)| {
+                let f = fold_fullwidth(extra);
+                f.chars().any(char::is_alphabetic) && is_all_latin(&f)
+            })?,
+    };
+    if extra.matches(CLOSE).count() > 1 || base.matches(OPEN).count() != base.matches(CLOSE).count() {
+        return None;
+    }
+    let extra_norm = fold_fullwidth(extra).to_lowercase();
+    let mut words = extra_norm.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let is_guest = words.clone().next().is_some_and(|w| GUEST_WORDS.contains(&w));
+    let is_version =
+        words.any(|w| VERSION_WORDS.contains(&w)) || ["版", "现场", "現場", "伴奏", "翻唱"].iter().any(|w| extra_norm.contains(w));
+    let base_folded = fold_fullwidth(base);
+    if is_guest || is_version || !base_folded.chars().any(char::is_alphabetic) || is_all_latin(&base_folded) {
+        return None;
+    }
+    let clean_base = base.trim_end().to_owned();
+    Some(title_before_translation(&clean_base).unwrap_or(clean_base))
+}
+
 /// Dành cho tab trình duyệt mà tên kênh không khớp vế nào của "A - B" (kênh lời
 /// bài hát, hãng đĩa): đọc tiêu đề theo thứ tự thường gặp "Artist - Song", rồi
 /// ngược lại "Song - Artist", để thử lần lượt khi truy vấn gốc không tìm thấy.
-/// Chỉ dùng cho phiên trình duyệt: tiêu đề trình phát như "Song - Live" không
-/// chứa tên nghệ sĩ.
+/// Chỉ dùng cho phiên trình duyệt (trừ ứng viên tách tên gốc trước phần dịch).
 pub fn title_guesses(q: &TrackQuery) -> Vec<TrackQuery> {
+    let mut out: Vec<TrackQuery> = Vec::new();
+    if !q.artist.trim().is_empty() {
+        if let Some(bare) = title_before_translation(&q.title) {
+            let bare_clean = clean_title(&bare);
+            if !bare_clean.is_empty() && bare_clean != q.title {
+                out.push(TrackQuery {
+                    title: bare_clean,
+                    artist: q.artist.trim().to_string(),
+                    album: String::new(),
+                    duration_s: q.duration_s,
+                });
+            }
+        }
+    }
     let Some((left, right, _)) = split_title(&q.title) else {
-        return Vec::new();
+        return out;
     };
     let mut pairs = vec![(left, right), (right, left)];
     if !q.artist.trim().is_empty() {
         pairs.push((q.artist.as_str(), left));
         pairs.push((q.artist.as_str(), right));
     }
-    let mut out: Vec<TrackQuery> = Vec::with_capacity(pairs.len());
     for (artist, song) in pairs {
         let artist = strip_decorations(artist);
         let title = clean_title(song);
@@ -1373,5 +1482,25 @@ mod tests {
         ];
         let query = q("SUPERCAR", "Sơn Tùng M-TP", "SUPERCAR", 155);
         assert_eq!(best_match(&records, &query).map(|r| r.id), Some(42601824));
+    }
+
+    #[test]
+    fn extracts_title_before_translation_keeping_versions_and_guests() {
+        assert_eq!(title_before_translation("晴天 (Sunny Day)").as_deref(), Some("晴天"));
+        assert_eq!(
+            title_before_translation("孤勇者 - Warrior of the Darkness").as_deref(),
+            Some("孤勇者")
+        );
+        assert_eq!(
+            title_before_translation("孤勇者 (《英雄聯盟》主題曲) - Warrior of the Darkness").as_deref(),
+            Some("孤勇者")
+        );
+        assert_eq!(
+            title_before_translation("夜に駆ける (Yoru ni Kakeru)").as_deref(),
+            Some("夜に駆ける")
+        );
+        assert_eq!(title_before_translation("夜に駆ける (Live)"), None);
+        assert_eq!(title_before_translation("夜に駆ける (feat. Ikura)"), None);
+        assert_eq!(title_before_translation("Song - Title"), None);
     }
 }

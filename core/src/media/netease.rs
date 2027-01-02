@@ -6,7 +6,8 @@
 
 use crate::lrc::{parse_lrc, parse_yrc, Lyrics};
 use crate::lrclib::{
-    fold, shares_artist, speed_scale_ratio, title_token_overlap, SpeedVariant, TrackQuery, MAX_DURATION_DIFF_S, MIN_LINES,
+    fold, shares_artist, speed_scale_ratio, title_before_translation, title_token_overlap, SpeedVariant, TrackQuery, MAX_DURATION_DIFF_S,
+    MIN_LINES,
 };
 use crate::urlenc::with_query;
 use serde::{Deserialize, Serialize};
@@ -33,10 +34,12 @@ pub struct NeteaseLyricPayload {
 }
 
 pub fn search_url(q: &TrackQuery) -> String {
+    let bare = title_before_translation(&q.title);
+    let eff_title = bare.as_deref().unwrap_or_else(|| q.title.trim());
     let query = if q.artist.trim().is_empty() {
-        q.title.trim().to_string()
+        eff_title.to_string()
     } else {
-        format!("{} {}", q.artist.trim(), q.title.trim())
+        format!("{} {}", q.artist.trim(), eff_title)
     };
     with_query(SEARCH_BASE, &[("type", "1"), ("limit", "8"), ("s", &query)])
 }
@@ -97,6 +100,9 @@ pub fn parse_search(json: &str) -> Result<Vec<NeteaseSong>, String> {
 /// thời lượng <= 25s (hoặc tỷ lệ tốc độ hợp lệ với Slowed / SpedUp).
 pub fn best_match<'a>(songs: &'a [NeteaseSong], q: &TrackQuery, variant: SpeedVariant) -> Option<&'a NeteaseSong> {
     let want_title = fold(&q.title);
+    let want_bare = title_before_translation(&q.title)
+        .map(|s| fold(&s))
+        .filter(|s| !s.is_empty() && *s != want_title);
     let want_artist = fold(&q.artist);
     if want_title.is_empty() {
         return None;
@@ -105,12 +111,17 @@ pub fn best_match<'a>(songs: &'a [NeteaseSong], q: &TrackQuery, variant: SpeedVa
         .iter()
         .filter_map(|s| {
             let cand_title = fold(&s.name);
-            let overlap = title_token_overlap(&want_title, &cand_title);
+            let mut overlap = title_token_overlap(&want_title, &cand_title);
+            if let Some(ref bare) = want_bare {
+                overlap = overlap.max(title_token_overlap(bare, &cand_title));
+            }
             if overlap < 0.60 {
                 return None;
             }
             let mut score = if cand_title == want_title {
                 45
+            } else if want_bare.as_deref() == Some(cand_title.as_str()) {
+                43
             } else {
                 (overlap * 35.0).round() as i32
             };
